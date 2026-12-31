@@ -622,12 +622,14 @@ public static partial class Game
     {
         if (grants is not { Count: > 0 }) return;
         var catalog = ItemsFor(player);
+        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)> fullCandidates = [];
+        IReadOnlyDictionary<uint, int>? character = null;
         await ChangeFlaskBar(player, items =>
         {
             var totals = new Dictionary<byte, int>();
             foreach (var (slot, charges) in grants)
                 if (charges > 0) totals[slot] = ActorScale.Saturate((long)totals.GetValueOrDefault(slot) + charges);
-            var character = PlayerStatValues(player);
+            character = PlayerStatValues(player);
             int Get(uint stat) => character.GetValueOrDefault(stat);
             int areaIncrease = MapFlaskChargeGain(player);
             List<InventoryItem> changed = [];
@@ -644,7 +646,7 @@ public static partial class Game
                 if (!double.IsFinite(scaled) || scaled <= 0) continue;
                 if (flask.Item.Charges >= charges.MaxCharges)
                 {
-                    QueueFullFlaskIfMatching(player, flask, local);
+                    fullCandidates.Add((flask, local));
                     continue;
                 }
                 int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
@@ -654,7 +656,7 @@ public static partial class Game
             }
             return changed.Count == 0 ? null : ([.. changed.Select(c => c.Id)], changed);
         }, changed => $"0x00c6 adjacent tincture flask charges: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))}",
-            retainOutput: true);
+            retainOutput: true, fullCandidates, () => character);
     }
 
     // Extra flask effect granted by Nature's Concoction / Tincture Mastery 4 to flasks adjacent to an active tincture

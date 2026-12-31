@@ -517,6 +517,7 @@ public static partial class Game
         if (HardcoreProgressBlocked(player)) return;
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
+        IReadOnlyDictionary<uint, int>? stats = null;
         List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain)>? gaining = null;
         foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
         {
@@ -524,23 +525,24 @@ public static partial class Game
                 || catalog.FlaskChargesOf(type) is not { } basis) continue;
             var local = FlaskLocalStats(player, flask.Item);
             var charges = FlaskCharges.Of(basis, local);
-            if (flask.Item.Charges >= charges.MaxCharges && !ShouldTriggerFullFlask(player, flask, local)) continue;
+            if (flask.Item.Charges >= charges.MaxCharges
+                && !ShouldTriggerFullFlask(player, flask, local, ref stats)) continue;
             double amount = gain(flask, local);
             if (amount > 0) (gaining ??= []).Add((flask, local, charges, amount));
         }
         if (gaining is null) return;
         int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + killIncrease);
-        var stats = PlayerStatValues(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
+        var resolved = stats ??= PlayerStatValues(player);
+        int Get(uint key) => resolved.GetValueOrDefault(key);
         var changed = new List<InventoryItem>(gaining.Count);
         foreach (var (flask, local, charges, amount) in gaining)
         {
-            if (!CanGainFlaskCharges(player, flask, local, stats)) continue;
+            if (!CanGainFlaskCharges(player, flask, local, resolved)) continue;
             double scaled = amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
             if (!double.IsFinite(scaled) || scaled <= 0) continue;
             if (flask.Item.Charges >= charges.MaxCharges)
             {
-                QueueFullFlaskIfMatching(player, flask, local);
+                QueueFullFlaskIfMatching(player, flask, local, ref stats);
                 continue;
             }
             int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
@@ -550,7 +552,7 @@ public static partial class Game
                 if (item.Item.Charges >= charges.MaxCharges)
                 {
                     player.FlaskChargeCarry.ClearPartial(item.Id);
-                    QueueFullFlaskIfMatching(player, item, local);
+                    QueueFullFlaskIfMatching(player, item, local, ref stats);
                 }
                 changed.Add(item);
             }
@@ -562,9 +564,10 @@ public static partial class Game
     {
         var player = session.Player;
         if (!player.FlaskChargeCarry.CritReady(at)) return;
-        var bar = CritFlaskBar(player);
+        IReadOnlyDictionary<uint, int>? stats = null;
+        var bar = CritFlaskBar(player, ref stats);
         if (bar.All(f => f.Full && !f.TriggerFull)) return;
-        var stats = PlayerStatValues(player);
+        stats ??= PlayerStatValues(player);
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, stats, precision), player.FlaskChargeCarry, at, random.Next);
         if (gains.Count > 0) CommitProjectileFlaskGain(session, (f, _) => gains.GetValueOrDefault(f.Id));

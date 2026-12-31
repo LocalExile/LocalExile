@@ -37,14 +37,39 @@ public static partial class Game
 
     // "Used when Charges reach full" (local_flask_use_on_full_charges) is event-driven on positive charge-gain events
     // (including clamped gains while already at max charges, e.g. kills or Pathfinder Nature's Boon), never polled.
-    static bool ShouldTriggerFullFlask(Player player, InventoryItem flask, IReadOnlyDictionary<uint, int> local) =>
-        HideoutCatalog.ByArea(player.Layout.Hash) is null
-        && FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X, active: false);
-
-    static void QueueFullFlaskIfMatching(Player player, InventoryItem flask, IReadOnlyDictionary<uint, int> local)
+    static bool ShouldTriggerFullFlask(Player player, InventoryItem flask, IReadOnlyDictionary<uint, int> local,
+        ref IReadOnlyDictionary<uint, int>? stats)
     {
-        if (ShouldTriggerFullFlask(player, flask, local))
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is not null) return false;
+        if (!FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X, active: false))
+            return false;
+        var catalog = ItemsFor(player);
+        if (catalog.ByHash(flask.Item.TypeHash) is not { } type
+            || catalog.UtilityFlaskOf(type) is not { } utility) return false;
+        var resolved = stats ??= CharacterPlayerStats(player);
+        if (resolved.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0) return false;
+        var charges = FlaskCharges.Of(utility.Charges, local, key => resolved.GetValueOrDefault(key));
+        return charges.ChargesPerUse > 0 && charges.ChargesPerUse <= flask.Item.Charges
+            && flask.Item.Charges >= charges.MaxCharges
+            && !MagebloodBlocksFlaskUse(player, flask.Item, key => resolved.GetValueOrDefault(key))
+            && !IsFlaskSlotBlockedByAffix((uint)flask.X, key => resolved.GetValueOrDefault(key));
+    }
+
+    static void QueueFullFlaskIfMatching(Player player, InventoryItem flask, IReadOnlyDictionary<uint, int> local,
+        ref IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (ShouldTriggerFullFlask(player, flask, local, ref stats))
             QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Full, flask.Id, flask.X);
+    }
+
+    // Retained for Game.dll ABI compatibility; delegates to usability-checked full-charge queueing.
+    [Obsolete("Full-charge triggers are now event-driven on charge gain.")]
+    public static void QueueFullFlasks(Player player)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is not null) return;
+        IReadOnlyDictionary<uint, int>? stats = null;
+        foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(i => i.X))
+            QueueFullFlaskIfMatching(player, flask, FlaskLocalStats(player, flask.Item), ref stats);
     }
 
     // Runs as a stat presentation after a trigger was queued (QueueFlaskTrigger), outside combat/inventory locks.

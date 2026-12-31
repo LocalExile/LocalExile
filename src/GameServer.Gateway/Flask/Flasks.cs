@@ -27,7 +27,7 @@ public static class Flasks
         Func<InventoryItem, bool>? canGain = null)
     {
         List<InventoryItem> changed = [];
-        foreach (var flask in items.Items(PlayerInventories.Flask))
+        foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
             if (canGain?.Invoke(flask) != false && catalog.ByHash(flask.Item.TypeHash) is { } type && catalog.FlaskChargesOf(type) is { } baseUse
                 && FlaskCharges.Of(baseUse, ItemModStats.Local(flask.Item, catalog.Mods)) is var use && flask.Item.Charges < use.MaxCharges &&
                 (saveNow ? items.Change(PlayerInventories.Flask, flask.Id, i => Gain(i, use, charges)) : items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, i => Gain(i, use, charges))) is { } done)
