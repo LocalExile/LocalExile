@@ -118,7 +118,10 @@ public static partial class Game
                 || ticket?.TryExecute(player, gem.Effect) != true) continue;
 
             int supportCooldown = skills.CooldownMs(source.Gem.Effect, source.Gem.Level);
-            state.EnduranceLossWarcryReadyAt = now + supportCooldown / 1000.0;
+            // The item's own trigger cooldown, which recovers like any other; the warcry's is kept by its use above.
+            var recoveryStats = CharacterPlayerStats(player);
+            double recovery = TriggerCooldownRate(player, recoveryStats, gem);
+            state.EnduranceLossWarcryReadyAt = now + SingleUseCooldown.EffectiveSeconds(supportCooldown, recovery);
             state.Rotation[key] = (null, (index + 1) % cries.Length);
             // General's Cry's synthetic native action crashes in both networking modes, including on peers.
             // Synchronize its spent cooldown without sending 0x01ce; its warcry and Mirage Warriors still run.

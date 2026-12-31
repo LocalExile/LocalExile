@@ -409,6 +409,25 @@ public static partial class Game
                         if ((fearedUniques || reward.Item.Rarity != ItemRarity.Unique) && modded?.AllowsBossReward(reward.Type.Id) != false)
                             drops.Add(reward);
                 }
+                // The atlas stat "additional chance of a Watcher's Eye from the Elder boss": one more independent roll
+                // on an Elder kill, not a bigger weight. 0 or less rolls nothing and consumes no draw, so the other
+                // drops keep their random sequence; 100 or more always adds one. The Shaper-escort removal below strips
+                // it when the Shaper did not survive. Uber Elder (ElderUber) is not matched here.
+                int watchersEyeChance = mapMods?.Get(Stat.MapElderBossWatchersEyeDropAdditionalChancePct) ?? 0;
+                if (boss.Id == AtlasBosses.Elder && watchersEyeChance > 0
+                    && (watchersEyeChance >= 100 || rng.NextDouble() * 100 < watchersEyeChance)
+                    && modded?.AllowsBossReward("Metadata/Items/Jewels/JewelPrismatic") != false)
+                {
+                    var uniques = UniquesFor(player);
+                    if (uniques.Find("Watcher's Eye") is { } watchersEye
+                        && ItemsFor(player).Find("Metadata/Items/Jewels/JewelPrismatic")
+                            is { Supported: true }
+                        && uniques.Create(watchersEye with
+                            { ItemLevel = (byte)Math.Clamp(m.Level
+                                + ItemDrops.ItemLevelBonus(MonsterRarity.Unique), 1, 100) }, rng) is { } jewel
+                        && ItemsFor(player).ByHash(jewel.TypeHash) is { } jewelDropType)
+                        drops.Add(new(jewel with { Identified = false }, jewelDropType));
+                }
                 if (ElderFight.UsesShaperEscort(player.Layout.Id, boss) && !ElderFight.ShaperSurvived(m))
                     for (int i = drops.Count - 1; i >= bossDropStart; i--)
                         if (drops[i].Type.Id == "Metadata/Items/Jewels/JewelPrismatic"

@@ -219,9 +219,10 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     Hits still multiply a target's physical damage taken and Maim separately; DoT adds them ([20](../docs/protocol/20-damage.md)).
   - Dual wielding ([11](../docs/protocol/11-skills.md) §4): when the client calls the hand selector and its stage for
     Multistrike repeats and Barrage's projectiles (they keep the use's hand) and channels (Cyclone keeps the main hand);
-    the off hand's own stun threshold reduction and weapon-family modifiers; a wand beside a melee weapon (the default
-    attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
-    eligibility; a live check that the server's hand matches the client's swing.
+    both-hand hits' stun threshold reduction and weapon-class stun modifiers (they use the main hand's unless
+    only the off hand landed); a wand beside
+    a melee weapon (the default attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off
+    hand; Varunastra's hand eligibility; a live check that the server's hand matches the client's swing.
   - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.

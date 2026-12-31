@@ -275,12 +275,12 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         if (!vaal && !cooldownReset)
         {
-            var plan = CooldownForSkill(player, skill) ?? new SingleUseCooldown(
+            var plan = CooldownForSkill(player, skill) ?? WithAreaCooldown(player, new SingleUseCooldown(
                 SkillsFor(player).CooldownMs(gem.Effect, gem.Level),
                 (int)Math.Clamp((long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
                     + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
                     + playerStats.GetValueOrDefault(Stat.GuardSkillCooldownRecoveryPlusPct), -100, int.MaxValue - 100),
-                SharedGroup: GuardCooldownGroup);
+                SharedGroup: GuardCooldownGroup), playerStats);
             cooldown = CooldownStateLocked(player, GuardCooldownKey, plan, now);
             if (cooldown.Ready)
             {

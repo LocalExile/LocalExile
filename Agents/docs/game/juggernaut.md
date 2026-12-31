@@ -88,10 +88,15 @@ PoB scales its pseudo recoup by Life regeneration and recovery increases; the se
 - A minion attack hit that stuns with its own stats cannot stun on a critical strike that deals cold damage, even when
   that strike cannot inherently freeze. The player's own stun rules do have that exception.
 - A hit's local threshold reduction is that of its own weapon for attack projectiles, trapped and mined attacks and
-  totem, Tawhoa's Chosen, Devastation, Void Shot, Tentacle Whip and Fiery Impact hits. Melee swings (off-hand ones
-  too) and mirage warrior hits take the main hand's. The player's own Shield Charge hits, glove enchant attack hits,
-  item attack novas and item-proc attack hits are the exceptions and take none. The off hand's attack speed uses the
-  main accuracy.
+  totem, Tawhoa's Chosen, Devastation, Void Shot, Tentacle Whip and Fiery Impact hits, ordinary strikes and Molten
+  Strike (off-hand ones too), and mirage warrior hits resolved by the mirage's own per-target loop (the main hand's
+  without an off-hand weapon, or for a both-hands hit whose main hand landed; a both-hands dual strike that landed
+  only with the off hand takes the off hand's reduction and weapon class). Other melee swings, and the mirage skills
+  that strike through the shared area path, take the swinging weapon's reduction; for a dual-strike that lands only
+  with the off hand (or a splash victim the off hand alone hit), the off hand's. Shield swings take neither hand's.
+  A mirage Shield Crush hit takes neither hand's. The player's own Shield Charge hits, glove enchant attack
+  hits, item attack novas and item-proc attack hits take none either.
+  The off hand's attack speed uses the main accuracy.
 - Prevented damage stays behind on an area change, as Life Recoup does.
 - The wiki names Kitava stun-immune; no gate exists unless the monster's mods say so.
 - Other on-stun gains stay unrolled: `chance_to_gain_power_charge_on_stun_%`, `chance_to_gain_frenzy_charge_on_stun_%`

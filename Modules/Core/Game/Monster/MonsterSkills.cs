@@ -172,6 +172,7 @@ public static partial class MonsterSkills
         if (effect is MercenaryTrarthusBladefall or MercenarySpiderAspect)
             return new(MonsterSkillShape.Self, 0, double.PositiveInfinity, GolemData.Skill(skills, effect, level).Stats);
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
+        if (effect == AtlasSpiderWebEffect) return SpiderWebUse(skills, effect, level);
         if (ShapeOf(skills, effect) is not { } shape) return null;
         // shortcut: use the ordinary self-buff duration until the server-side enrage duration is known.
         if (effect == BramblebackEnrage)
@@ -267,7 +268,8 @@ public static partial class MonsterSkills
                 : MonsterCastShieldRadius;
             return new(shape, BuffRows.GetValueOrDefault("proximity_shield_aura"), seconds ?? SelfSeconds, stats, Radius: radius);
         }
-        if (effect == 6824) row = BuffRows.GetValueOrDefault("abberath_minion_buff");
+        // AddBuffToTarget of the Abberath goat shamans and of the Solaris casters: the same stats, the same buff.
+        if (effect is 6823 or 6824) row = BuffRows.GetValueOrDefault("abberath_minion_buff");
         if (shape == MonsterSkillShape.Self && row != 0 && BuffRows.GetValueOrDefault("immortal_call") == row)
         {
             stats[Stat.PhysicalImmunity] = 1;
@@ -289,7 +291,8 @@ public static partial class MonsterSkills
             MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats,
                 IsCyclone(effect) ? 0 : TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
-            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
+            // The Burning Man's heal holds for its own 0.5 s: at 3000% a minute a one-second floor would double it.
+            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, effect == MinerLanternHeal ? 0 : 1), stats)
             {
                 SelfEnduranceCharges = skills.EffectId(effect) is "MonsterEnduringCry" or "EnduringCryMercenary"
                     ? stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges) : 0,
@@ -622,15 +625,40 @@ public static partial class MonsterSkills
 
     internal const int MonsterAllyBuffRange = 45;
 
+    // The Burning Man's heal (ActiveSkill heal, ActiveSkillTargetTypes 4 itself and 3 an ally).
+    const int MinerLanternHeal = 4025;
+
+    // Its regeneration is counted over its own span, not by whether the buff is up when the area steps: 0.5 s holds
+    // 16 frames and the area regenerates every 15, so one cast would sometimes count twice.
+    internal sealed record LanternHeal(double Since, double Until, int PerMinute);
+    internal static readonly RuleTable<SpawnedMonster, LanternHeal> LanternHeals = new();
+
+    /// <summary>Starts the heal's span and gives the buff's stats without the regeneration the span now carries. A heal
+    /// cast while one still runs extends it (a buff's strongest copy counts once).</summary>
+    static IReadOnlyDictionary<uint, int> StartLanternHeal(SpawnedMonster monster, IReadOnlyDictionary<uint, int> stats,
+        double now, double seconds)
+    {
+        var rest = new Dictionary<uint, int>(stats);
+        if (!rest.Remove(Stat.LifeRegenerationRatePerMinutePct, out int perMinute)) return stats;
+        if (LanternHeals.TryGetValue(monster, out var old) && old is { } running && running.Until >= now)
+            LanternHeals.AddOrUpdate(monster,
+                new(running.Since, now + seconds, Math.Max(running.PerMinute, perMinute)));
+        else
+            LanternHeals.AddOrUpdate(monster, new(now, now + seconds, perMinute));
+        return rest;
+    }
+
     internal static bool TargetsMonsterAlly(int effect) =>
-        effect is 6193 or 6824 or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
+        effect is 6193 or 6823 or 6824 or MinerLanternHeal or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
 
     static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, uint casterId, SpawnedMonster caster, int effect, double now)
     {
         bool flameLink = effect == MercenaryFlameLink;
         bool mercenaryAlly = flameLink || IsMercenaryAllyProtection(effect);
         if (flameLink && HasFlameLink(player, caster, now, outgoing: true)) return null;
-        int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : 45;
+        // shortcut: it heals itself before an ally; the client's files hold no AI script that picks the target.
+        if (effect == MinerLanternHeal && caster.Life < caster.MaxLife) return (casterId, caster);
+        int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : MonsterAllyBuffRange;
         var from = caster.Walk.Position(now);
         (uint Id, SpawnedMonster Monster)? best = null;
         double bestDistance = radius;
@@ -642,6 +670,7 @@ public static partial class MonsterSkills
                 || HasFlameLink(player, ally, now, outgoing: false))) continue;
             if (IsMercenaryAllyProtection(effect)
                 && !CanReceiveMercenaryProtection(player, casterId, caster, id, ally, effect, now)) continue;
+            if (effect == MinerLanternHeal && ally.Life >= ally.MaxLife) continue;
             if (effect == 6193 && (ally.Life >= ally.MaxLife
                 || ally.Variety?.Id.StartsWith("Metadata/Monsters/Skeletons/", StringComparison.Ordinal) != true)) continue;
             double distance = Dist(from, ally.Walk.Position(now));
@@ -1361,6 +1390,19 @@ public static partial class MonsterSkills
                         StartMercenaryFrostShieldLocked(player, id, m, target, use.Stats);
                         return null;
                     }, null);
+                else if (a.Effect == AtlasSpiderWebEffect)
+                {
+                    // No record of its own: the web is made only while the action still stands.
+                    bool stands = false;
+                    var area = player.Area;
+                    var instance = player.Instance;
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        stands = true;
+                        return null;
+                    }, null);
+                    if (stands) await SpiderWeb(player, m, id, use, area, instance);
+                }
                 else if (a.Effect == MercenarySpiderAspect)
                     await SendMonsterAction(player, id, m, action, () =>
                     {
@@ -2639,12 +2681,16 @@ public static partial class MonsterSkills
     internal static void ClearMonsterBuffsLocked(GameArea area, uint id, SpawnedMonster monster)
     {
         ClearMonsterArcticArmourLocked(area, id, monster);
+        LanternHeals.Remove(monster);
         if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return;
+        bool webbed = buffs.Active.Exists(b => b.Effect == AtlasSpiderWebEffect);
         foreach (var buff in buffs.Active)
             if (buff.Row > 0 && id != 0) area.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
         buffs.Active.Clear();
         monster.BuffStats = null;
         MonsterBuffs.Remove(monster);
+        if (webbed && id != 0)
+            LivingCollision.PublishPhasing(area, id, monster);
     }
 
     /// <summary>Unload cleanup for self-buffs held in <see cref="MonsterBuffs"/>: removes the rows already sent to
@@ -2657,18 +2703,21 @@ public static partial class MonsterSkills
         {
             if (monster.ActiveArea is { } area && monster.ObjectId is var id && id != 0)
             {
-                void Remove(GameArea world)
-                {
-                    foreach (var buff in buffs.Active)
-                        if (buff.Row > 0) world.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
-                }
-                if (area.Driven && !area.Owned) area.Defer(Remove);
-                else Remove(area);
+                // Copy the rows before the list is cleared below, so the deferred clear still clears what the
+                // monster had; the gateway method defers on a driven, not-owned area (no module delegate stored).
+                var rows = buffs.Active.Where(b => b.Row > 0)
+                    .Select(b => (b.Row, b.Caster, b.Buff)).ToArray();
+                LivingCollision.ClearBuffRows(area, id, rows);
             }
             buffs.Active.Clear();
             monster.BuffStats = null;
+            // A web buff can have expired with its phasing still published (the web's next check does that), so
+            // every monster that held a buff publishes its own value again.
+            if (monster.ActiveArea is { } webArea && monster.ObjectId != 0)
+                LivingCollision.RetirePhasing(webArea, monster.ObjectId, monster);
         }
         MonsterBuffs.Clear();
+        LanternHeals.Clear();
         AnyMonsterBuffs = false;
     }
 
@@ -2753,7 +2802,7 @@ public static partial class MonsterSkills
         BuffNearbyAllies(player, id, source, cryUse, MercenaryBattlemagesCry, radius);
     }
 
-    static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
+    static ushort ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
     {
         AnyMonsterBuffs = true;
         var buffs = MonsterBuffs.GetValue(m, _ => new());
@@ -2761,7 +2810,9 @@ public static partial class MonsterSkills
         double until;
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
-        buffs.Active.Add((buff, use.BuffRow, caster, use.Stats, until, effect));
+        var held = effect == MinerLanternHeal ? StartLanternHeal(m, use.Stats, AreaTime(player),
+            use.Seconds) : use.Stats;
+        buffs.Active.Add((buff, use.BuffRow, caster, held, until, effect));
         if (LeavesArcticTrail(effect))
         {
             buffs.TrailAt = m.Walk.Position(AreaTime(player));
@@ -2774,6 +2825,7 @@ public static partial class MonsterSkills
             player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));
         if (double.IsFinite(use.Seconds))
             _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
+        return buff;
     }
 
     static void BuffNearbyAllies(Player player, uint casterId, SpawnedMonster caster, MonsterSkillUse use, int? effect, double radius)

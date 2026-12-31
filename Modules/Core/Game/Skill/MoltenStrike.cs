@@ -556,6 +556,7 @@ public static partial class Game
                 damage = impaleResult.Damage;
                 ulong impaleToken = impaleResult.Applied ? m.Impale.LastStoredToken : 0;
                 var stun = OwnerStun(player, gem.Effect, m, MonsterArcticInt(damage, arctic), mitigated, melee: true, spell: false, critical, playerStats, skillStats,
+                    localStunReduction: local?.GetValueOrDefault(global::Stat.LocalStunThresholdReductionPlusPct) ?? 0,
                     weaponClass: (swingWeapon ?? WeaponFor(player)).ItemClass ?? "");
                 {
                     var priorStun = stun.OnStunDuration;

@@ -1017,7 +1017,7 @@ public static partial class Game
         4337 => g.Definition.Special,
         5069 => !g.Definition.Special,
         10800 => g.CorpseEmpowered,
-        10799 => !g.CorpseEmpowered,
+        10799 => !g.CorpseEmpowered && !g.Definition.Special,   // Scavenging casts a cascade only when empowered
         _ => true,
     };
 

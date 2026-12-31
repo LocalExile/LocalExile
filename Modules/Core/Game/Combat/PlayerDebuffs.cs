@@ -13,7 +13,10 @@ using static Program;
 /// (Player.Degens).</para>
 /// <para>A row that stacks (BuffRows.Row.Stacks: withered, tethered_debuff) adds an instance up to its limit, the one
 /// that ends first giving way past it; any other row has one instance, which a new application replaces. A held debuff
-/// (a ground's, while the player stands in it) has no time and ends when its holder lets go. None outlives the area.</para>
+/// (a ground's, while the player stands in it) has no time and ends when its holder lets go; one whose
+/// holder also gives it
+/// a time (a spider's web) runs out like a timed one, following the recipient's expiry rate. None outlives
+/// the area.</para>
 /// </summary>
 public static partial class Game
 {
@@ -43,7 +46,7 @@ public static partial class Game
     ];
 
     /// <summary>One debuff on the player: its 0x1c1 instance, row, the object it came from, its stats, when it ends
-    /// (connection clock seconds; infinity while held) and its holder (null for a timed one).</summary>
+    /// (connection clock seconds; infinity while held without a time) and its holder (null if none).</summary>
     public sealed record PlayerDebuff(ushort Instance, ushort Row, uint Caster, IReadOnlyDictionary<uint, int> Stats,
         double Until, object? Holder)
     {
@@ -528,7 +531,7 @@ public static partial class Game
             stats = ScalePlayerCurseStats(stats, appliedSelfEffect, appliedSelfFinalEffect, casterIncreased, casterMore);
         }
         double expiryRate = 1;
-        if (holder is null && double.IsFinite(seconds) && row != PacifyPlayerBuffRow)
+        if (double.IsFinite(seconds) && row != PacifyPlayerBuffRow)
         {
             expiryRate = RecipientEffectTime.Rate(isCurse ? 5 : 2, (defence ?? PlayerStatValues(player)).GetValueOrDefault,
                 temporalChains: row == TemporalChainsPlayerBuffRow);
@@ -643,7 +646,7 @@ public static partial class Game
             }
         }
         foreach (var old in replaced) ClearPlayerDebuff(player, old);
-        double until = holder is null ? now + seconds : double.PositiveInfinity;
+        double until = now + seconds; // infinite for a held one, unless its source gives it a time too (a spider's web)
         bool cancelOnDeath = endsOnDeath || info?.CancelOnDeath == true;
         for (int i = 0; i < toAdd; i++)
         {
@@ -666,7 +669,7 @@ public static partial class Game
             // instance per row.
             if (row is not (0 or BlightBuffRow) && !isCurse && !exposure)
             {
-                var buff = BuffRows.Spec(row, caster, stats, holder is null ? seconds : null, instance);
+                var buff = BuffRows.Spec(row, caster, stats, double.IsFinite(seconds) ? seconds : null, instance);
                 if ((rayStages > 0 ? rayStages : displayStacks ?? stacks) is { } count)
                     buff = buff with { Stacks = (ushort)count };
                 if (reusedRayInstance is not null && rayStages > 0) buff = buff with { KeepInstance = true };
@@ -674,7 +677,9 @@ public static partial class Game
             }
         }
         if (row != 0)
-            Console.WriteLine($"[gateway] the player gets {(toAdd > 1 ? $"{toAdd}x " : "")}{info?.Id ?? row.ToString()} from 0x{caster:x}" + (holder is null ? $" for {seconds:0.#} s" : " while in it"));
+            Console.WriteLine($"[gateway] the player gets {(toAdd > 1 ? $"{toAdd}x " : "")}" +
+                $"{info?.Id ?? row.ToString()} from 0x{caster:x}" +
+                (double.IsFinite(seconds) ? $" for {seconds:0.#} s" : " while in it"));
         await RefreshDebuffedPlayer(player);
         return true;
     }
@@ -722,7 +727,7 @@ public static partial class Game
         return false;
     }
 
-    // Only the remaining portion follows changes in the recipient's clock. Keep held sources and
+    // Only the remaining portion follows changes in the recipient's clock. Keep untimed held sources and
     // Pacify independent of that clock, and never let Temporal Chains slow its own countdown.
     static void RetimePlayerDebuffs(Player player, PlayerDebuffSet set, double now)
     {
@@ -731,7 +736,7 @@ public static partial class Game
         for (int i = 0; i < set.Active.Count; i++)
         {
             var d = set.Active[i];
-            if (d.Holder is not null || !double.IsFinite(d.Until) || d.Until <= now || d.Row == PacifyPlayerBuffRow) continue;
+            if (!double.IsFinite(d.Until) || d.Until <= now || d.Row == PacifyPlayerBuffRow) continue;
             double rate = d.Row == TemporalChainsPlayerBuffRow
                 ? chains ??= RecipientEffectTime.Rate(5, PlayerStatValues(player).GetValueOrDefault, temporalChains: true)
                 : ordinary ??= RecipientEffectTime.Rate(2, PlayerStatValues(player).GetValueOrDefault);

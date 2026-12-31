@@ -512,6 +512,7 @@ public static partial class Game
             if (!success) return false;
             if (SingleUseCooldown.ForSkill(skills, Stats, grant.Effect, grant.Level, CharacterPlayerStats(recipient), own)
                 is not { } plan) return false;
+            plan = WithAreaCooldown(recipient, plan, CharacterPlayerStats(recipient));
             var state = CooldownStateLocked(recipient, grant.Effect, plan, now);
             if (!state.TryUse(now, plan)) return false;
             recipient.SkillReadyAt[grant.Effect] = now + state.RemainingSeconds;

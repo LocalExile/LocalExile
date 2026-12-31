@@ -295,6 +295,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The Primal Viper's (Harvest devourer snake) spit trails chilled ground along its flight and leaves it where it
   ends, at an assumed 10% chill. On 3.29.3d the ground where a shot ended chilled the player; the trail along a
   shot's flight was not checked in the client.
+- The Burning Man heals itself, else a hurt ally within 45 cells (our range, not the client's; headless checks only).
 - Necromancers revive fallen monsters that they can raise (3.29.3d: four revived seen).
   Docs: [11](../docs/protocol/11-skills.md) §6.
 - Monster Melee Splash hits the players and minions around the struck target (not checked in the client).
@@ -304,6 +305,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Kaom: each wave lets one skull out of each of 10 spawners at his level 38 (the skill's rows give 13 from level 56
   and 16 from 68), the shut ones first, plus an archer and a fire add. The first wave was seen in the client
   (3.29.3d); the later waves were not run.
+- Hybrid Widow webs give spiders movement speed and phasing. On 3.29.3d the web art appeared and faded;
+  the speed and the phasing were checked headless only.
 - Soul Eater monsters eat dying allies' souls and summon Shackled Phantasms
   (3.29.3d: grows and shrinks with souls, phantasm seen):
   [14](../docs/protocol/14-monster-packs.md).
@@ -341,6 +344,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
   Minion attacks always hit, use ailment thresholds, keep +30% crit DoT multi, and carry across combat areas.
+- A web spider's web attach ropes the player with Webbed: 3 web ropes at most, 10 s, and walking away breaks them.
+  On 3.29.3d the attach line and the `spider_web_tether` debuff (1, then 2, 10 s) were seen; the lasting rope beam,
+  the ground decal, breaking it by walking and the slow were not seen.
 - League encounters: each area rolls every CoreLeagues mechanic at its WorldAreaLeagueChances chance as the client does
   (the HardMode rows in Ruthless, flagged in 0x1d), and modules place theirs after the packs.
   Anarchy: wild Rogue Exiles (5% in campaign and map areas), unique, with their
@@ -448,6 +454,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [league encounters](../docs/game/league-encounters.md).
 - Mercenary ally-target buffs (Bastion Prismplate, Impenetrable Bastion, Steelskin Ally's guard) reach the owner and
   allies, and hostile duel Mercenaries get their gear defences (not checked live; `MercenaryCompanion.cs`).
+- Abberath's goat shamans give their damage reduction and added fire buff to a nearby monster, not to themselves, and
+  cast it only when one is near (headless checks only).
 - Ritual: maps and Act 2 campaign altars, waves, Tribute, Favour window, Vessels, Scarabs, Atlas, and Omens.
   Empty arenas and stranded survivors no longer hold the next altar locked (offline checks, live retest pending).
   Ritual excludes managed Harbinger and Betrayal actors/structures from capture and revival.

@@ -147,7 +147,7 @@ public static partial class Game
             player.Reservations.NextVirulence = now + VirulenceDecayInterval(maximum) / speed;
             return;
         }
-        int after = Math.Min(maximum, before + 1);
+        int after = Math.Min(maximum, before + (before == 0 ? 2 : 1));
         double interval = VirulenceDecayInterval(after) / speed;
         player.Reservations.NextVirulence = before == 0 ? now + interval
             : Math.Min(player.Reservations.NextVirulence, now + interval);

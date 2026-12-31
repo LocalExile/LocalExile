@@ -279,6 +279,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Summon Skeletons' cooldown modifier also applies to both transfigured Summon Skeletons gems.
+  Not checked live.
 - Direct-cast Raging Spirits walk toward the aim point; combat and defensive follow take over (takeover not run live).
 - Returning players recover stats, bar bindings and surviving timed buffs. Peers see buffs after the player appears.
 - Skeleton Mage bolts aim where the target stands at release, while it is within the cast range, so a bolt can
@@ -364,6 +366,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
   Hexproof hexes use zero effect with shared curse slots; SkillDotMore, exposure, blockable reflect, and totems run.
+  Blocked reflected or Thorns hits count as recent attack or spell blocks.
 - Server checks cover incoming debuffs, timed effects, impale retention, equipment conversions and tagged skill bonuses.
   Life costs include flat changes after conversion in both admission and skill updates. Live coverage is partial.
 - Opt-in compiled quantity formulas (`Formula`, `Quantities`, `CoreQuantities`, `fx_quantities`) preserve retail C#
@@ -485,7 +488,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mace Mastery gives Culling Strike to the stunning hits of many skill paths, not all of them yet (some proxy,
   reservation and minion hits, for example).
   Trap, mine, totem, corpse explosion and item-triggered hits that now stun by their owner's rules use the player's
-  stun chance, threshold and duration modifiers, with or without the mastery.
+  stun chance, threshold and duration modifiers, with or without the mastery. Placed and mirage hits additionally
+  take the weapon's local stun reduction and weapon family.
   Stun Mastery has a 25% chance to stun nearby enemies when you are stunned.
 - Trap, mine, Flicker cuts, mirage, Fiery Impact, Tentacle Whip and Void Shot hits keep the weapon's chill, wither,
   blind and maim.
@@ -618,7 +622,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) Â§9a.
 - Dual wielding: each attack use swings the hand the client picks from its sequence (main, off, mainâ€¦), with that
   weapon's time, damage, critical chance, accuracy and local mods; a hand the skill's weapon list excludes never
-  swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once. Not checked live.
+  swings, and `skill_double_hits_when_dual_wielding` skills hit with both at once.
+  Local stun threshold reduction, and a Mirage Warrior hit's stun and critical multiplier, follow the swinging weapon.
+  Shield hits take no weapon value, and a both-hand hit's stun still uses the main hand's, unless only the off
+  hand landed. Details: [Juggernaut](../docs/game/juggernaut.md).
+  Not checked live.
   Docs: [11](../docs/protocol/11-skills.md) Â§4.
 - Holy Sweep's hammers hit, with the client's draws: Hammerfalls' waves fall where the client draws them and follow
   attack speed; Holy Sweep's hammers fall on the server's landed hits, all at contact, where the client uses its own
@@ -642,6 +650,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   instead of Mana. Docs: [25](../docs/protocol/25-gem-supports.md).
 - Movement, travel and stance skill cooldowns read their recovery stats.
   Attack, spell, skill, life and curse costs read their efficiency.
+  Support and triggered-skill cooldown timers read cooldown recovery and map and Ultimatum modifiers (not checked live).
+  Not covered: minion, golem and Mercenary timers, fixed intervals, ward-based recovery on some triggers.
   Mark waivers, Cannibalistic Rite, the Covenant and Rathpith Globe use the server's resource admission.
 - Vile Reinvigoration grants Energy Shield regeneration during the recent-kill window (checked offline).
 - Energy Shield skill costs (Energy Blade, Wild Strike of Extremes, Replica Covenant) and Eldritch Battery: costs paid
@@ -733,6 +743,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Ice Crash lands in three timed circles with one contact per enemy.
   Cadence uses the swinging hand's radius and requires two compatible weapons.
 - Consecrated Path and its Endurance variant select a target near the aim, land at contact, and create timed ground.
+  The ground radius scales with the skill's area of effect (not checked live).
+  The gem's added base radius is left out of that ground.
 - Earthshatter and both variants resolve travelling fissures and spikes triggered by slams, warcries or the timer.
 - Bonespire Support raises bone spires on supported self-used warcries.
   The player's slams detonate the spires and inflict bleeding.
@@ -760,6 +772,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Manabond resolves its mana-based cross and base Lightning Damage on direct, triggered, and placed casts.
 - Heavy Strike and Trarthus confirmed-hit particles/audio, with typed and critical melee feedback. Single-clip Heavy Strike stances use their ACT contact.
   Docs: [11](../docs/protocol/11-skills.md), "Hit effects".
+- The Heavy Strike helmet enchant's Double Damage chance also applies to Vaal Heavy Strike, Heavy Strike of Trarthus
+  and the Heavy Strike hits of Mirage Warriors and Tawhoa's Chosen. Not checked live.
 - Seismic, Ancestral, Infernal and Battlemage's Cry grant their timed buffs to the caster and nearby allies.
 - Infernal Cry exerts six melee attacks and triggers Combust on the first melee hit of each attack.
 - Infernal Cry marks enemies for a timed fire explosion; the shared explosion helper applies global added damage,
@@ -838,6 +852,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Mindless Aggression and minion area mastery scale minions. Fresh Meat grants timed Adrenaline and Wakened Fury.
   Ice Cyclone leaves chilled ground along the minion's path; Chaos/Meteor golem hazards scale with typed DoT/duration
   modifiers, Maelström omits cascade, Scavenging empowers at full life, and socketed-golem buff/speed/ES mods apply.
+  Scavenging casts a bone cascade only when a consumed corpse empowers it, one cascade each time (live check pending).
   Flame Golem of the Meteor lands on clear terrain within its summoner's skill range.
 - Straight minion projectiles need a clear shot. The Wretched Defiler spectre fires its timed spiral and supports Spell Echo and Returning Projectiles.
 - Hydra spectres fire Barrage in sequence ([minions](../docs/protocol/11-skills.md#10h-player-minions-that-fight)).
@@ -1129,6 +1144,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Target selection and committed minion hits check visibility and untargetable encounter phases.
   Active Herald of Agony crawlers (with `herald_of_agony_buff_drop_off_speed_+%`) and Herald of Purity sentinels follow
   the current Congregation-scaled limit.
+  Herald of Agony grants 2 Virulence for a poison while at 0 stacks and 1 for each poison after that.
   Docs: [11](../docs/protocol/11-skills.md) Â§10h.
 - Minion equipment rules: limits, restrictions, Triad Grip, Speaker's Wreath, Alberon's Warpath, and on-hit ailments.
 - Absolution and Dominating sentinels, Phantasms, direct Vaal Skeletons and Vaal Absolution/Domination ascensions
@@ -1245,6 +1261,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Damage model: packets, conversion, ailments, penetration and player ES. Player ailments from ordinary hits,
   boss skills, ground and reflection share recent-freeze, automatic-flask and movement notifications.
   Native boss ailment chances and modifiers feed the ordinary hit application, with one avoidance roll per kind.
+  Boss-rule and self-inflicted ailments read the built avoidance stats, so buff avoidance applies.
   Docs: [20](../docs/protocol/20-damage.md),
   [Gambler](../docs/game/gambler.md), [Polytheist](../docs/game/polytheist.md).
 - Continuous life and mana recovery.
@@ -1269,6 +1286,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpses on death in their area.
 - Hydrosphere recasts move one sphere per player.
   It drenches enemies along its path, applies cold and lightning Exposure, and pulses using its current ailments.
+  A projectile hitting the sphere takes its per-hit damage rolls and exerted damage into the ailment check.
+  Rampage daemons' and animated weapons' shots pass through it, as minions' hits cannot reach the sphere.
+  Not checked live.
 - Tornado absorbs projectiles while travelling, then chases enemies and reflects part of the absorbed damage.
   Elemental Turbulence chases from release and can keep three tornadoes active.
   An absorbed hit takes the projectile's per-hit damage rolls and exerted damage.
@@ -1324,6 +1344,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   scaling) to summon non-blocking Mirage Warriors. Solo checks covered summon and attack positions, delayed contacts and
   debuff ownership. Full co-op ownership and visibility checks remain pending. Docs: [11](../docs/protocol/11-skills.md).
   Autoexertion runs base General's Cry without extra native actions in both modes.
+- Mirage Warriors use transfigured Cleave, Reave, Molten Strike, Shield Crush, Earthshatter and Consecrated Path,
+  and Tawhoa's Chosen transfigured Earthshatter and Ground Slam, with the player's shape, projectiles or teleport.
+  Reave of Refraction converts to a random element on each Mirage Warrior strike.
+  Both launch Molten Strike and Zenith balls from their target, or the hit nearest the aim if not swept.
+  Both mirages' area-tagged Strikes also hit the approached target beyond the sweep radius
+  but within the approach's start reach.
+  Not applied: Molten Strike's fifth attack (both), Reave stages (Mirage Warriors), and extra Strike targets for
+  Mirage Warriors (Smite aside) or for Tawhoa's Chosen's area-tagged Strikes (Smite, Wild Strike,
+  Elemental Hit aside).
+  On 3.29.3d a General's Cry Mirage Warrior launched the Molten Strike of the Zenith balls; nothing else here was
+  checked live. Docs: [11](../docs/protocol/11-skills.md), "Brands, Snipe and General's Cry".
 
 - Frozen Legion and Rallying spend stored uses per placed statue; each statue steps inward and attacks once with
   Frozen Sweep.

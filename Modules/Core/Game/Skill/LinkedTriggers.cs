@@ -258,11 +258,7 @@ public static partial class Game
             milliseconds = TriggeredSpellCooldownMilliseconds(player, spell.Skill, gem,
                 SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level));
             var playerStats = CharacterPlayerStats(player);
-            rate = Math.Max(0, 1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
-                + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
-                + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct) + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
-                + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
-                + PactCooldownSpeedPct(player, playerStats, gem)) / 100d) * MapCooldownRateFactor(player);
+            rate = TriggerCooldownRate(player, playerStats, gem);
             StoreReadyAt(now + SingleUseCooldown.EffectiveSeconds(milliseconds, rate, uses: 1));
             state.Rotation[key] = (source.Spells, (index + 1) % source.Spells.Length);
             if (announce)

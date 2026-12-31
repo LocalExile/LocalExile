@@ -433,16 +433,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         milliseconds = TriggeredSpellCooldownMilliseconds(player, skillId, gem,
             support is { } trigger ? SkillsFor(player).CooldownMs(trigger.Gem.Effect, trigger.Gem.Level) : 0);
-        long speedPct = (long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
-            + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
-            + gem.Stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
-            + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
-            + SpellslingerCooldownSpeedBonus(gem, playerStats)
-            + PactCooldownSpeedPct(player, playerStats, gem);
-        if (SkillsFor(player).IsSpell(gem.Effect))
-            speedPct += (long)playerStats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct)
-                + gem.Stats.GetValueOrDefault(Stat.BaseSpellCooldownSpeedPlusPct);
-        rate = Math.Max(0, 1 + speedPct / 100d);
+        rate = TriggerCooldownRate(player, playerStats, gem);
         reset = milliseconds > 0 && support?.Effect.Id == DamageTakenTriggerSupport
             && CooldownResetTriggered(player, gem.Effect, skillId, AreaRng(player));
         StoreReadyAt(TriggeredReadyAt(now, milliseconds, rate, reset, 0));
@@ -466,15 +457,40 @@ public static partial class Game
         return ActorScale.Saturate(milliseconds);
     }
 
-    static double TriggerCooldownRate(Player player, IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) => Math.Max(0.01,
-        1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct)
-            + GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct)
-            + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
-            + GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct)
+    // The less cooldown recovery the map and an Ultimatum put on every cooldown.
+    internal static double AreaCooldownRateFactor(Player player, IReadOnlyDictionary<uint, int> playerStats) =>
+        MapCooldownRateFactor(player)
+            * Math.Max(0, 1 + GolemStat(playerStats, Stat.UltimatumCooldownSpeedPlusPctFinal) / 100.0);
+
+    // A trigger's own cooldown recovers with the player's cooldown recovery and what the trigger adds to it, then with
+    // the map's and Ultimatum's modifiers, each once. A skill's stored uses read all of these in CooldownPlan instead.
+    internal static double TriggerRecoveryRate(Player player,
+        IReadOnlyDictionary<uint, int> playerStats, long extraPct = 0) =>
+        Math.Max(0.01, (1 + (GolemStat(playerStats, Stat.VirtualCooldownSpeedPlusPct) + extraPct) / 100.0)
+            * AreaCooldownRateFactor(player, playerStats));
+
+    // Puts those, and a skill's own final modifier, on a plan of stored uses. It starts from the plan's percent:
+    // RecoveryRate already holds the cooldown_recovery_rate override, which would then apply again on the next read.
+    static SingleUseCooldown WithAreaCooldown(Player player, SingleUseCooldown plan,
+        IReadOnlyDictionary<uint, int> playerStats,
+        double more = 1)
+    {
+        double factor = AreaCooldownRateFactor(player, playerStats) * more;
+        if (factor == 1) return plan;
+        double rate = Math.Max(0, 1 + plan.RecoveryPercent / 100.0) * factor;
+        return plan with { RecoveryPercent = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100) };
+    }
+
+    static double TriggerCooldownRate(Player player, IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) =>
+        TriggerRecoveryRate(player, playerStats, (long)GolemStat(gem.Stats, Stat.BaseCooldownSpeedPlusPct)
             + GolemStat(gem.Stats, Stat.VirtualCooldownSpeedPlusPct)
             + WardCooldownRecoveryPct(player, playerStats, gem.Stats)
             + SpellslingerCooldownSpeedBonus(gem, playerStats)
-            + PactCooldownSpeedPct(player, playerStats, gem)) / 100.0);
+            + PactCooldownSpeedPct(player, playerStats, gem)
+            + (SkillsFor(player).IsSpell(gem.Effect)
+                ? (long)GolemStat(playerStats, Stat.BaseSpellCooldownSpeedPlusPct)
+                    + GolemStat(gem.Stats, Stat.BaseSpellCooldownSpeedPlusPct)
+                : 0));
 
     // pact_cooldown_speed_+% recovers a Pact's cooldown however it is cast (Cooldowns.cs for a hand cast).
     static long PactCooldownSpeedPct(Player player, IReadOnlyDictionary<uint, int> playerStats, SupportedGem gem) =>

@@ -451,6 +451,10 @@ public static partial class Game
                 }
             }
         }
+        // The area's own bosses, taken before the map mod passes below. Uniques that map mods add are not twinned,
+        // whether a mod's extra pack brought them (AdditionalSource) or MapStatMonsters.Apply adds them later.
+        List<AreaPopulation.Spawn> ownBosses = mapMods?.Get(Stat.MapSpawnTwoBosses) > 0
+            ? spawns.Where(s => s.Rarity == MonsterRarity.Unique && s.AdditionalSource is null).ToList() : [];
         if (isMapArea) spawns = MapAllflame.ReplacePacks(spawns, mapMods, player.Seed,
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0) && !layout.InFeatureArea(x, y), notes);
         // "Area is inhabited by …" and "Area contains …" map stats (MapInhabitants, AdditionalMonstersFromMapStats).
@@ -460,7 +464,7 @@ public static partial class Game
         if (isMapArea) spawns = MapSynthesisPacks(spawns, mapMods, player.Seed,
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0) && !layout.InFeatureArea(x, y));
         // Twinned doubles the area's own bosses, not the shrines' Atlas guards.
-        spawns = WithTwinBosses(spawns, mapMods).ToList();
+        spawns = WithTwinBosses(spawns, mapMods, ownBosses).ToList();
         if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash) && mapMods != null)
             global::VaalSideAreas.Populate(spawns, mapMods, area.Bosses, MapRunOf(player)?.Area.Level ?? 1,
                 player.Seed, layout);
