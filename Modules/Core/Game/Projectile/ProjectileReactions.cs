@@ -519,8 +519,10 @@ public static partial class Game
         var catalog = ItemsFor(player);
         IReadOnlyDictionary<uint, int>? stats = null;
         List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain)>? gaining = null;
-        foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
+        var flasks = Flasks.OrderedBar(items);
+        for (int i = 0; i < flasks.Count; i++)
         {
+            var flask = flasks[i];
             if (catalog.ByHash(flask.Item.TypeHash) is not { } type
                 || catalog.FlaskChargesOf(type) is not { } basis) continue;
             var local = FlaskLocalStats(player, flask.Item);
@@ -566,7 +568,7 @@ public static partial class Game
         if (!player.FlaskChargeCarry.CritReady(at)) return;
         IReadOnlyDictionary<uint, int>? stats = null;
         var bar = CritFlaskBar(player, ref stats);
-        if (bar.All(f => f.Full && !f.TriggerFull)) return;
+        if (bar.TrueForAll(static f => f.Full && !f.TriggerFull)) return;
         stats ??= PlayerStatValues(player);
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, stats, precision), player.FlaskChargeCarry, at, random.Next);

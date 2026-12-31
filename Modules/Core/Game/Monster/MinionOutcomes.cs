@@ -983,23 +983,35 @@ public static partial class Game
                 int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + reward.KillGainIncrease);
                 var changed = new List<InventoryItem>();
                 List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
-                foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
+                var flasks = Flasks.OrderedBar(items);
+                for (int i = 0; i < flasks.Count; i++)
                 {
+                    var flask = flasks[i];
                     if (ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type
                         || ItemsFor(player).FlaskChargesOf(type) is not { } basis) continue;
                     var local = FlaskLocalStats(player, flask.Item);
                     var charges = FlaskCharges.Of(basis, local);
+                    if (flask.Item.Charges >= charges.MaxCharges)
+                    {
+                        if (FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X,
+                            active: false) && CanGainFlaskCharges(player, flask, local, playerStats))
+                        {
+                            double fullGain = reward.CritGains is { } cg ? cg.GetValueOrDefault(flask.Id)
+                                : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats,
+                                    reward.SpeciesPct);
+                            double fullScaled = fullGain * FlaskGainMultiplier(
+                                player, flask.Id, local, Get, areaIncrease);
+                            if (double.IsFinite(fullScaled) && fullScaled > 0)
+                                (fullCandidates ??= []).Add((flask, local));
+                        }
+                        continue;
+                    }
                     if (!CanGainFlaskCharges(player, flask, local, playerStats)) continue;
                     double gain = reward.CritGains is { } gains ? gains.GetValueOrDefault(flask.Id)
                         : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats,
                             reward.SpeciesPct);
                     double scaled = gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
                     if (!double.IsFinite(scaled) || scaled <= 0) continue;
-                    if (flask.Item.Charges >= charges.MaxCharges)
-                    {
-                        (fullCandidates ??= []).Add((flask, local));
-                        continue;
-                    }
                     int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
                     if (whole > 0 && items.ChangeUnsaved(
                         PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done)

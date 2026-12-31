@@ -1896,13 +1896,20 @@ public static partial class Game
             var changed = Flasks.Fill(items, catalog, charges, saveNow: false,
                 canGain: flask => CanGainFlaskCharges(player, flask, null, stats));
             List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
-            foreach (var flask in items.Items(PlayerInventories.Flask).OrderBy(i => i.X))
+            var flasks = Flasks.OrderedBar(items);
+            for (int i = 0; i < flasks.Count; i++)
             {
-                if (changed.Any(c => c.Id == flask.Id)) continue;
+                var flask = flasks[i];
+                bool wasChanged = false;
+                for (int j = 0; j < changed.Count; j++)
+                    if (changed[j].Id == flask.Id) { wasChanged = true; break; }
+                if (wasChanged) continue;
                 if (catalog.ByHash(flask.Item.TypeHash) is not { } type
                     || catalog.FlaskChargesOf(type) is not { } baseCharges) continue;
                 var local = FlaskLocalStats(player, flask.Item);
                 if (flask.Item.Charges >= FlaskCharges.Of(baseCharges, local).MaxCharges
+                    && FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X,
+                        active: false)
                     && CanGainFlaskCharges(player, flask, local, stats))
                     (fullCandidates ??= []).Add((flask, local));
             }

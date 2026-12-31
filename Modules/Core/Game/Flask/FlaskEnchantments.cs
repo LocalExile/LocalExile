@@ -40,7 +40,8 @@ public static partial class Game
     static bool ShouldTriggerFullFlask(Player player, InventoryItem flask, IReadOnlyDictionary<uint, int> local,
         ref IReadOnlyDictionary<uint, int>? stats)
     {
-        if (HideoutCatalog.ByArea(player.Layout.Hash) is not null) return false;
+        if (player.PlayerLife == 0 || InTown(player) || InGracePeriod(player)
+            || HideoutCatalog.ByArea(player.Layout.Hash) is not null) return false;
         if (!FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X, active: false))
             return false;
         var catalog = ItemsFor(player);
@@ -66,10 +67,12 @@ public static partial class Game
     [Obsolete("Full-charge triggers are now event-driven on charge gain.")]
     public static void QueueFullFlasks(Player player)
     {
-        if (HideoutCatalog.ByArea(player.Layout.Hash) is not null) return;
+        if (player.PlayerLife == 0 || InTown(player) || InGracePeriod(player)
+            || HideoutCatalog.ByArea(player.Layout.Hash) is not null) return;
         IReadOnlyDictionary<uint, int>? stats = null;
-        foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(i => i.X))
-            QueueFullFlaskIfMatching(player, flask, FlaskLocalStats(player, flask.Item), ref stats);
+        var flasks = Flasks.OrderedBar(ItemsOf(player));
+        for (int i = 0; i < flasks.Count; i++)
+            QueueFullFlaskIfMatching(player, flasks[i], FlaskLocalStats(player, flasks[i].Item), ref stats);
     }
 
     // Runs as a stat presentation after a trigger was queued (QueueFlaskTrigger), outside combat/inventory locks.

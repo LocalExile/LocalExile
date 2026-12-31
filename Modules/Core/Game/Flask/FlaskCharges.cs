@@ -150,7 +150,9 @@ public static partial class Game
                         if (changed.Item.Charges >= FlaskCharges.Of(baseCharges, local).MaxCharges)
                         {
                             player.FlaskChargeCarry.ClearPartial(changed.Id);
-                            (fullTriggers ??= []).Add((changed, local));
+                            if (FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, changed.X, changed.X,
+                                active: false))
+                                (fullTriggers ??= []).Add((changed, local));
                         }
                     }
             if (fullTriggers is { Count: > 0 })
@@ -314,8 +316,10 @@ public static partial class Game
         var catalog = ItemsFor(player);
         IReadOnlyDictionary<uint, int>? character = null;
         List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain)>? gaining = null;
-        foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(i => i.X))
+        var flasks = Flasks.OrderedBar(ItemsOf(player));
+        for (int i = 0; i < flasks.Count; i++)
         {
+            var flask = flasks[i];
             if (catalog.ByHash(flask.Item.TypeHash) is not { } type
                 || catalog.FlaskChargesOf(type) is not { } baseCharges) continue;
             var local = FlaskLocalStats(player, flask.Item);
@@ -480,7 +484,7 @@ public static partial class Game
         if (!player.FlaskChargeCarry.CritReady(now)) return;
         IReadOnlyDictionary<uint, int>? character = null;
         var bar = CritFlaskBar(player, ref character);
-        if (bar.All(f => f.Full && !f.TriggerFull)) return;
+        if (bar.TrueForAll(static f => f.Full && !f.TriggerFull)) return;
         character ??= CharacterPlayerStats(player);
         bool precision;
         precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");

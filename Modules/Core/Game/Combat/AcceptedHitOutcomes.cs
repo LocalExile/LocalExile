@@ -127,7 +127,7 @@ public static partial class Game
         if (!player.FlaskChargeCarry.CritReady(at)) return;
         IReadOnlyDictionary<uint, int>? stats = playerStats;
         var bar = CritFlaskBar(player, ref stats);
-        if (bar.All(f => f.Full && !f.TriggerFull)) return;
+        if (bar.TrueForAll(static f => f.Full && !f.TriggerFull)) return;
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, playerStats, precision), player.FlaskChargeCarry, at, AreaRng(player).Next);
         if (gains.Count > 0) player.Minions.FlaskRewards.Add(new(MonsterRarity.Normal, gains));
@@ -136,10 +136,13 @@ public static partial class Game
     static List<(uint Id, int Chance, int Sure, bool Full, bool TriggerFull)> CritFlaskBar(Player player,
         ref IReadOnlyDictionary<uint, int>? stats)
     {
+        var flasks = Flasks.OrderedBar(ItemsOf(player));
+        if (flasks.Count == 0) return [];
         var catalog = ItemsFor(player);
-        var result = new List<(uint Id, int Chance, int Sure, bool Full, bool TriggerFull)>();
-        foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(i => i.X))
+        var result = new List<(uint Id, int Chance, int Sure, bool Full, bool TriggerFull)>(flasks.Count);
+        for (int i = 0; i < flasks.Count; i++)
         {
+            var flask = flasks[i];
             var local = FlaskLocalStats(player, flask.Item);
             int? maximum = catalog.ByHash(flask.Item.TypeHash) is { } type && catalog.FlaskChargesOf(type) is { } basis
                 ? FlaskCharges.Of(basis, local).MaxCharges : null;
