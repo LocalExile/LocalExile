@@ -648,7 +648,7 @@ public static partial class Game
     // it does not run a nearest-clear search. This is shared by normal re-entry and population replay.
     // A planned one (SavedMonster.Planned) is created as the area's population creates its monsters: at a clear cell
     // by its planned one, with its mods rolled now. bulk: see SpawnMonster.
-    public static Task<uint> RestoreMonster(Player player, MonsterCatalog.Variety variety, SavedMonster saved, bool bulk = false)
+    public static async Task<uint> RestoreMonster(Player player, MonsterCatalog.Variety variety, SavedMonster saved, bool bulk = false)
     {
         bool mapAgony = saved.NoRewards && variety.Id == CreepingAgonyActor
             && MapModsOf(player)?.Get(Stat.MapContainsCreepingAgony) > 0;
@@ -660,10 +660,10 @@ public static partial class Game
             m.ExcludedFromRemaining |= saved.ExcludedFromRemaining;
             m.RestoreAtEntry = saved.RestoreAtEntry;
         } : null;
-        var rejoin = MapEssences.Rejoin(player, saved);
+        var (kit, rejoin) = await MapEssences.Restored(player, variety, saved);
         Action<uint, SpawnedMonster>? admission = marks is null && rejoin is null ? null
             : (id, m) => { marks?.Invoke(id, m); rejoin?.Invoke(id, m); };
-        return saved.Planned
+        return await (saved.Planned
             ? SpawnPackMonster(saved.PackId, player, variety, saved.Level, saved.Rarity, saved.X, saved.Y,
                 log: false, mods: saved.Mods.Mods.Count == 0 ? null : saved.Mods, alone: false, bulk: bulk,
                 extraMods: saved.Mods.Mods.Count == 0 && saved.Mods.Effects.Ids.Count > 0 ? saved.Mods : null,
@@ -688,7 +688,7 @@ public static partial class Game
                 },
                 ownedKit: saved.OwnedSkillEffects is { Length: > 0 } effects
                     ? OwnedKit(player, variety, saved.Level, effects, saved.Mods.Effects) : null,
-                extraKit: MapEssences.RestoredKit(player, variety, saved));
+                extraKit: kit));
     }
 
     // A saved own kit, rebuilt in its saved order: each entry keeps the actor skill id the client was told
