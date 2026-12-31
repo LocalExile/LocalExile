@@ -180,7 +180,8 @@ public static class MavenWitnessing
     // volatile flags and DeviceId (written under the gate, or to true only for the two "waiting" flags), the retry
     // times (Volatile), Reward (interlocked) and CompletedPeers (its own lock). Center, Fight and AreaLevel are written
     // once, by the first entry under the gate before it sets Initialized and makes the device, and only read after.
-    // The lists and the release and count times are read and written under the gate only.
+    // The lists and the release and count times are read and written under the gate only. WipeAnnouncedAt has its own
+    // lock (the state), taken by the deaths that announce a wipe.
     internal sealed class CrucibleState(InstanceState instance)
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
@@ -245,7 +246,6 @@ public static class MavenWitnessing
         // Who has had the completion's flags or the claim's: locked on itself (the completion and the claim both add).
         public readonly HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
         public byte AreaLevel = 73;
-        public bool SpectatorSpawned;
         // When the last wipe was announced: the last two deaths of a party can both see nobody alive.
         public double WipeAnnouncedAt = double.NegativeInfinity;
     }
@@ -1482,7 +1482,6 @@ public static class MavenWitnessing
             hasObserver = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal));
         if (!hasObserver && global::Game.Npcs.Find(MavenObserverNpcId) is { Supported: true } observer)
         {
-            state.SpectatorSpawned = true;
             var at = player.Layout.Near((state.Center.X, state.Center.Y - 12));
             await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
         }
@@ -1672,15 +1671,17 @@ public static class MavenWitnessing
     /// still carries the latest state.</summary>
     static async Task SendCrucibleDeviceState(Player runner, CrucibleState state, string why)
     {
+        // Cleared before the state is read, with a full barrier between: a completion that settles the reward and then
+        // finds the gate taken (so marks the sync waiting) is either seen by the read below or keeps its mark.
         state.DeviceSyncWaiting = false;
+        Thread.MemoryBarrier();
         uint deviceId = state.DeviceId;
         if (deviceId == 0 || state.Retired || _unloaded) return;
         int sm = CrucibleDeviceState(state);
         var update = InstanceEntities.StateMachineUpdate(deviceId, CrucibleStateMachineComponentIndex,
             new StateMachineData([sm], 0, ["current_state"]));
         string log = $"0x02bc MavenBossRushObject 0x{deviceId:x} current_state={sm} ({why})";
-        // Cleared before the send so a sync asked for meanwhile is not lost; a peer's send that failed with more than a
-        // lost connection leaves it owed (the hub tick's catch-up tries again), logged once per state like that retry.
+        // A peer's send that failed with more than a lost connection leaves the sync owed (the hub tick's catch-up tries again), logged once per state like that retry.
         // So does a peer that has just joined, before its first frame brings it the device: the area keeps only the
         // updates a send reached, so with nobody else in the arena its first frame would bring the state before this one.
         await ForArenaPeers(runner, state, "device state", peer =>
@@ -2187,7 +2188,8 @@ public static class MavenWitnessing
             }
             if (box is null) return unknown;
             double extent = Math.Max(box[3] - box[0], Math.Max(box[4] - box[1], box[5] - box[2])) * modelScale;
-            double fit = extent > 0 ? Math.Min(1, 2.0 * StasisPodRadiusWorld * HeldBossFillOfOrb / extent) : 1;
+            if (!(extent > 0)) return unknown;
+            double fit = Math.Min(1, 2.0 * StasisPodRadiusWorld * HeldBossFillOfOrb / extent);
             double middleUp = -(box[2] + box[5]) / 2 * modelScale * fit;
             double reach = Math.Max(0, Math.Max(-box[1], box[4])) * modelScale * fit;
             // A box no model has (not a number, without size, or lying far from its own origin) is no measure: the
