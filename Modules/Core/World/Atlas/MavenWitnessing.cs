@@ -178,7 +178,8 @@ public static class MavenWitnessing
 
     // Everything here is read and written under Gate, with these exceptions, which other tasks read without it: the
     // volatile flags and DeviceId (written under the gate, or to true only for the two "waiting" flags), the retry
-    // times (Volatile), Reward and LootPutDown (interlocked), CompletedPeers and LootUnshown (each its own lock).
+    // times (Volatile), Reward, LootPutDown and LootShowing (interlocked), CompletedPeers and LootUnshown (each its own
+    // lock).
     // SaveLock orders the writes of the saved state. Center, Fight and AreaLevel are written once, by the first set-up
     // (an entry, or the first hub tick after a module reload) under the gate before it sets Initialized and makes the
     // device, and only read after.
@@ -238,6 +239,9 @@ public static class MavenWitnessing
         // the module and the rolled list does not, so a drop taken up again after a reload skips that many of its new
         // roll instead of dropping them twice.
         public int LootPutDown;
+        // 1 while a pass of ShowCrucibleLoot runs (interlocked): two passes that both looked before either create had
+        // reached the area's records would send two creates for one item.
+        public int LootShowing;
         // Items put down whose create the area's records do not hold yet (ShowCrucibleLoot), under its own lock and
         // kept with the fight's end: an item on the ground and not in the records is one no player is ever shown.
         public readonly List<(uint Id, string Log)> LootUnshown = [];
@@ -267,7 +271,9 @@ public static class MavenWitnessing
     const string SavedCrucibleKey = "Maven/crucible";
 
     /// <summary>Writes how a finished fight stands to its instance: the reward, the loot still owed, where it drops,
-    /// how much of it is down and which of those items no player has been shown yet. The state itself goes with the
+    /// how much of it is down, which of those items no player has been shown yet, and which fight it was (without a
+    /// planned fight or an invitation item it is the Atlas fight of whoever sets the arena up, and after a reload that
+    /// may be another player). The state itself goes with the
     /// module (<see cref="RetireCrucible"/>), so without this a reload forgot the unclaimed reward and the owed loot,
     /// and the next entry staged the finished fight again.
     /// Called after every change to one of these, from under the gate or not: each call writes what it reads under
@@ -282,7 +288,7 @@ public static class MavenWitnessing
             lock (state.LootUnshown)
                 unshown = state.LootUnshown.Count == 0 ? "-" : string.Join(',', state.LootUnshown.Select(e => e.Id));
             string saved = string.Join(' ', Volatile.Read(ref state.Reward), state.LootOwed ? 1 : 0,
-                state.LootAt.X, state.LootAt.Y, Volatile.Read(ref state.LootPutDown), unshown);
+                state.LootAt.X, state.LootAt.Y, Volatile.Read(ref state.LootPutDown), unshown, state.Fight?.Id ?? "-");
             // Retired is set before the retirement empties the fields: not retired here, they were read whole.
             if (!state.Retired) state.Instance.ContentState[SavedCrucibleKey] = saved;
         }
@@ -291,13 +297,14 @@ public static class MavenWitnessing
     /// <summary>Takes up a fight this instance had finished under an earlier load of the module
     /// (<see cref="SaveCrucible"/>): over, nothing to stage, the reward as it stood (one still undecided is claimable:
     /// the claim grants the first-clear reward only to a player missing its flag) and the owed loot left to the hub
-    /// tick. Under the gate, before the state is marked initialized.</summary>
+    /// tick. A saved state that cannot be read is a finished fight too, with nothing left to give: set up as new, a
+    /// fight already won would be fought and paid again. Under the gate, before the state is marked initialized.</summary>
     static void RestoreCrucible(CrucibleState state)
     {
         if (!state.Instance.ContentState.TryGetValue(SavedCrucibleKey, out var saved)) return;
         string[] f = saved.Split(' ');
         var unshown = new List<(uint Id, string Log)>();
-        if (f.Length != 6 || !int.TryParse(f[0], out int reward) || !int.TryParse(f[2], out int x)
+        if (f.Length != 7 || !int.TryParse(f[0], out int reward) || !int.TryParse(f[2], out int x)
             || !int.TryParse(f[3], out int y) || !int.TryParse(f[4], out int putDown)
             || f[5] != "-" && !f[5].Split(',').All(t =>
             {
@@ -306,10 +313,19 @@ public static class MavenWitnessing
                 return true;
             }))
         {
-            Console.WriteLine($"[maven] Crucible state kept on the instance is not readable, the fight is set up as new: '{saved}'");
+            Console.WriteLine($"[maven] Crucible state kept on the instance is not readable, the fight is taken up as finished with nothing owed: '{saved}'");
+            state.PendingBosses = [];
+            Volatile.Write(ref state.Reward, RewardNone);
+            state.Started = true;
+            state.Completed = true;
             return;
         }
         bool owed = f[1] == "1";
+        if (f[6] != "-" && MapBossFights.Current?.InvitationById(f[6]) is { } fight)
+        {
+            state.Fight = fight;
+            state.AreaLevel = CrucibleAreaLevel(fight);
+        }
         state.PendingBosses = [];
         state.LootAt = (x, y);
         Volatile.Write(ref state.LootPutDown, Math.Max(0, putDown));
@@ -1521,7 +1537,7 @@ public static class MavenWitnessing
                     }
                     else
                         state.Fight = InvitationFor(player, run?.ItemRow ?? 0);
-                    state.AreaLevel = (byte)Math.Clamp(state.Fight?.AreaLevel ?? 73, 68, 85);
+                    state.AreaLevel = CrucibleAreaLevel(state.Fight);
                     state.Center = FindCrucibleCenter(player);
                     RestoreCrucible(state);
                     state.Initialized = true;
@@ -2121,10 +2137,13 @@ public static class MavenWitnessing
                 // reaches it. Established: the cell itself, even off the floor; a proposed spot would move it and its
                 // drawn body off its orb.
                 // Made by a player whose frames have begun, when there is one (StagingSpawner), and by the next if that one
-                // left before the boss was made.
+                // left before the boss was made. The work may wait for the area's frame: it looks again whether its
+                // maker still stands in the arena, since a maker who has gone on would make the boss where they are now.
                 HashSet<Player> tried = [];
                 while (spawned == 0 && Current() && StagingSpawner(player, state, tried) is { } spawner)
-                    await OnAreaFrame(spawner, () => global::Game.SpawnMonster(spawner, variety, state.AreaLevel,
+                    await OnAreaFrame(spawner, () => !InArena(spawner, state)() || !ReferenceEquals(spawner.Area, player.Area)
+                        ? Task.CompletedTask
+                        : global::Game.SpawnMonster(spawner, variety, state.AreaLevel,
                         MonsterRarity.Unique, pos.X, pos.Y,
                         placement: global::Game.MonsterPlacement.Established, rotation: facing,
                         currentAction: null, log: true, alone: false, unrisen: false, ownedCurrent: Current,
@@ -2551,6 +2570,8 @@ public static class MavenWitnessing
         (itemRow > 0 ? MapBossFights.Current.InvitationOf(itemRow) : null)
         ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
 
+    static byte CrucibleAreaLevel(MapBossFights.Invitation? fight) => (byte)Math.Clamp(fight?.AreaLevel ?? 73, 68, 85);
+
     /// <summary>Resolves the boss MonsterVarieties to spawn inside <c>MavenHub</c>: the bosses of the player's
     /// witnessed Atlas maps for <c>Atlas1..5</c> (only those witnessed, even if fewer than required), or the fight's
     /// <c>WitnessAreas</c> bosses for <c>Void1..6</c>.</summary>
@@ -2919,7 +2940,9 @@ public static class MavenWitnessing
             catch (Exception ex) { return ex; }
             finally
             {
-                // Waiting until the tick has seen every item in the area's records (ShowCrucibleLoot).
+                // Waiting until the tick has seen every item in the area's records (ShowCrucibleLoot), and not before
+                // the caller has shown them itself.
+                Volatile.Write(ref state.LootRetryAt, global::Game.AreaTime(runner) + CrucibleRetrySeconds);
                 state.LootWaiting = true;
                 SaveCrucible(state);
             }
@@ -2936,30 +2959,39 @@ public static class MavenWitnessing
     /// nobody, not even a player who enters afterwards.</summary>
     static async Task ShowCrucibleLoot(Player preferred, CrucibleState state)
     {
-        List<(uint Id, string Log)> pending;
-        lock (state.LootUnshown) pending = [.. state.LootUnshown];
-        if (pending.Count == 0) { if (!state.LootOwed) state.LootWaiting = false; return; }
-        // Nobody there: the hub tick of whoever enters next shows them.
-        if (CrucibleRunner(preferred, state) is not { } viewer) { state.LootWaiting = true; return; }
-        var ground = state.Instance.Ground;
-        var drops = new List<(uint Id, WorldItemObject Item, string Log)>();
-        foreach (var (id, log) in pending)
-            if (ground.Get(id) is { } item && !viewer.Area.Objects.Has(id)) drops.Add((id, item, log));
-        if (drops.Count != pending.Count)
+        // An unloaded module shows nothing more: the next load takes these items up from the saved state.
+        if (_unloaded || state.Retired) return;
+        // One pass at a time; the tick comes back for whatever this one leaves.
+        if (Interlocked.CompareExchange(ref state.LootShowing, 1, 0) != 0) { state.LootWaiting = true; return; }
+        try
         {
-            // Only what this pass looked at: an item put down meanwhile stays for the next.
-            lock (state.LootUnshown)
-                state.LootUnshown.RemoveAll(e => pending.Exists(p => p.Id == e.Id) && !drops.Exists(d => d.Id == e.Id));
-            SaveCrucible(state);
+            List<(uint Id, string Log)> pending;
+            lock (state.LootUnshown) pending = [.. state.LootUnshown];
+            if (pending.Count == 0) { if (!state.LootOwed) state.LootWaiting = false; return; }
+            // Nobody there: the hub tick of whoever enters next shows them.
+            if (CrucibleRunner(preferred, state) is not { } viewer) { state.LootWaiting = true; return; }
+            var ground = state.Instance.Ground;
+            var drops = new List<(uint Id, WorldItemObject Item, string Log)>();
+            foreach (var (id, log) in pending)
+                if (ground.Get(id) is { } item && !viewer.Area.Objects.Has(id)) drops.Add((id, item, log));
+            if (drops.Count != pending.Count)
+            {
+                // Only what this pass looked at: an item put down meanwhile stays for the next.
+                lock (state.LootUnshown)
+                    state.LootUnshown.RemoveAll(e => pending.Exists(p => p.Id == e.Id) && !drops.Exists(d => d.Id == e.Id));
+                SaveCrucible(state);
+            }
+            if (drops.Count == 0) { if (!state.LootOwed) state.LootWaiting = false; return; }
+            // The records take a create in the area's frame: the tick looks again a second on, and by then finds these
+            // there (nothing more to do) or shows them once more.
+            Volatile.Write(ref state.LootRetryAt, global::Game.AreaTime(viewer) + CrucibleRetrySeconds);
+            state.LootWaiting = true;
+            // A connection that ended under the send: PresentDrops has given the rest to the area before it throws, or
+            // they stay in LootUnshown for the tick.
+            try { await global::Game.PresentDrops(viewer, drops); }
+            catch (Exception ex) when (IsOutputFailure(viewer, ex)) { }
         }
-        if (drops.Count == 0) { if (!state.LootOwed) state.LootWaiting = false; return; }
-        // The records take a create in the area's frame: the tick looks again a second on, and by then finds these
-        // there (nothing more to do) or shows them once more.
-        Volatile.Write(ref state.LootRetryAt, global::Game.AreaTime(viewer) + CrucibleRetrySeconds);
-        state.LootWaiting = true;
-        // A connection that ended under the send: PresentDrops has given the rest to the area before it throws.
-        try { await global::Game.PresentDrops(viewer, drops); }
-        catch (Exception ex) when (IsOutputFailure(viewer, ex)) { }
+        finally { Volatile.Write(ref state.LootShowing, 0); }
     }
 
     /// <summary>What the completion drops at <paramref name="at"/>, rolled from <paramref name="runner"/>, a player standing
@@ -3012,6 +3044,7 @@ public static class MavenWitnessing
             peers = InstancePeers(runner).ToList();
             // A device send that fails leaves the device to the hub tick's catch-up; the reward below is paid anyway.
             try { await SendCrucibleDeviceState(runner, state, "reward claimed"); }
+            catch (Exception ex) when (IsOutputFailure(runner, ex)) { state.DeviceSyncWaiting = true; }
             catch (Exception ex)
             {
                 state.DeviceSyncWaiting = true;
@@ -3043,9 +3076,11 @@ public static class MavenWitnessing
                         {
                             ushort nextRespec = (ushort)Math.Min(ushort.MaxValue, global::Game.AtlasRespecPoints(peer) + 2);
                             global::Game.SetAtlasRespecPoints(peer, nextRespec);
+                            // Told here, so a flag send that failed does not leave the client without its points.
+                            try { await AtlasModule.SyncAtlasPassivePoints(peer, $"Maven Crucible {fight.Id} claimed"); }
+                            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
                         }
                     }
-                    await AtlasModule.SyncAtlasPassivePoints(peer, $"Maven Crucible {fight.Id} claimed");
                 }
                 // The reward is the character's wherever it stands; the arena's flags and Maven's line only in the arena.
                 if (InArena(peer, state)()) await FlushQuestFlags(peer, "Maven Crucible reward claimed");
