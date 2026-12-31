@@ -24,12 +24,12 @@ public static partial class Game
         public double NextSummonAt;
     }
 
-    sealed record SoulEaterSummon(uint ParentId, SpawnedMonster Parent, double At);
+    sealed record SoulEaterSummon(uint ParentId, WeakReference<SpawnedMonster> Parent, double At);
 
     static readonly RuleTable<SpawnedMonster, MonsterSoulEaterState> MonsterSoulEaters = new();
     static readonly RuleTable<GameArea, List<SoulEaterSummon>> SoulEaterSummons = new();
-    // The carriers the area's step has seen.
-    static readonly RuleTable<GameArea, List<(uint Id, SpawnedMonster Monster)>> SoulEaterCarriers = new();
+    // Carrier ids only: the live monster is re-read from area.Monsters, so no value holds a SpawnedMonster.
+    static readonly RuleTable<GameArea, List<uint>> SoulEaterCarriers = new();
 
     // A carrier turned ally for a time keeps its step, so the souls it holds are still lost.
     static bool IsMonsterSoulEater(SpawnedMonster m, ushort mod) =>
@@ -49,32 +49,48 @@ public static partial class Game
     // its side, leaves the area's list.
     public static void MonsterSoulEaterDeathLocked(GameArea area, uint deadId, SpawnedMonster dead, double now)
     {
-        // Every monster's death comes through here: without the mod or a carrier in the area it allocates nothing
-        // (no lambda over a parameter).
-        SoulEaterCarriers.TryGetValue(area, out var carriers);
-        // Asked of the mod, not of the state table: a module reload empties the table and leaves the body's rows.
-        if (Items?.Mods.ById(MonsterSoulEaterMod) is { } mod && IsMonsterSoulEater(dead, mod.Hash))
+        // Every monster's death comes through here: without the mod it allocates nothing (no lambda over a
+        // parameter). Asked of the mod, not of the state table: a module reload empties the table and leaves
+        // the body's rows, so a missing carrier entry is seeded here, before the first step can run.
+        var mod = Items?.Mods.ById(MonsterSoulEaterMod);
+        List<uint>? carriers = mod is null
+            ? SoulEaterCarriers.TryGetValue(area, out var existing) ? existing : null
+            : SeedSoulEaterCarriersLocked(area, mod.Hash);
+        if (mod is not null && IsMonsterSoulEater(dead, mod.Hash))
         {
             area.Buffs.Clear(deadId, SoulEaterAuraRow, deadId, auraSource: true);
             area.Buffs.Clear(deadId, MinionSoulEaterBuffRow, deadId);
             if (MonsterSoulEaters.TryGetValue(dead, out var own)) own.Aura = false;
-            if (carriers is not null)
-                for (int i = carriers.Count - 1; i >= 0; i--)
-                    if (carriers[i].Monster == dead) carriers.RemoveAt(i);
+            carriers?.RemoveAll(id => id == deadId);
         }
         if (!dead.Hostile || dead.SoulCounted) return;
         dead.SoulCounted = true;
         if (carriers is not { Count: > 0 } || dead.Effects[Stat.MonsterDoNotGiveSoulToSoulEater] != 0) return;
         var at = dead.Walk.Position(now);
-        foreach (var (id, m) in carriers)
+        foreach (var id in carriers)
         {
-            if (id == deadId || m.Dead || m.Life == 0 || !m.Hostile ||
+            var m = area.Monsters.GetValueOrDefault(id);
+            if (id == deadId || m is null || m.Dead || m.Life == 0 || !m.Hostile ||
                 Dist(at, m.Walk.Position(now)) > MonsterSoulEaterRadius
-                || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)
                 || !MonsterSoulEaters.TryGetValue(m, out var state)) continue;
             state.Souls.Soul(now);
             ApplyMonsterSoulsLocked(area, id, m, state, now);
         }
+    }
+
+    // Only when the entry is missing (first death, or after a module reload emptied the tables): scan the
+    // area's living monsters once, listing carriers and their state, so a death before the first step counts.
+    static List<uint> SeedSoulEaterCarriersLocked(GameArea area, ushort modHash)
+    {
+        if (SoulEaterCarriers.TryGetValue(area, out var carriers)) return carriers;
+        carriers = SoulEaterCarriers.GetValue(area, static _ => []);
+        foreach (var (id, m) in area.Monsters)
+            if (!m.Dead && m.Life > 0 && IsMonsterSoulEater(m, modHash))
+            {
+                carriers.Add(id);
+                MonsterSoulEaters.GetValue(m, static _ => new());
+            }
+        return carriers;
     }
 
     // The area's recovery step: the aura, the souls lost since the last one, and the phantasm cooldown.
@@ -99,15 +115,15 @@ public static partial class Game
             ApplyMonsterSoulsLocked(area, id, m, state, now);
             if (!SoulEaterMaySummon(m) || now < state.NextSummonAt) continue;
             state.NextSummonAt = now + SkillsFor(players[0]).CooldownMs(SoulEaterPhantasmEffect, 1) / 1000d;
-            SoulEaterSummons.GetValue(area, static _ => []).Add(new(id, m, now));
+            SoulEaterSummons.GetValue(area, static _ => []).Add(new(id, new WeakReference<SpawnedMonster>(m), now));
         }
     }
 
     static void ListSoulEaterCarrierLocked(GameArea area, uint id, SpawnedMonster m)
     {
         var carriers = SoulEaterCarriers.GetValue(area, static _ => []);
-        carriers.RemoveAll(c => c.Monster.Dead || c.Monster == m);
-        carriers.Add((id, m));
+        carriers.RemoveAll(c => c == id || area.Monsters.GetValueOrDefault(c) is not { } live || live.Dead);
+        if (!carriers.Contains(id)) carriers.Add(id);
     }
 
     static void ApplyMonsterSoulsLocked(GameArea area, uint id, SpawnedMonster m, MonsterSoulEaterState state,
@@ -200,10 +216,12 @@ public static partial class Game
         // Taken one at a time, each with its own try: a spawn that throws costs only its own request.
         while (queued.Count > 0 && Here())
         {
-            var (parentId, parent, asked) = queued[0];
+            var (parentId, parentRef, asked) = queued[0];
             queued.RemoveAt(0);
             // A request no runner served before the area's next step (the runner was leaving) is dropped.
             if (AreaTime(player) - asked > MonsterRegeneration.IntervalSeconds) continue;
+            if (!parentRef.TryGetTarget(out var parent)
+                || !ReferenceEquals(area.Monsters.GetValueOrDefault(parentId), parent)) continue;
             bool Current() => Here() && SoulEaterMaySummon(parent)
                 && MonsterSummonerCurrentLocked(player, parentId, parent);
             try
