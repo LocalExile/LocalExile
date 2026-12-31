@@ -977,7 +977,8 @@ public static class AtlasFeature
                 yield return message;
     }
 
-    /// <summary>Completed bonus objectives needed for Atlas trees I, II and III.</summary>
+    /// <summary>Completed bonus objectives needed for Atlas trees I, II and III (<c>AtlasTrees.UnlockObjective</c>:
+    /// "Unlocked at 50 / 100 bonus Atlas objectives completed"), counted by <see cref="AtlasProgress.BonusObjectives"/>.</summary>
     internal static readonly int[] TreeUnlockMaps = [0, 50, 100];
 
     /// <summary>AtlasTrees' flag columns for trees II and III: Unlocked (329, 331) and Active (330, 332).</summary>
@@ -990,7 +991,7 @@ public static class AtlasFeature
     public static bool TreeUnlocked(Player player, int tree) =>
         tree == 0 || (tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
             && (player.Character.AtlasPassives[tree].Count > 0
-                || AtlasProgress.BonusCompleted(WorldOf(PlayerOf(player)).AccountData).Count >= TreeUnlockMaps[tree]));
+                || AtlasProgress.BonusObjectives(WorldOf(PlayerOf(player)).AccountData) >= TreeUnlockMaps[tree]));
 
     /// <summary>Sets Atlas UI flags (CompletedMap and trees II/III) on the connection from the account+league Atlas state.
     /// The client shows the tree selector when more than one tree is unlocked and starts on the
@@ -1001,7 +1002,7 @@ public static class AtlasFeature
         var data = WorldOf(PlayerOf(player)).AccountData;
         var completed = AtlasProgress.Completed(data);
         int completedCount = completed.Count;
-        int bonusCount = AtlasProgress.BonusCompleted(data).Count;
+        int bonusCount = AtlasProgress.BonusObjectives(data);
         // Snapshot stash flags and active preset before locking LeagueQuestFlags so stash I/O never runs under the character lock.
         var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
         int active = AtlasActivePreset(player);

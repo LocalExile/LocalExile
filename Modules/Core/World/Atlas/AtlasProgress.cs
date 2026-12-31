@@ -93,12 +93,19 @@ public static class AtlasProgress
     public static IReadOnlySet<string> BonusCompleted(ISavedData data) =>
         ReadIds(data.Get(BonusKey) ?? data.Get(CompletedKey));
 
+    /// <summary>Completed bonus objectives as the client counts them: bonus-completed nodes with
+    /// <see cref="Node.HasBonusObjective"/> (at most 100). Unique and Nightmare maps have their own lines.</summary>
+    public static int BonusObjectives(ISavedData data)
+    {
+        var bonus = BonusCompleted(data);
+        return Maps.Count(node => node.HasBonusObjective && bonus.Contains(node.Id));
+    }
+
     internal static void ApplyCompletionQuantity(MapOpening request)
     {
         if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening
             || OfArea(opening.Area.Id) is not { IsNormalMap: true, RequiresSpecificItem: false }) return;
-        var bonus = BonusCompleted(Program.WorldOf(Program.PlayerOf(request.Player)).AccountData);
-        int count = Maps.Count(node => node.IsNormalMap && !node.RequiresSpecificItem && bonus.Contains(node.Id));
+        int count = BonusObjectives(Program.WorldOf(Program.PlayerOf(request.Player)).AccountData);
         if (count < 4) return;
 
         uint key = Stat.MapUnscaledItemDropQuantityPlusPct;
