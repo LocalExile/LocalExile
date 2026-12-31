@@ -392,7 +392,7 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
             | (1UL << (int)Game.SkillDynamicKey.ChargePower));
         Array.Clear(forcePresent);
         Array.Fill(holdPresentationUntil, double.NegativeInfinity);
-        if (hadBrine && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+        if ((any || hadBrine) && Owner is { } player) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
         if (any || hadBowArrows || hadBrine) Woken?.Invoke();
         return any;
     }
@@ -855,7 +855,8 @@ public sealed partial class ChargeSession(Charges.State? state = null, Action<Ch
         }
         if (Owner is { } player)
         {
-            if (brineChanged) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
+            // WithChargesInPlace folds the counts and their bonuses into the player's raw sources.
+            if (brineChanged || dirty != 0) Game.MarkPlayerStats(player, PlayerStatStep.Sources);
             if (dirty != 0)
                 foreach (var type in Charges.Types)
                     if ((dirty & (1 << (int)type)) != 0) Game.MarkChargeDynamicChanged(player, type);
