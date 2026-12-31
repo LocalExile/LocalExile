@@ -2326,7 +2326,8 @@ public static partial class Game
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false, double consumedCorruptedBlood = 0,
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
+        bool fireOnlySplash = false, double consumedCorruptedBlood = 0,
         int stunThresholdReduction = 0) =>
         ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _,
             consumedCorruptedBlood: consumedCorruptedBlood, stunThresholdReduction: stunThresholdReduction);
@@ -2549,7 +2550,8 @@ public static partial class Game
                 double blockStunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
                     ? 0 : HitReaction.StunningDamage(damage, blockPhysShare, melee);
                 var blockStun = new StunHit(blockStunning,
-                    ActorScale.Saturate((long)g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct] + stunThresholdReduction),
+                    ActorScale.Saturate((long)g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct]
+                        + stunThresholdReduction),
                     g.Monster.Mods.Effects[Stat.BaseStunDurationPlusPct],
                     Melee: melee, BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
                 {
@@ -2652,7 +2654,8 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = targetHadEs,
         }, effects, a.Stats, targetWasFullLife, critical);
-        stun = stun with { ThresholdReductionPct = ActorScale.Saturate((long)stun.ThresholdReductionPct + stunThresholdReduction) };
+        stun = stun with { ThresholdReductionPct =
+            ActorScale.Saturate((long)stun.ThresholdReductionPct + stunThresholdReduction) };
         // WithMinionItemStun reads the combined gear, inherited and support chance from
         // GolemModifiers. Keep the separate callback only for support-only actors.
         if (melee && !HasMinionChargeSources(g))

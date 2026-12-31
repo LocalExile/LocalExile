@@ -4647,7 +4647,8 @@ public sealed partial class MercenaryModule
                 if (!m.Dead && !comp.Closed)
                     ApplyCompanionAreaDamageLocked(player, comp, effect, impact, landAt, radius, now, pending.UseOffHand,
                         sequence: pending.Sequence, lineOfSight: effect == 1251 || pending.Charge is not null,
-                        intimidatingExert: pending.IntimidatingExert, chargedFrom: pending.Charge is null ? null : pending.From);
+                        intimidatingExert: pending.IntimidatingExert,
+                        chargedFrom: pending.Charge is null ? null : pending.From);
             }
             if (!m.Dead && !comp.Closed && pending.TravelLanding is { } consecratedAt && effect == 9627
                 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } path)

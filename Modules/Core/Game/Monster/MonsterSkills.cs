@@ -2334,8 +2334,10 @@ public static partial class MonsterSkills
     }
 
     /// <summary>The stun threshold reduction of a Shield Charge that ran from one cell to another.</summary>
-    public static int ChargeStunReduction(IReadOnlyDictionary<uint, int>? stats, (int X, int Y) from, (int X, int Y) at) =>
-        (int)Math.Round((stats?.GetValueOrDefault(Stat.ShieldChargeScalingStunThresholdReductionPlusPctAtMaximumRange) ?? 0)
+    public static int ChargeStunReduction(IReadOnlyDictionary<uint, int>? stats,
+        (int X, int Y) from, (int X, int Y) at) =>
+        (int)Math.Round((stats?.GetValueOrDefault(
+            Stat.ShieldChargeScalingStunThresholdReductionPlusPctAtMaximumRange) ?? 0)
             * Math.Clamp(Dist(from, at) / ChargeDistance, 0, 1));
 
     /// <summary>A charge (Shield Charge): the client runs it as a walk at the actor's own movement speed (0x141e827a0

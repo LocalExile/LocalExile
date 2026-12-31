@@ -315,7 +315,8 @@ public static partial class Game
         };
         if (companionHit)
             stun = AllyStunModifiers(stun, effects, skillStats, MonsterLifeIsFull(target, target.Life), critical);
-        stun = stun with { ThresholdReductionPct = ActorScale.Saturate((long)stun.ThresholdReductionPct + attack.StunThresholdReductionPct) };
+        stun = stun with { ThresholdReductionPct =
+            ActorScale.Saturate((long)stun.ThresholdReductionPct + attack.StunThresholdReductionPct) };
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
