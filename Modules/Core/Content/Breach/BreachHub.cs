@@ -157,6 +157,7 @@ public static class BreachHub
 
     sealed class HubState
     {
+        public readonly SemaphoreSlim AcolyteGate = new(1, 1);
         public uint TreeId;
         public (int X, int Y) TreeAt;
         public int TreeReach;
@@ -653,24 +654,30 @@ public static class BreachHub
 
         // Spawn AcolyteMeditateGather01..03 privately with each player's ChayulaTreeJuiced1/3/7 exists state.
         // PlayerEntered fires on every fresh client area load (private objects are not replayed across area entries),
-        // so clear any stale prior-visit list and create all 3 acolytes fresh for this GameArea.
-        state.Acolytes.Clear();
-        state.AcolyteArea = new WeakReference<GameArea>(startArea);
-        if (acolytes.Length > 0)
+        // so serialize with AcolyteGate, clear any stale prior-visit list, and create all 3 acolytes fresh.
+        await state.AcolyteGate.WaitAsync();
+        try
         {
-            foreach (var a in acolytes)
+            if (!StillInArea()) return;
+            state.Acolytes.Clear();
+            state.AcolyteArea = new WeakReference<GameArea>(startArea);
+            if (acolytes.Length > 0)
             {
-                if (!StillInArea()) return;
-                int exists = HasLeagueFlag(player, a.Lqf) ? 1 : 0;
-                bool spawned = await SpawnPrivateAcolyteAsync(player, a.Id, a.Type, a.Lqf, a.X, a.Y,
-                    a.Rotation, a.Z, a.Model, exists);
-                if (!StillInArea()) return;
-                if (spawned)
-                    state.Acolytes.Add(new(a.Id, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, exists));
+                foreach (var a in acolytes)
+                {
+                    if (!StillInArea()) return;
+                    int exists = HasLeagueFlag(player, a.Lqf) ? 1 : 0;
+                    bool spawned = await SpawnPrivateAcolyteAsync(player, a.Id, a.Type, a.Lqf, a.X, a.Y,
+                        a.Rotation, a.Z, a.Model, exists);
+                    if (!StillInArea()) return;
+                    if (spawned)
+                        state.Acolytes.Add(new(a.Id, a.Type, a.Lqf, a.X, a.Y, a.Rotation, a.Z, a.Model, exists));
+                }
             }
+            if (!StillInArea()) return;
+            PersistAcolytes(player, state);
         }
-        if (!StillInArea()) return;
-        PersistAcolytes(player, state);
+        finally { state.AcolyteGate.Release(); }
 
         await BreachGenesisTree.SyncStateAsync(player, "entered Monastery");
     }
@@ -795,10 +802,7 @@ public static class BreachHub
     static HubState? ResolveHubState(Player player)
     {
         if (States.TryGetValue(player, out var existing))
-        {
-            if (existing.Acolytes.Count == 0) RecoverAcolytes(player, existing);
             return existing;
-        }
         if (PlayerOf(player).AreaId != HubAreaId) return null;
         var areaState = HubAreas.GetOrCreateValue(player.Area);
         if (areaState.TreeId == 0 && areaState.LockerId == 0 && areaState.BrazierId == 0)
@@ -815,7 +819,6 @@ public static class BreachHub
         state.BrazierAt = areaState.BrazierAt;
         state.BrazierReach = areaState.BrazierReach;
         state.AcolyteArea = new WeakReference<GameArea>(player.Area);
-        RecoverAcolytes(player, state);
         return state;
     }
 
@@ -948,8 +951,8 @@ public static class BreachHub
                 lock (areaState.Gate) areaState.BlockerSentTo.Add(player.Id);
         }
         PersistCoastIntro(player, areaState);
-        // Note: QfNpcSeen is intentionally NOT set here so TickAsync both sets it AND triggers FirstWildCallout even when
-        // the player spawns within 85 units of Ailith.
+        // Note: QfNpcSeen is intentionally NOT set here so TickAsync both sets it AND triggers FirstWildCallout
+        // even when the player spawns within 85 units of Ailith.
     }
 
     const string CoastIntroStateKey = "Breach.CoastIntro";
@@ -1110,44 +1113,51 @@ public static class BreachHub
         bool StillInArea() => !player.Closed && !player.LeavingArea
             && ReferenceEquals(player.Area, startArea) && ReferenceEquals(player.Instance, startInstance);
 
-        if (await ResolveHubStateAsync(player) is not { } state || state.Acolytes.Count == 0) return;
-        if (!StillInArea()) return;
-        if (state.AcolyteArea is null || !state.AcolyteArea.TryGetTarget(out var area)
-            || !ReferenceEquals(area, startArea))
-            return;
-        bool changed = false;
-        for (int i = 0; i < state.Acolytes.Count; i++)
+        if (await ResolveHubStateAsync(player) is not { } state) return;
+        await state.AcolyteGate.WaitAsync();
+        try
         {
-            if (!StillInArea()) break;
-            var a = state.Acolytes[i];
-            int want = HasLeagueFlag(player, a.Lqf) ? 1 : 0;
-            if (a.Id != 0 && want == a.Exists) continue;
-            // AcolyteMeditateGather01..03 only run DisableRendering() in create_state_exists_0 (no on_state_exists_1),
-            // so recreate privately under a fresh id to reveal the meditating acolyte immediately.
-            if (a.Id != 0)
+            if (!StillInArea()) return;
+            if (state.Acolytes.Count == 0) RecoverAcolytes(player, state);
+            if (state.Acolytes.Count == 0) return;
+            if (state.AcolyteArea is null || !state.AcolyteArea.TryGetTarget(out var area)
+                || !ReferenceEquals(area, startArea))
+                return;
+            bool changed = false;
+            for (int i = 0; i < state.Acolytes.Count; i++)
             {
-                var prevView = Program.ViewOf.Value;
-                Program.ViewOf.Value = player;
-                try
-                {
-                    await global::Game.TrySendWorldRemoval(player, a.Id,
-                        $"0x02bd remove {a.Type.Split('/')[^1]} 0x{a.Id:x}");
-                }
-                finally { Program.ViewOf.Value = prevView; }
                 if (!StillInArea()) break;
-                player.RemoveBlocker(a.Id);
+                var a = state.Acolytes[i];
+                int want = HasLeagueFlag(player, a.Lqf) ? 1 : 0;
+                if (a.Id != 0 && want == a.Exists) continue;
+                // AcolyteMeditateGather01..03 only run DisableRendering() in create_state_exists_0
+                // (no on_state_exists_1), so recreate privately under a fresh id to reveal immediately.
+                if (a.Id != 0)
+                {
+                    var prevView = Program.ViewOf.Value;
+                    Program.ViewOf.Value = player;
+                    try
+                    {
+                        await global::Game.TrySendWorldRemoval(player, a.Id,
+                            $"0x02bd remove {a.Type.Split('/')[^1]} 0x{a.Id:x}");
+                    }
+                    finally { Program.ViewOf.Value = prevView; }
+                    if (!StillInArea()) break;
+                    player.RemoveBlocker(a.Id);
+                }
+                if (!StillInArea()) break;
+                uint freshId = player.TakeObjectId();
+                bool spawned = await SpawnPrivateAcolyteAsync(player, freshId, a.Type, a.Lqf, a.X, a.Y,
+                    a.Rotation, a.Z, a.Model, want);
+                if (!StillInArea()) break;
+                state.Acolytes[i] = spawned
+                    ? a with { Id = freshId, Exists = want }
+                    : a with { Id = 0, Exists = 0 };
+                changed = true;
             }
-            if (!StillInArea()) break;
-            uint freshId = player.TakeObjectId();
-            bool spawned = await SpawnPrivateAcolyteAsync(player, freshId, a.Type, a.Lqf, a.X, a.Y,
-                a.Rotation, a.Z, a.Model, want);
-            if (!StillInArea()) break;
-            state.Acolytes[i] = spawned
-                ? a with { Id = freshId, Exists = want }
-                : a with { Id = 0, Exists = 0 };
-            changed = true;
+            if (changed && StillInArea()) PersistAcolytes(player, state);
         }
-        if (changed && StillInArea()) PersistAcolytes(player, state);
+        finally { state.AcolyteGate.Release(); }
     }
 
     static async Task<bool> CallPrivateFunctionAsync(

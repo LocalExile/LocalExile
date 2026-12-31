@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Net.Sockets;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
@@ -356,6 +357,12 @@ public sealed class SanctumHub
         return want == state.Open ? Task.CompletedTask : SendFellshrineOpenAsync(player, state, want);
     }
 
+    static bool IsOutputFailure(Player player, Exception ex) =>
+        ex is IOException or SocketException or ObjectDisposedException
+        || ((ex is OperationCanceledException or InvalidOperationException)
+            && (player.Closed || player.LeavingArea || Program.OutputEnded(player)
+                || player.Connection.Ended.Task.IsCompleted));
+
     static async Task SendFellshrineOpenAsync(Player player, FellshrineState state, int want)
     {
         var startArea = player.Area;
@@ -372,6 +379,7 @@ public sealed class SanctumHub
             admitted = await SendWorldRecord(player, state.BlockerId, () => packet,
                 $"0x02bc SanctumFellshrineBlocker 0x{state.BlockerId:x} open={want}");
         }
+        catch (Exception ex) when (IsOutputFailure(player, ex)) { return; }
         finally { Program.ViewOf.Value = prevView; }
         if (admitted && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
             && ReferenceEquals(player.Area, startArea) && ReferenceEquals(player.Instance, startInstance))

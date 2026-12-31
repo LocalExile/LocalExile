@@ -51,19 +51,31 @@ static partial class QuestobjectsRules
 
     sealed class SecretDoorView
     {
+        public readonly Lock Gate = new();
         public WeakReference<GameArea>? Area;
         public string StateKey = "";
         public readonly List<SecretSwitchBinding> Switches = [];
         public readonly List<SecretDoorBinding> Doors = [];
+
+        public (SecretSwitchBinding[] Switches, SecretDoorBinding[] Doors) Snapshot()
+        {
+            lock (Gate) return ([.. Switches], [.. Doors]);
+        }
     }
 
     sealed class CausewayTrapState
     {
+        public readonly Lock Gate = new();
         public WeakReference<GameArea>? Area;
         public readonly List<(uint Id, int RoomIndex, AreaPopulation.RoomObject Trap)> Placed = [];
         public Dictionary<int, List<int>> Outgoing = [];
         public HashSet<int> HasIncoming = [];
         public long LoopVersion;
+
+        public uint[] SnapshotIds()
+        {
+            lock (Gate) return [.. Placed.Select(t => t.Id)];
+        }
     }
 
     sealed class PusBubbleEntry(uint id, double removeAt, WeakReference<GameArea> area)
@@ -176,7 +188,8 @@ static partial class QuestobjectsRules
 
         foreach (var (player, view) in CampaignSecretDoors)
         {
-            var barrierIds = view.Doors.Select(d => d.Id).Concat(view.Switches.Select(s => s.Id)).ToArray();
+            var (switches, doors) = view.Snapshot();
+            uint[] barrierIds = [.. doors.Select(d => d.Id), .. switches.Select(s => s.Id)];
             if (barrierIds.Length == 0) continue;
             var area = view.Area is { } areaRef && areaRef.TryGetTarget(out var viewArea)
                 ? viewArea : player.Area;
@@ -194,7 +207,7 @@ static partial class QuestobjectsRules
         foreach (var (player, trapState) in CausewayDartTraps)
         {
             Interlocked.Increment(ref trapState.LoopVersion);
-            var ids = trapState.Placed.Select(t => t.Id).ToArray();
+            var ids = trapState.SnapshotIds();
             if (ids.Length == 0) continue;
             var area = trapState.Area is { } areaRef && areaRef.TryGetTarget(out var trapArea)
                 ? trapArea : player.Area;
@@ -333,10 +346,11 @@ static partial class QuestobjectsRules
 
     static void SaveSecretDoorView(Player player, SecretDoorView view)
     {
+        var (switches, doors) = view.Snapshot();
         var inv = System.Globalization.CultureInfo.InvariantCulture;
-        string swPart = string.Join(";", view.Switches.Select(s =>
+        string swPart = string.Join(";", switches.Select(s =>
             $"{s.Id},{s.X},{s.Y},{s.Size},{s.TransitionableIndex},{s.MinimapIconIndex}"));
-        string doorPart = string.Join(";", view.Doors.Select(d =>
+        string doorPart = string.Join(";", doors.Select(d =>
             $"{d.Id},{d.X},{d.Y},{d.Rotation.ToString("R", inv)},{d.Scale.ToString("R", inv)},"
                 + $"{(d.Mirrored ? 1 : 0)},{d.TransitionableIndex},{(d.HasTriggerableBlockage ? 1 : 0)},"
                 + $"{d.MinimapIconIndex},{d.EffectiveModel ?? ""}"));
@@ -385,13 +399,14 @@ static partial class QuestobjectsRules
 
     static void ReapplySecretSwitchBarriers(Player player, SecretDoorView view)
     {
-        if (view.Switches.Count == 0
+        var (switches, _) = view.Snapshot();
+        if (switches.Length == 0
             || SecretDoorConfig(player.Layout.Id) is not var (switchType, _, _)
             || QuestObjectTypes.Find(switchType) is not { Static: true } switchInfo)
             return;
         var level = player.Layout.Level ?? ServerLevels.For(player.Layout.Id, player.Seed);
         var roomObjects = level?.RoomObjects;
-        foreach (var sw in view.Switches)
+        foreach (var sw in switches)
         {
             float rot = 0f, scale = 1f;
             string? model = null;
@@ -417,8 +432,9 @@ static partial class QuestobjectsRules
     static void ReapplySecretDoorBarriers(Player player, SecretDoorView view)
     {
         if (player.Layout.Walkable is not { } walk || player.Instance.HasState(view.StateKey)) return;
+        var (_, doors) = view.Snapshot();
         bool changed = false;
-        foreach (var door in view.Doors)
+        foreach (var door in doors)
         {
             HashSet<(int X, int Y)> cells = [];
             if (!string.IsNullOrEmpty(door.EffectiveModel))
@@ -507,7 +523,8 @@ static partial class QuestobjectsRules
                 if (switchInfo.Static)
                     BarStaticHull(player, id, switchType, model, sw.X, sw.Y, sw.Rotation,
                         float.IsFinite(sw.Scale) && sw.Scale > 0f ? sw.Scale : 1f);
-                view.Switches.Add(new(id, sw.X, sw.Y, switchInfo.Size, (byte)Math.Max(0, trIdx), miIdx));
+                lock (view.Gate)
+                    view.Switches.Add(new(id, sw.X, sw.Y, switchInfo.Size, (byte)Math.Max(0, trIdx), miIdx));
             }
         }
 
@@ -546,21 +563,26 @@ static partial class QuestobjectsRules
                 finally { Program.ViewOf.Value = prevView; }
                 if (!StillCurrent()) return;
                 if (!sent) continue;
-                view.Doors.Add(new(id, door.X, door.Y, door.Rotation, scale, door.Mirrored, effectiveModel,
-                    (byte)Math.Max(0, trIdx), hasBlockage, miIdx));
+                lock (view.Gate)
+                    view.Doors.Add(new(id, door.X, door.Y, door.Rotation, scale, door.Mirrored, effectiveModel,
+                        (byte)Math.Max(0, trIdx), hasBlockage, miIdx));
             }
             if (!StillCurrent()) return;
+            bool hasDoors;
+            lock (view.Gate) hasDoors = view.Doors.Count > 0;
             if (!opened && instance.HasState(stateKey))
             {
                 await ReplaySecretDoorOpenToPlayerAsync(player, view);
                 if (!StillCurrent()) return;
             }
-            else if (!opened && view.Doors.Count > 0)
+            else if (!opened && hasDoors)
                 ReapplySecretDoorBarriers(player, view);
         }
 
         if (!StillCurrent()) return;
-        if (view.Switches.Count > 0 || view.Doors.Count > 0)
+        bool hasAny;
+        lock (view.Gate) hasAny = view.Switches.Count > 0 || view.Doors.Count > 0;
+        if (hasAny)
             SaveSecretDoorView(player, view);
     }
 
@@ -585,10 +607,17 @@ static partial class QuestobjectsRules
     {
         if (ResolveSecretDoorView(player) is not { } view) return false;
 
-        if (view.Doors.Any(d => d.Id == use.TargetId))
-            return true;
-
-        var sw = view.Switches.FirstOrDefault(s => s.Id == use.TargetId);
+        SecretSwitchBinding? sw = null;
+        bool isDoor = false;
+        lock (view.Gate)
+        {
+            for (int i = 0; i < view.Doors.Count; i++)
+                if (view.Doors[i].Id == use.TargetId) { isDoor = true; break; }
+            if (!isDoor)
+                for (int i = 0; i < view.Switches.Count; i++)
+                    if (view.Switches[i].Id == use.TargetId) { sw = view.Switches[i]; break; }
+        }
+        if (isDoor) return true;
         if (sw is null) return false;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return true;
         if (player.Instance.HasState(view.StateKey)) return true;
@@ -626,11 +655,12 @@ static partial class QuestobjectsRules
 
     static async Task ReplaySecretDoorOpenToPlayerAsync(Player peer, SecretDoorView view)
     {
+        var (switches, doors) = view.Snapshot();
         var prevView = Program.ViewOf.Value;
         Program.ViewOf.Value = peer;
         try
         {
-            foreach (var sw in view.Switches)
+            foreach (var sw in switches)
             {
                 await global::Game.SendWorldRecord(peer, sw.Id,
                     InstanceEntities.TransitionableUpdate(sw.Id, sw.TransitionableIndex, 2),
@@ -639,7 +669,7 @@ static partial class QuestobjectsRules
                     await global::Game.SendWorldRecord(peer, sw.Id,
                         InstanceEntities.HideMinimapIcon(sw.Id, (byte)sw.MinimapIconIndex), null);
             }
-            foreach (var door in view.Doors)
+            foreach (var door in doors)
             {
                 peer.RemoveDoorBarrier(door.Id);
                 peer.UpdateBarrier();
@@ -810,18 +840,26 @@ static partial class QuestobjectsRules
             finally { Program.ViewOf.Value = prevView; }
             if (!StillCurrent()) return;
             if (!sent) continue;
-            byRoomIndex[idx] = trapState.Placed.Count;
-            trapState.Placed.Add((id, idx, trap));
+            lock (trapState.Gate)
+            {
+                byRoomIndex[idx] = trapState.Placed.Count;
+                trapState.Placed.Add((id, idx, trap));
+            }
             ApplyCausewayTrapCollision(player, id, trap);
         }
-        if (!StillCurrent() || trapState.Placed.Count == 0) return;
-
-        (trapState.Outgoing, trapState.HasIncoming) = BuildCausewayCascadeGraph(links, byRoomIndex);
+        if (!StillCurrent()) return;
+        (uint Id, int RoomIndex, AreaPopulation.RoomObject Trap)[] placedSnapshot;
+        lock (trapState.Gate)
+        {
+            if (trapState.Placed.Count == 0) return;
+            (trapState.Outgoing, trapState.HasIncoming) = BuildCausewayCascadeGraph(links, byRoomIndex);
+            placedSnapshot = [.. trapState.Placed];
+        }
         player.Instance.ContentState[CausewayTrapViewKeyPrefix + player.Id] =
-            string.Join(";", trapState.Placed.Select(t => $"{t.Id},{t.RoomIndex}"));
+            string.Join(";", placedSnapshot.Select(t => $"{t.Id},{t.RoomIndex}"));
 
         Console.WriteLine(
-            $"[gateway] {player.Connection.Remote} Act 7 Causeway dart traps: {trapState.Placed.Count} placed");
+            $"[gateway] {player.Connection.Remote} Act 7 Causeway dart traps: {placedSnapshot.Length} placed");
         StartCausewayTrapLoop(player, trapState, startGen);
     }
 
@@ -868,9 +906,15 @@ static partial class QuestobjectsRules
                 skills.Projectile(LabyrinthTrials.ArrowProjectile)?.Speed ?? 0, _ => 0, _ => 0);
             if (speed <= 0) return;
 
-            var placed = trapState.Placed;
-            var outgoing = trapState.Outgoing;
-            var hasIncoming = trapState.HasIncoming;
+            List<(uint Id, int RoomIndex, AreaPopulation.RoomObject Trap)> placed;
+            Dictionary<int, List<int>> outgoing;
+            HashSet<int> hasIncoming;
+            lock (trapState.Gate)
+            {
+                placed = [.. trapState.Placed];
+                outgoing = trapState.Outgoing;
+                hasIncoming = trapState.HasIncoming;
+            }
             var presentation = (MonsterProjectilePresentation(
                     skills.Clips(LabyrinthTrials.ArrowProjectile), 1) ?? new())
                 with { LaunchHeight = LabyrinthTrials.ArrowLaunchHeight };

@@ -233,11 +233,14 @@ public sealed partial class BestiaryEncounter
     {
         foreach (uint daemonId in CollectDaemonSubtree(area, rootIds))
         {
-            if (area.Monsters.Remove(daemonId, out var m)) { m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-            if (area.DormantRoster.Remove(daemonId, out var dm)) { dm.Dead = true; dm.Life = 0; dm.ActionGeneration++; }
+            bool shown = area.Monsters.Remove(daemonId, out var m);
+            if (shown) { m!.Dead = true; m.Life = 0; m.ActionGeneration++; }
+            bool dormant = area.DormantRoster.Remove(daemonId, out var dm);
+            if (dormant) { dm!.Dead = true; dm.Life = 0; dm.ActionGeneration++; }
             instance.World.MonsterOrigins.TryRemove(daemonId, out _);
-            area.Delta.RemoveSharedObject(daemonId, InstanceProtocol.RemoveObject(daemonId),
-                $"0x02bd Bestiary mod daemon 0x{daemonId:x} {why}");
+            if (shown || dormant)
+                area.Delta.RemoveSharedObject(daemonId, InstanceProtocol.RemoveObject(daemonId),
+                    $"0x02bd Bestiary mod daemon 0x{daemonId:x} {why}");
         }
     }
 
@@ -904,7 +907,7 @@ public sealed partial class BestiaryEncounter
             bool retireNow;
             lock (live.Gate)
             {
-                retireNow = live.Stopped || live.Nets.ContainsKey(beastId)
+                retireNow = live.Stopped || live.Left || body.Dead || body.Life == 0 || live.Nets.ContainsKey(beastId)
                     || live.Run.Beasts.FirstOrDefault(b => b.Id == beastId)?.Captured != false;
                 if (!retireNow)
                 {
