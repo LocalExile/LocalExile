@@ -332,11 +332,21 @@ public static partial class Game
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
         bool corpseDestroyed = !shattered && destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
         if (corpseDestroyed)
-            session.Enqueue(async () =>
+        {
+            // The player's output queue drops its item once the player leaves (ProjectileEpoch++ at departure),
+            // so the send goes on the area frame and re-selects a viewer still in the area the way DeathBursts
+            // does: art and 0x02bd removal must reach a player still here when the killer has left (#2771).
+            var corpseArea = player.Area;
+            var corpseInstance = player.Instance;
+            AreaFrames.Start(async () =>
             {
-                await SendDestroyedCorpseArt(player, position);
-                await SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
+                bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
+                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
+                    await SendDestroyedCorpseArt(artActor, position);
+                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } removeActor)
+                    await SendWorldRemoval(removeActor, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
             });
+        }
         // Devour consumes the killing blow's corpse: its object leaves before the kill's loot and quest work.
         bool devoured = !corpseDestroyed
             && ConsumeDevouredCorpseLocked(player, id, monster, now, playerConsumes: !IsTotemKill(monster));

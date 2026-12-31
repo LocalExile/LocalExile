@@ -369,11 +369,20 @@ public static partial class Game
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         bool corpseDestroyed = destroyCorpse && !monster.Ailments.Shattered && DestroyHitKillCorpseLocked(player, victimId, monster);
         if (corpseDestroyed)
-            ProjectilesFor(player).EnqueueLater(async () =>
+        {
+            // Same as the projectile site: the player's projectile queue drops its item once the player leaves,
+            // so send on the area frame and re-select a viewer still in the area (#2771).
+            var corpseArea = player.Area;
+            var corpseInstance = player.Instance;
+            AreaFrames.Start(async () =>
             {
-                await SendDestroyedCorpseArt(player, at);
-                await SendWorldRemoval(player, victimId, $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
+                bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
+                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
+                    await SendDestroyedCorpseArt(artActor, at);
+                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } removeActor)
+                    await SendWorldRemoval(removeActor, victimId, $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
             });
+        }
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
