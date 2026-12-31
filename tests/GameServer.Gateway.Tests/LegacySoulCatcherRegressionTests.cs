@@ -121,6 +121,11 @@ public sealed class LegacySoulCatcherRegressionTests(LegacySoulCatcherRegression
 
         player.Character.Passives.Clear();
 
+        // Step the graph once so RulePending starts false and graph.Values holds the 0% baseline.
+        int utilityFlasksIndex = Convert.ToInt32(utilityFlasksStep);
+        graph.Step();
+        Assert.False(graph.RulePending(utilityFlasksIndex));
+
         // Start a legacy Soul Catcher effect reducing non-aura Vaal soul cost by 25%.
         var utility = new UtilityFlasks.Utility(0, 0, "unique_flask_soul_catcher", [], 4.0, 20, 40);
         var active = new UtilityFlasks.Active(
@@ -144,7 +149,8 @@ public sealed class LegacySoulCatcherRegressionTests(LegacySoulCatcherRegression
         };
         player.UtilityFlaskEffects.Start(active);
 
-        // 1. Fresh refresh sees the active Soul Catcher (-25%) despite stale graph.Values (0%).
+        // 1. Fresh refresh sees the active Soul Catcher (-25%) despite stale graph.Values (0%) and clean RulePending.
+        Assert.False(graph.RulePending(utilityFlasksIndex));
         refresh.Invoke(null, [player, false, true]);
         var afterFresh = Assert.Single(player.VaalSouls.Read(),
             b => b.ActiveSkillsRow == budgetDef.ActiveSkillsRow);
@@ -158,7 +164,9 @@ public sealed class LegacySoulCatcherRegressionTests(LegacySoulCatcherRegression
         Assert.Equal(afterFresh.Capacity, afterSameFrame.Capacity);
 
         // 3. Same-frame RefreshVaalSouls(player) with UtilityFlasks pending must also keep the fresh capacity.
+        Assert.False(graph.RulePending(utilityFlasksIndex));
         markStats.Invoke(null, [player, utilityFlasksStep]);
+        Assert.True(graph.RulePending(utilityFlasksIndex));
         refreshPublic.Invoke(null, [player]);
         var afterPublic = Assert.Single(player.VaalSouls.Read(),
             b => b.ActiveSkillsRow == budgetDef.ActiveSkillsRow);
