@@ -484,8 +484,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Client checks cover Farric Hellion fire spray, the Farric Ursa ambush and Saqawine Retch corpse consumption.
   In Craiceann's Cove the boss burrows between path markers, emerges, roars and summons up to six
   rewardless minions. The shared burrow state seals the Cove entrance until the boss surfaces.
-  The regular cave exit stays available. Killing the boss drains the pool and opens the shortcut
-  for the instance. The seal and drain timing are estimates.
+  The cave's way back stays available and its unpaired disabled gate stays hidden.
+  Killing the boss drains the pool for the instance.
+  The seal and drain timing are estimates.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
