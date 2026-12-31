@@ -2576,7 +2576,8 @@ public static partial class Game
         groundMore *= Math.Max(0, 1 + Combined(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100d);
         double dps = Combined(Stat.BaseFireDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100d)
             * Math.Max(0, 1 + (Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus)
-                + (spell ? Combined(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)) / 100d) * groundMore * skitterMore * damageMore
+                + (spell ? Combined(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)) / 100d)
+            * groundMore * skitterMore * damageMore
             * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);
         if (fireTrap) dps *= LifetapDamageOverTimeMore(player, now, own.GetValueOrDefault);
         return new SkillDamageContext(spell ? SkillHitKind.Spell : SkillHitKind.Attack, caster)

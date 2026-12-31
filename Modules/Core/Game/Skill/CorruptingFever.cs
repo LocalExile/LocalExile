@@ -199,7 +199,8 @@ public static partial class Game
     }
 
     static double CorruptedBloodDps(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int> own, int damagePerMinute, double now, int specificIncreased = 0, bool spell = false)
+        IReadOnlyDictionary<uint, int> own, int damagePerMinute, double now,
+        int specificIncreased = 0, bool spell = false)
     {
         int Own(uint key) => own.GetValueOrDefault(key);
         int Player(uint key) => playerStats.GetValueOrDefault(key);

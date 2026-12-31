@@ -2271,7 +2271,10 @@ public static partial class Game
                     + Player(Stat.ChaosDamagePlusPct) + Skill(Stat.ChaosDamagePlusPct)
                     + Player(Stat.ChaosDamageOverTimePlusPct) + Skill(Stat.ChaosDamageOverTimePlusPct)
                     + Player(Stat.BasePoisonDamagePlusPct) + Skill(Stat.BasePoisonDamagePlusPct)
-                    + (spell && !secondaryHit ? (long)Player(Stat.DamageOverTimePlusPctWithSpells) + Skill(Stat.DamageOverTimePlusPctWithSpells) : 0)
+                    + (spell && !secondaryHit
+                        ? (long)Player(Stat.DamageOverTimePlusPctWithSpells)
+                            + Skill(Stat.DamageOverTimePlusPctWithSpells)
+                        : 0)
                     + (!spell && !secondaryHit ? (long)Player(Stat.AttackAilmentDamagePlusPct) + Skill(Stat.AttackAilmentDamagePlusPct) : 0);
                 if (baseIncreased > 0)
                     poisonScale *= Math.Max(0, (baseIncreased + conditionalIncrease) / (double)baseIncreased);
@@ -2284,8 +2287,12 @@ public static partial class Game
                     + Player(Stat.ChaosDotMultiplierPlus) + Skill(Stat.ChaosDotMultiplierPlus)
                     + Player(Stat.AilmentDotMultiplierPlus) + Skill(Stat.AilmentDotMultiplierPlus)
                     + Player(Stat.PoisonDotMultiplierPlus) + Skill(Stat.PoisonDotMultiplierPlus)
-                    + (spell && !secondaryHit ? (long)Player(Stat.DamageOverTimeMultiplierPlusWithSpells) + Skill(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)
-                    + (spell && !secondaryHit ? (long)Player(Stat.PoisonDotMultiplierPlusWithSpells) + Skill(Stat.PoisonDotMultiplierPlusWithSpells) : 0);
+                    + (spell && !secondaryHit
+                        ? (long)Player(Stat.DamageOverTimeMultiplierPlusWithSpells)
+                            + Skill(Stat.DamageOverTimeMultiplierPlusWithSpells)
+                            + Player(Stat.PoisonDotMultiplierPlusWithSpells)
+                            + Skill(Stat.PoisonDotMultiplierPlusWithSpells)
+                        : 0);
                 long critBonus = Player(Stat.KeystoneElementalOverload) == 0 && Skill(Stat.KeystoneElementalOverload) == 0
                     ? (long)Player(Stat.CriticalAilmentDotMultiplierPlus) + Skill(Stat.CriticalAilmentDotMultiplierPlus)
                         + Player(Stat.CriticalPoisonDotMultiplierPlus) + Skill(Stat.CriticalPoisonDotMultiplierPlus) : 0;

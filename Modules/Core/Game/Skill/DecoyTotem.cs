@@ -694,10 +694,12 @@ public static partial class Game
 
         bool spellHit = !attackHit && attack.Spell && !attack.Secondary;
         double increased = (double)Get(Stat.DamageOverTimePlusPct) + Get(Stat.BaseAilmentDamagePlusPct)
-            + (attackHit ? Get(Stat.AttackAilmentDamagePlusPct) : spellHit ? Get(Stat.DamageOverTimePlusPctWithSpells) : 0)
+            + (attackHit ? Get(Stat.AttackAilmentDamagePlusPct)
+                : spellHit ? Get(Stat.DamageOverTimePlusPctWithSpells) : 0)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.BasePoisonDamagePlusPct);
         long multiplier = (long)Get(Stat.DotMultiplierPlus) + Get(Stat.AilmentDotMultiplierPlus)
-            + (attackHit ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : spellHit ? Get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
+            + (attackHit ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks)
+                : spellHit ? Get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
         double DotFactor(uint typed, uint ailment, uint crit) =>
             Math.Max(0, 1 + (multiplier + Get(typed) + Get(ailment)
                 + (critical ? 30L + Get(Stat.CriticalAilmentDotMultiplierPlus) + Get(crit) : 0)) / 100d);

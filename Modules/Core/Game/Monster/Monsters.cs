@@ -7462,6 +7462,8 @@ public static partial class Game
                 Attack = true,
                 IgniteChance = ActorScale.Saturate((long)ailments.IgniteChance + ailments.SourceStat(Stat.AttackIgniteChancePct)),
             };
+        else if (a.Spell && !a.Secondary)
+            ailments = ailments with { Spell = true };
         if (ailments.SourceStat(Stat.AlwaysShockLowLifeEnemies) != 0
             && CriticalOnLowLife(lifeBefore, player.PlayerMaxLife, stats))
             return ailments with { ShockChance = 100 };
