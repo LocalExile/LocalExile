@@ -592,7 +592,8 @@ public static partial class MapTorment
         Console.WriteLine($"[torment] {(grip ? "possessed" : "touched")} 0x{id:x} {m.Variety?.Id} ({m.Rarity}) by {spirit.Variety}");
     }
 
-    static void QueueDerivedStats(Player player, Area area, uint id, SpawnedMonster monster, MonsterModEffects before, MonsterModEffects beforeMods, double appliedAt)
+    static void QueueDerivedStats(Player player, Area area, uint id, SpawnedMonster monster,
+        MonsterModEffects before, MonsterModEffects beforeMods, double appliedAt)
     {
         if (PendingDerivedStats.TryGetValue(monster, out _)) return;
         PendingDerivedStats.GetValue(monster, static _ => new object());
@@ -612,8 +613,11 @@ public static partial class MapTorment
                 world.Life.Changed(id, InstanceProtocol.LifeReasonHit);
             }
             if (monster.Mods.Effects.MovementPct != beforeMods.MovementPct)
+            {
+                double now = ReferenceEquals(player.Area, world) ? AreaTime(player) : appliedAt;
                 monster.Walk.SetSpeed(monster.Walk.Speed * (100.0 + monster.Mods.Effects.MovementPct)
-                    / Math.Max(1, 100.0 + beforeMods.MovementPct), ReferenceEquals(player.Area, world) ? AreaTime(player) : appliedAt);
+                    / Math.Max(1, 100.0 + beforeMods.MovementPct), now);
+            }
             if (oldScale != newScale || after[Stat.MaximumLifePctToAddAsMaximumEnergyShield] != before[Stat.MaximumLifePctToAddAsMaximumEnergyShield]
                 || after[Stat.MaximumEnergyShieldPlusPct] != before[Stat.MaximumEnergyShieldPlusPct])
             {
