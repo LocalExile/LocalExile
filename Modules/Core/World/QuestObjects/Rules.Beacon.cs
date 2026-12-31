@@ -576,6 +576,13 @@ static partial class QuestobjectsRules
         finally { Program.ViewOf.Value = prevView; }
     }
 
+    static bool HasAvailableBeaconCaptainSlot(InstanceState instance)
+    {
+        for (int i = 0; i < MaxBeaconCaptainsPerInstance; i++)
+            if (!instance.HasState(BeaconCaptainFlag(i))) return true;
+        return false;
+    }
+
     static bool TryReserveBeaconCaptain(InstanceState instance)
     {
         for (int i = 0; i < MaxBeaconCaptainsPerInstance; i++)
@@ -620,36 +627,48 @@ static partial class QuestobjectsRules
                     if (dSq < nearestDistSq) { nearestDistSq = dSq; nearestIdx = ti; }
                 }
                 if (nearestIdx != ci) continue;
+                var viewer = LiveBeaconViewer(player, run.ActivePlayers);
+                if (viewer is null) return;
                 bool totem = spawn.Type.EndsWith("GhostTotemSpawner", StringComparison.Ordinal);
                 bool isRare = spawn.Type.EndsWith("Rare", StringComparison.Ordinal);
                 bool isMagic = spawn.Type.EndsWith("Magic", StringComparison.Ordinal);
-                string monster;
+                bool isCaptain = false;
+                MonsterCatalog.Variety? variety;
                 MonsterRarity rarity;
                 if (totem)
                 {
-                    monster = BeaconTotemVariety;
+                    variety = Monsters.Find(BeaconTotemVariety) is { Supported: true } foundTotem
+                        ? foundTotem : Monsters.Find(BeaconPirateVariety);
                     rarity = MonsterRarity.Normal;
                 }
-                else if (isRare && TryReserveBeaconCaptain(player.Instance))
+                else if (isRare && HasAvailableBeaconCaptainSlot(viewer.Instance)
+                    && Monsters.Find(BeaconCaptainVariety) is { Supported: true } captainVariety)
                 {
-                    monster = BeaconCaptainVariety;
+                    isCaptain = true;
+                    variety = captainVariety;
                     rarity = MonsterRarity.Unique;
                 }
                 else
                 {
-                    monster = (spawnIndex++ % 3) == 1
+                    string monster = (spawnIndex++ % 3) == 1
                         ? BeaconStatues[rng.Next(BeaconStatues.Length)]
                         : BeaconPirateVariety;
+                    variety = Monsters.Find(monster) is { Supported: true } found
+                        ? found : Monsters.Find(BeaconPirateVariety);
                     rarity = isRare ? MonsterRarity.Rare : isMagic ? MonsterRarity.Magic : MonsterRarity.Normal;
                 }
-                var variety = Monsters.Find(monster) is { Supported: true } found
-                    ? found
-                    : Monsters.Find(BeaconPirateVariety);
                 if (variety is not { Supported: true }) continue;
-                var pos = player.Layout.Near((spawn.X, spawn.Y));
-                await SpawnMonster(player, variety, 49, rarity, pos.X, pos.Y,
+                var pos = viewer.Layout.Near((spawn.X, spawn.Y));
+                var spawnInstance = viewer.Instance;
+                await SpawnMonster(viewer, variety, 49, rarity, pos.X, pos.Y,
                     instanceOwned: true,
-                    owned: (mid, m) => { m.NoRewards = true; m.Aggro = true; run.EscortAdds.Add(mid); });
+                    owned: (mid, m) =>
+                    {
+                        m.NoRewards = true;
+                        m.Aggro = true;
+                        run.EscortAdds.Add(mid);
+                        if (isCaptain) TryReserveBeaconCaptain(spawnInstance);
+                    });
             }
             Console.WriteLine($"[gateway] Beacon encounter at ({trigger.X}, {trigger.Y})");
         }
@@ -665,14 +684,16 @@ static partial class QuestobjectsRules
         var rng = AreaRng(player);
         for (int i = 0; i < count; i++)
         {
+            var viewer = LiveBeaconViewer(player, run.ActivePlayers);
+            if (viewer is null) return;
             string kind = i == 1 ? BeaconStatues[rng.Next(BeaconStatues.Length)] : BeaconPirateVariety;
             var variety = Monsters.Find(kind) is { Supported: true } found
                 ? found
                 : Monsters.Find(BeaconPirateVariety);
             if (variety is not { Supported: true }) continue;
             double angle = rng.NextDouble() * Math.Tau;
-            var pos = CampaignBossHelpers.RingSpot(player, center, angle, 18 + rng.Next(10));
-            await SpawnMonster(player, variety, 49, MonsterRarity.Normal, pos.X, pos.Y,
+            var pos = CampaignBossHelpers.RingSpot(viewer, center, angle, 18 + rng.Next(10));
+            await SpawnMonster(viewer, variety, 49, MonsterRarity.Normal, pos.X, pos.Y,
                 instanceOwned: true,
                 owned: (mid, m) => { m.NoRewards = true; m.Aggro = true; run.EscortAdds.Add(mid); });
         }

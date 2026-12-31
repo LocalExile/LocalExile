@@ -238,27 +238,18 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
             }
             if (maligaro is not null && !Alive(maligaro))
             {
-                if (!doorsInit)
-                {
-                    doorsInit = true;
-                    foreach (var dp in doorPlacements)
-                        if (await CreateOrAdoptGate(runner, DoorType, dp,
-                            startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
-                            doors.Add(g);
-                }
+                if (!doorsInit) await EnsureDoorsInit(runner, startLocked: false);
+                if (stopped) return;
                 if (!cleaned) await Cleanup(runner, maligaro);
                 return;
             }
 
             if (!doorsInit)
             {
-                doorsInit = true;
                 bool started = IsStarted(runner.Instance, PhaseKey);
                 bool defeated = runner.Instance.HasState(PhaseFlag(PhaseKey, 2));
-                foreach (var dp in doorPlacements)
-                    if (await CreateOrAdoptGate(runner, DoorType, dp,
-                        startLocked: started && !defeated, lockedState: 2, unlockedState: 1) is { } g)
-                        doors.Add(g);
+                await EnsureDoorsInit(runner, startLocked: started && !defeated);
+                if (stopped) return;
             }
 
             // Read each sub-boss by its remembered id first; scan the area only when that lookup is gone.
@@ -1017,6 +1008,28 @@ internal sealed class MaligaroSanctumEncounter : IEncounter
                 }
                 catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
             }
+        }
+
+        async Task EnsureDoorsInit(Player runner, bool startLocked)
+        {
+            foreach (var dp in doorPlacements)
+            {
+                if (stopped) return;
+                bool tracked = false;
+                for (int i = 0; i < doors.Count; i++)
+                    if (doors[i].X == dp.X && doors[i].Y == dp.Y) { tracked = true; break; }
+                if (tracked) continue;
+                if (await CreateOrAdoptGate(runner, DoorType, dp,
+                    startLocked: startLocked, lockedState: 2, unlockedState: 1) is not { } g)
+                    continue;
+                if (stopped) return;
+                bool exists = false;
+                for (int i = 0; i < doors.Count; i++)
+                    if (doors[i].Id == g.Id || (doors[i].X == g.X && doors[i].Y == g.Y)) { exists = true; break; }
+                if (!exists) doors.Add(g);
+            }
+            if (doors.Count >= doorPlacements.Count)
+                doorsInit = true;
         }
 
         async Task<bool> UnlockDoors(Player runner)

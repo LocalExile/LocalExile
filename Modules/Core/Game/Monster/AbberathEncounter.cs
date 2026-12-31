@@ -303,33 +303,24 @@ internal sealed class AbberathEncounter : IEncounter
 
             if (!gatesInit)
             {
-                gatesInit = true;
                 bool alreadyRetreated = runner.Instance.HasState(PhaseFlag(PhaseKey, 0));
                 bool p2Defeated = runner.Instance.HasState(PhaseFlag(PhaseKey, 1));
                 p1Retreated = alreadyRetreated;
                 // Keep DoorAbberathExterior unlocked until a living player engages inside the arena so a player who
                 // dies and respawns outside can always re-enter.
-                foreach (var gp in exteriorDoors)
-                    if (await CreateOrAdoptGate(runner, DoorExteriorType, gp,
-                        startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
-                    {
-                        exteriorGates.Add(g);
-                        allGates.Add(g);
-                    }
-                foreach (var gp in phase1Doors)
-                    if (await CreateOrAdoptGate(runner, DoorPhase1Type, gp,
-                        startLocked: !alreadyRetreated && !p2Defeated, lockedState: 1, unlockedState: 2) is { } g)
-                    {
-                        p1Gates.Add(g);
-                        allGates.Add(g);
-                    }
-                foreach (var gp in phase2Doors)
-                    if (await CreateOrAdoptGate(runner, DoorPhase2Type, gp,
-                        startLocked: false, lockedState: 2, unlockedState: 1) is { } g)
-                    {
-                        p2Gates.Add(g);
-                        allGates.Add(g);
-                    }
+                if (!await EnsureGateGroup(runner, DoorExteriorType, exteriorDoors, exteriorGates,
+                    startLocked: false, lockedState: 2, unlockedState: 1))
+                    return;
+                if (!await EnsureGateGroup(runner, DoorPhase1Type, phase1Doors, p1Gates,
+                    startLocked: !alreadyRetreated && !p2Defeated, lockedState: 1, unlockedState: 2))
+                    return;
+                if (!await EnsureGateGroup(runner, DoorPhase2Type, phase2Doors, p2Gates,
+                    startLocked: false, lockedState: 2, unlockedState: 1))
+                    return;
+                if (exteriorGates.Count >= exteriorDoors.Count
+                    && p1Gates.Count >= phase1Doors.Count
+                    && p2Gates.Count >= phase2Doors.Count)
+                    gatesInit = true;
             }
 
             if (cleaned && !doorsUnlocked)
@@ -751,6 +742,7 @@ internal sealed class AbberathEncounter : IEncounter
                         if (stopped || cleaned) break;
                         uint aid = await SpawnAdd(runner, GoatGauntlet, level, (chosen.X, chosen.Y),
                             p2Id != 0 ? p2Id : p1Id, gauntletAdds, ownedCurrent: () => !stopped && !cleaned);
+                        if (stopped || cleaned) break;
                         if (aid == 0) { nextGauntletWaveAt = now + 1.5; break; }
                         runner.Instance.SetState(chosen.Flag);
                         pendingGauntletSpawners.RemoveAt(bestIdx);
@@ -1061,6 +1053,32 @@ internal sealed class AbberathEncounter : IEncounter
                 await SpawnAdd(runner, kind, level, spot, p2Id != 0 ? p2Id : p1Id, adds,
                     ownedCurrent: () => !stopped && !cleaned);
             }
+        }
+
+        async Task<bool> EnsureGateGroup(Player runner, string doorType, List<GlyphQuest.Placement> placements,
+            List<ArenaGate> group, bool startLocked, byte lockedState, byte unlockedState)
+        {
+            foreach (var gp in placements)
+            {
+                if (stopped) return false;
+                bool tracked = false;
+                for (int i = 0; i < group.Count; i++)
+                    if (group[i].X == gp.X && group[i].Y == gp.Y) { tracked = true; break; }
+                if (tracked) continue;
+                if (await CreateOrAdoptGate(runner, doorType, gp,
+                    startLocked: startLocked, lockedState: lockedState, unlockedState: unlockedState) is not { } g)
+                    continue;
+                if (stopped) return false;
+                bool exists = false;
+                for (int i = 0; i < group.Count; i++)
+                    if (group[i].Id == g.Id || (group[i].X == g.X && group[i].Y == g.Y)) { exists = true; break; }
+                if (!exists)
+                {
+                    group.Add(g);
+                    allGates.Add(g);
+                }
+            }
+            return !stopped;
         }
 
         async Task<bool> UnlockAllGates(Player runner)

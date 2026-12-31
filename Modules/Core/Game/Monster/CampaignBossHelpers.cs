@@ -498,10 +498,11 @@ internal static class CampaignBossHelpers
             Flipped = at.Flipped,
             Scale = at.Scale > 0 && float.IsFinite(at.Scale) ? at.Scale : 1f,
         };
+        if (!await SendWorldCreate(runner, id, () => GateCreate(gate),
+            null, wake: true, awaitBirth: false))
+            return null;
         // The instance's own record of the object, as the arena markers have (RegisterSceneMarkers).
         SaveGateSceneObject(runner.Instance, gate);
-        await SendWorldCreate(runner, id, () => GateCreate(gate),
-            null, wake: true, awaitBirth: false);
         PresentedGates.GetValue(runner, _ => []).Add(id);
         foreach (var p in ActivePlayers(runner))
             await PresentGateForPlayer(p, gate);
@@ -599,8 +600,12 @@ internal static class CampaignBossHelpers
         if (!presented.Contains(gate.Id) && !player.Area.Objects.Has(gate.Id)
             && !player.Area.Delta.HasCreateFor(gate.Id, player))
         {
+            bool sent = false;
+            await Private(player, async () =>
+                sent = await SendWorldCreate(player, gate.Id, () => GateCreate(gate),
+                    null, wake: true, awaitBirth: false));
+            if (!sent) return;
             presented.Add(gate.Id);
-            await Private(player, () => SendWorldCreate(player, gate.Id, () => GateCreate(gate), null, wake: true, awaitBirth: false));
         }
         SyncGateForPlayer(player, gate);
     }

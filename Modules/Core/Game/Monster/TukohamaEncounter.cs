@@ -268,12 +268,18 @@ internal sealed class TukohamaEncounter : IEncounter
                 bool victory = runner.Instance.HasState(PhaseFlag(PhaseKey, 1)) || !Alive(boss);
                 foreach (var dp in doorPlacements)
                 {
+                    if (stopped) return;
+                    bool tracked = false;
+                    for (int i = 0; i < doors.Count; i++)
+                        if (doors[i].X == dp.X && doors[i].Y == dp.Y) { tracked = true; break; }
+                    if (tracked) continue;
                     if (await CreateOrAdoptGate(runner, DoorType, dp,
                         startLocked: started && !victory, lockedState: 2, unlockedState: 1) is not { } g)
                         continue;
+                    if (stopped) return;
                     bool exists = false;
                     for (int i = 0; i < doors.Count; i++)
-                        if (doors[i].Id == g.Id) { exists = true; break; }
+                        if (doors[i].Id == g.Id || (doors[i].X == g.X && doors[i].Y == g.Y)) { exists = true; break; }
                     if (!exists) doors.Add(g);
                 }
                 if (doors.Count >= doorPlacements.Count)
