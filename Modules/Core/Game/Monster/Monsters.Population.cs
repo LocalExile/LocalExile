@@ -158,7 +158,6 @@ public static partial class Game
         bool maoKunEncounter = layout.Id == MaoKun.Area && MaoKun.FindRoom(layout.Level?.RoomObjects) is not null;
         bool twilightTemple = layout.Id == TwilightTemple.Area && TwilightTemple.Plan(layout.Level?.RoomObjects).Length > 0;
         var quests = QuestsOf(player);
-        bool useWetlandsFallback = false;
         // A boss a quest brings (an NPC that turns into it, a second form, an object's use: Quests.QuestSpawned) is not
         // placed with the area.
         var vinktar = layout.Id == VinktarSquare.Area ? VinktarSquare.Plan(layout.Level) : null;
@@ -175,7 +174,7 @@ public static partial class Game
             && !(taxEncounter && DeathAndTaxes.IsAvatar(v.Id))
             && !(maoKunEncounter && v.Id == MaoKun.Boss)
             && !(twilightTemple && TwilightTemple.IsBoss(v.Row))
-            && (!quests.QuestSpawned(layout.Id, v.Id) || useWetlandsFallback && v.Id == RyslathaEncounter.Boss);
+            && !quests.QuestSpawned(layout.Id, v.Id);
         // A boss's later form (Abberath2, Shakari2, Malachai's second form, The Depraved Trinity) comes with its fight.
         area = AreaPopulation.LaterForms(area, row => Monsters.Find(row.ToString()) is { } v ? (v.Id, v.Name) : null);
         // Device-recipe phases hold the last WorldAreas boss (Maven's Nucleus, Sirus, Atziri) until the first wave is dead.
@@ -276,13 +275,8 @@ public static partial class Game
                 && Monsters.Find(form.Next) is { } formVariety)
                 laterForms[formVariety.Row] = cell;
         var nests = new List<AreaPopulation.Spawn>();
-        if (layout.Id == RyslathaEncounter.Area && quests.FormsAfter(layout.Id, RyslathaEncounter.Nest).Count > 0)
-        {
-            if (RyslathaEncounter.Place(points, walkable, nests) is { } arena)
-                laterForms[Monsters.Find(RyslathaEncounter.Boss)!.Row] = arena;
-            else
-                useWetlandsFallback = true;
-        }
+        if (layout.Id == RyslathaEncounter.Area)
+            RyslathaEncounter.Place(points, walkable, nests);
         var mapMods = MapModsOf(player);
         var scale = mapMods?.Packs ?? new AreaPopulation.PackScale(Size: 1);
         // Alluring side areas promote normal packs without demoting rare packs or the boss.
