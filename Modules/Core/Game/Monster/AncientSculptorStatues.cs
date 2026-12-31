@@ -47,6 +47,8 @@ public static class AncientSculptorStatues
         public uint[] Bosses = [];
         public bool Searched;
         public readonly HashSet<string> Reported = [];
+        // Spawner types the layout does not place, so Place need not search for them again.
+        public readonly HashSet<string> Missing = [];
     }
 
     // Weakly keyed by the area: nothing to remove when it ends.
@@ -57,8 +59,7 @@ public static class AncientSculptorStatues
     {
         if (monster.Variety?.Id != Sculptor) return;
         var watch = Watches.GetOrCreateValue(player.Area);
-        lock (watch)
-            if (Array.IndexOf(watch.Bosses, id) < 0) watch.Bosses = [.. watch.Bosses, id];
+        if (Array.IndexOf(watch.Bosses, id) < 0) watch.Bosses = [.. watch.Bosses, id];
     }
 
     public static async Task Tick(Player player)
@@ -69,8 +70,11 @@ public static class AncientSculptorStatues
         var instance = player.Instance;
         var watch = Watches.GetOrCreateValue(player.Area);
         foreach (var statue in Statues)
+        {
+            if (!StillRuns(player, instance)) return;
             if (!instance.World.SceneObjects.ContainsKey(statue.Spawner))
-                await Place(player, level, watch, statue.Spawner);
+                await Place(player, instance, level, watch, statue.Spawner);
+        }
         if (!instance.ContentState.TryGetValue(Woken, out var woken) && (woken = Wake(player, watch)) is null) return;
         foreach (var statue in Statues)
         {
@@ -92,22 +96,28 @@ public static class AncientSculptorStatues
         return true;
     }
 
-    static async Task Place(Player player, ServerLevels.Level level, Watch watch, string spawner)
+    static async Task Place(Player player, InstanceState instance, ServerLevels.Level level,
+        Watch watch, string spawner)
     {
+        if (watch.Missing.Contains(spawner))
+            return;
         if (level.TileMonsterObjects.FirstOrDefault(o => o.Type == spawner) is not { } at)
         {
+            watch.Missing.Add(spawner);
             if (watch.Reported.Add(spawner))
                 Console.WriteLine($"[gateway] Ancient Sculptor: no {spawner} in {player.Layout.Id}");
             return;
         }
         uint id = player.TakeObjectId();
-        byte[] blob = LabyrinthTrials.Blob(Components, at.Model, at.X, at.Y, at.Rotation, at.Scale,
-            LabyrinthTrials.Closed, at.Z == 0 ? null : at.Z, blockage: true, blocked: false);
+        float scale = at.Scale > 0 && float.IsFinite(at.Scale) ? at.Scale : 1f;
+        float? height = float.IsFinite(at.Z) && at.Z != 0 ? at.Z : null;
+        byte[] blob = LabyrinthTrials.Blob(Components, at.Model, at.X, at.Y, at.Rotation, scale,
+            LabyrinthTrials.Closed, height, blockage: true, blocked: false);
         if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
                 InstanceEntities.ObjectTypeHash(spawner), blob),
                 $"0x02bb statue spawner 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
-            player.Instance.World.SceneObjects[spawner] = (id, spawner,
-                new(at.X, at.Y, [], at.Rotation, at.Z, TransitionState: LabyrinthTrials.Closed));
+            instance.World.SceneObjects[spawner] = (id, spawner,
+                new(at.X, at.Y, [], at.Rotation, height, TransitionState: LabyrinthTrials.Closed));
     }
 
     // With two map bosses, either one at half life wakes them.
@@ -179,9 +189,9 @@ public static class AncientSculptorStatues
         }
         // The stone goes once its monster stands. A runner that left in between leaves this to the next one.
         if (at.TransitionState == LabyrinthTrials.Open || !StillRuns(player, instance)) return;
-        await SendWorldRecord(player, pedestal.Id, InstanceEntities.TransitionableUpdate(pedestal.Id,
-            LabyrinthTrials.TransitionableIndex(statue.Spawner), LabyrinthTrials.Open),
-            $"0x02bc statue spawner 0x{pedestal.Id:x} opens");
-        scenes[statue.Spawner] = (pedestal.Id, statue.Spawner, at with { TransitionState = LabyrinthTrials.Open });
+        if (await SendWorldRecord(player, pedestal.Id, () => InstanceEntities.TransitionableUpdate(pedestal.Id,
+                LabyrinthTrials.TransitionableIndex(statue.Spawner), LabyrinthTrials.Open),
+            $"0x02bc statue spawner 0x{pedestal.Id:x} opens"))
+            scenes[statue.Spawner] = (pedestal.Id, statue.Spawner, at with { TransitionState = LabyrinthTrials.Open });
     }
 }
