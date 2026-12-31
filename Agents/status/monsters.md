@@ -679,18 +679,28 @@ Part of [Status](../Status.md); what to build next in this area is in
   `StatueFingerMageSpawner` statues awaken into Twisted Effigies on approach (`1_5_3`, `1_5_3b`, `1_5_8`, `2_10_2`).
   Utula (`5770`) plays `NPCTextAudio` 1435/1436, throws `SpectralThrowUtula`, and uses `UtulaRemoteSlam` (6781).
   Risen Matriarch (`5318`) uses `MatriachFireMortarZombie` (6660); Dishonoured Queen leaves burning ground arrows.
-  Tukohama keeps chasing and attacking at half life until the last Protection totem falls, then loses his shield.
+  Tukohama activates on arena entry (native intro, `AnimateReversible` doors, marker-driven Rage/Sunder/Slam totem
+  waves) and keeps chasing and attacking at half life until the last Protection totem falls.
+  Abberath preserves Phase 1 remaining life into Phase 2, seals `DoorAbberathExterior`, runs the canyon goatman and
+  cliff-bomb gauntlet, and targets `MeteorShowerAITarget1..5` during Hellfire Barrage.
+  Ryslatha spawns submerged alongside her three parasite nests with room caustic daemons, emerges when the third nest
+  falls, and uses `RyslathaLayEggsDaemon` bursts.
+  The Beacon binds both `TimerGears`, `MonsterTotemBeacon`, campaign stone statues and capped captains.
   In the Reef, Nessa speaks while Tsoagoth is disguised. His emergence hits before the life bar opens. The
   fight includes both claw sweeps, moving warnings for cold cascades, a slowing Tidal Rush and three floods with a
   damaging tide.
   On the Act 6 rooftop, Shavronne channels over Brutus, supports him with a beam, lightning and tomes, then
   leaves her shield to cast volleys, pulses and marked teleports before possessing him. Brutus uses his
   empowered aura, melee, wall hooks, three tracking slam waves and a locked levitation landing.
-  Greust waits for both beasts, charges in a fixed line with Maim on hit and throws a spear that causes Bleeding.
+  Greust waits for both beasts with authored bandit waves, targets the `Ralakesh` scene actor on Blessing and charges
+  in a fixed line with Maim on hit, throwing a bleeding spear.
   Below 75% life, his five-second Blessing reduces damage taken by 75% and enables a 12-spear barrage.
+  Gruthkul selects shadow-orb wave effects (6774–6777) and `Transitionable` states by life band and spawns authored
+  `BearCrack` scene objects.
 - Act 5 Kitava uses hand contacts for slams, swipes and debris, shows a gold bar during immunity, exposes the heart
   twice and destroys the Sign before [Sin's rescue](../docs/game/campaign/act5.md).
-- In [Act 7](../docs/game/campaign/act7.md), Maligaro's life bar returns after both Black Death and Fidelitas.
+- In [Act 7](../docs/game/campaign/act7.md), Maligaro seals his `AnimateReversible` door, syncs his 4-state
+  `Transitionable`, vanishes at 75/50% targeting Black Death and Fidelitas, and restores his life bar after each.
 - Doedre: cauldron and effluent modes; Harvest curse zones centre on `DoedreArenaMiddle`; AI tuning provisional
   ([Act 8](../docs/game/campaign/act8.md)).
 - Erythrophagia (Phantasmagoria map boss) lays out her Vulnerability, Temporal Chains and Enfeeble curse zones
