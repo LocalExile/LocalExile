@@ -2184,7 +2184,8 @@ public static partial class Game
 
     // Shift can keep naming the cell of the last orb after it was consumed. Allow a new
     // source for a vacant backpack cell (stash closed or open) or a vacant usable stash tab cell.
-    static bool EmptyRepeatCell(Player player, PlayerInventories items, AccountStash stash, InstanceItems.UseItemTypeOn use)
+    static bool EmptyRepeatCell(Player player, PlayerInventories items, AccountStash stash,
+        InstanceItems.UseItemTypeOn use)
     {
         if (PlayerInventories.Row(use.SourceInventoryId) is byte row)
         {
