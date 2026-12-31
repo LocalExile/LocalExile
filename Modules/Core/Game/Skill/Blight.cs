@@ -331,7 +331,8 @@ public static partial class Game
         double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)
             || DamageStats.ProhibitedOverTime(DamageType.Chaos, Own) ? 0
             : unitDps * Math.Max(0, 1 + increased / 100d)
-                * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
+                * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                    + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d)
                 * more * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         ApplyActorBlightPulse(player, fighter.Monster, action.Aim, ability.Radius, dps, limit, seconds, slow, hinder, now);

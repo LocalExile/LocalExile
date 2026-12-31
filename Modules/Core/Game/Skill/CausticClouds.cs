@@ -47,7 +47,8 @@ public static partial class Game
         if (basePerMin <= 0 || DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
-            + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
+            + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.AreaDamagePlusPct);
         if (mine || trap)
             increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
         if (totem) increased += Get(Stat.TotemDamagePlusPct);
@@ -71,7 +72,8 @@ public static partial class Game
             more *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) / 100d);
-        double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
+        double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
             * Game.SupportedDotMore(DamageType.Fire, Get);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds)).DamagePerSecond;

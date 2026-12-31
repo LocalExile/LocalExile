@@ -538,6 +538,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The popup uses trap and Spell Totem damage rules and refreshes when timed support bonuses change.
   Fire Trap includes the Hazardous belt bonus while a mine detonation is recent.
   Righteous Fire estimates a new totem's life and shield at the caster's position.
+  Spell DoT skills and spell-inflicted damaging ailments apply Damage over Time with Spells and its multiplier.
 - Unpaid channels end cleanly through the shared release path, and Scorching Ray starts its beam at cast time.
 - Bow arrow skills publish and simulate projectile speed through `arrow_speed_+%` without double-counting base bonuses.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling and maximum-Mana > 0 gate for Arcane

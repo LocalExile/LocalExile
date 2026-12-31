@@ -53,10 +53,13 @@ public static partial class Game
             return;
 
         // Decay is a non-ailment debuff. It uses the hit skill's applicable modifiers and its own fixed
-        // base duration. Spell, attack, projectile, area and ailment modifiers cannot scale the debuff itself.
+        // base duration. Spell-damage, attack, projectile, area and ailment modifiers cannot scale the debuff itself;
+        // spell-DoT modifiers apply when the hitting skill is a spell.
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct);
-        double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus);
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ChaosDamageOverTimePlusPct)
+            + (spell ? Get(Stat.DamageOverTimePlusPctWithSpells) : 0);
+        double multiplier = (double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+            + (spell ? Get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
         double More(uint key) => Math.Max(0, 1 + Get(key) / 100.0);
         double more = contact.More ?? 1;
         foreach (uint key in DecayMoreStats) more *= More(key);

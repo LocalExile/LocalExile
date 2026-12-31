@@ -475,7 +475,8 @@ public static partial class Game
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Caster, Own,
                 SkillDurationModifiers.Kinds.Secondary);
             double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.PhysicalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
-                + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
+                + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct)
+                + Get(Stat.DamageOverTimePlusPctWithSpells);
             if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
                 increased += DamageStats.SpellIncrease(s => ActorScale.Saturate(Get(s)));
             if (mine is { } isMine)
@@ -486,7 +487,8 @@ public static partial class Game
             if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
                 more *= PlayerHitDamage.SpellDamageMore(Caster, DamageTypeHistory.Physical);
             more *= LifetapDamageOverTimeMore(Player, ProjectileWorldTime(Player), Own);
-            double multiplier = Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
+            double multiplier = Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
             double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d
                 * Math.Max(0, 1 + increased / 100d) * more * multiplier
                 * Game.SupportedDotMore(DamageType.Physical, key => ActorScale.Saturate(Get(key)), lifetap: false);
