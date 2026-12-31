@@ -29,6 +29,8 @@ public sealed partial class BestiaryEncounter
 
     /// <summary>The wave starts when a character is this close to the living red beast.</summary>
     public const int WaveNear = 50;
+    /// <summary>Distance at which an engaged wild beast activates its Bestiary-mod companion daemon(s).</summary>
+    const int DaemonActivateRadius = 110;
     /// <summary>How many minions walk in [capture: 20 and 24], one every <see cref="WaveGapFrames"/> frames, within
     /// <see cref="WaveRadius"/> cells of the red beast; each is magic at <see cref="WaveMagicChance"/>.</summary>
     public const int WaveMin = 20, WaveMax = 24, WaveGapFrames = 7, WaveRadius = 85;
@@ -90,6 +92,11 @@ public sealed partial class BestiaryEncounter
         /// capture was committed. Not saved: after a module reload a beast held at 1 life is netted again (ArmNet), and a
         /// captured beast still standing gets a committed net back (AdvanceNets).</summary>
         public readonly Dictionary<uint, Net> Nets = [];
+        /// <summary>Companion Bestiary-mod daemon ids per wild beast, retired on capture, death, or unload.</summary>
+        public readonly Dictionary<uint, List<uint>> BeastDaemons = [];
+        public readonly HashSet<uint> DaemonsActivated = [];
+        public double LastDaemonSweepAt;
+        public WeakReference<GameArea>? Area;
     }
 
     internal sealed class Net(double start, uint killerId)
@@ -114,23 +121,146 @@ public sealed partial class BestiaryEncounter
 
     readonly ConditionalWeakTable<InstanceState, Live> lives = new();
     readonly ConditionalWeakTable<SpawnedMonster, Live> armed = new();
+    IDisposable? monsterSpawnedHook;
     volatile bool stopped;
+
+    void EnsureMonsterSpawnedHook()
+    {
+        if (stopped || Volatile.Read(ref monsterSpawnedHook) is not null) return;
+        var sub = GameHooks.MonsterSpawned.Add("Bestiary", OnMonsterSpawned);
+        if (Interlocked.CompareExchange(ref monsterSpawnedHook, sub, null) is not null || stopped)
+            sub.Dispose();
+    }
+
+    static bool IsDaemonMonster(SpawnedMonster monster) =>
+        monster.Variety?.Id is { } vid && vid.Contains("Daemon", StringComparison.OrdinalIgnoreCase);
+
+    static void MarkDaemonUntargetable(SpawnedMonster monster)
+    {
+        monster.NonTargetable = true;
+        monster.ProjectileUntargetable = true;
+        monster.DamageImmune = true;
+        monster.NonBlocking = true;
+        monster.NoRewards = true;
+        monster.ExcludedFromRemaining = true;
+    }
+
+    void OnMonsterSpawned(Player player, uint id, SpawnedMonster monster)
+    {
+        _ = id;
+        if (stopped || (monster.SummonerId is null && monster.SpawnedBy is null) || !IsDaemonMonster(monster))
+            return;
+        if (player.Instance is not { } instance || !lives.TryGetValue(instance, out var live))
+            return;
+        List<uint>? roots = null;
+        lock (live.Gate)
+        {
+            if (live.Stopped || live.BeastDaemons.Count == 0) return;
+            roots = [];
+            foreach (var list in live.BeastDaemons.Values) roots.AddRange(list);
+        }
+        if (roots.Count == 0) return;
+        var subtree = CollectDaemonSubtree(player.Area, roots);
+        if ((monster.SummonerId is uint s && subtree.Contains(s))
+            || (monster.SpawnedBy is uint b && subtree.Contains(b)))
+            MarkDaemonUntargetable(monster);
+    }
 
     /// <summary>Drops the module's tables (module unload); the instance's monsters stay as the area's own.</summary>
     public void Clear()
     {
         stopped = true;
+        Interlocked.Exchange(ref monsterSpawnedHook, null)?.Dispose();
         // An unloaded module's net must not catch a later lethal hit.
         foreach (var (body, _) in armed)
             body.OnFirstLethal = null;
         armed.Clear();
         foreach (var entry in lives)
+        {
+            List<uint>? orphanDaemons = null;
+            GameArea? area = null;
             lock (entry.Value.Gate)
             {
                 entry.Value.Stopped = true;
+                if (entry.Value.BeastDaemons.Count > 0)
+                {
+                    orphanDaemons = [];
+                    foreach (var ids in entry.Value.BeastDaemons.Values) orphanDaemons.AddRange(ids);
+                    entry.Value.BeastDaemons.Clear();
+                    entry.Value.DaemonsActivated.Clear();
+                    entry.Value.Area?.TryGetTarget(out area);
+                }
                 Keep(entry.Key, entry.Value, stopping: true);
             }
+            if (orphanDaemons is { Count: > 0 } && area is not null)
+            {
+                var inst = entry.Key;
+                var roots = orphanDaemons;
+                void Retire(GameArea a) => RetireDaemonSubtreeOnArea(inst, a, roots, "retired on unload");
+                if (area.Driven && !area.Owned) area.Defer(Retire);
+                else Retire(area);
+            }
+        }
         lives.Clear();
+    }
+
+    static HashSet<uint> CollectDaemonSubtree(GameArea area, IEnumerable<uint> rootIds)
+    {
+        var ids = new HashSet<uint>(rootIds);
+        bool added = true;
+        while (added)
+        {
+            added = false;
+            foreach (var (id, m) in area.Monsters)
+                if (!ids.Contains(id) && ((m.SummonerId is uint s && ids.Contains(s))
+                    || (m.SpawnedBy is uint b && ids.Contains(b))))
+                {
+                    ids.Add(id);
+                    added = true;
+                }
+            foreach (var (id, m) in area.DormantRoster)
+                if (!ids.Contains(id) && ((m.SummonerId is uint s && ids.Contains(s))
+                    || (m.SpawnedBy is uint b && ids.Contains(b))))
+                {
+                    ids.Add(id);
+                    added = true;
+                }
+        }
+        return ids;
+    }
+
+    static void RetireDaemonSubtreeOnArea(InstanceState instance, GameArea area, IEnumerable<uint> rootIds, string why)
+    {
+        foreach (uint daemonId in CollectDaemonSubtree(area, rootIds))
+        {
+            bool shown = area.Monsters.Remove(daemonId, out var m);
+            if (shown) { m!.Dead = true; m.Life = 0; m.ActionGeneration++; }
+            bool dormant = area.DormantRoster.Remove(daemonId, out var dm);
+            if (dormant) { dm!.Dead = true; dm.Life = 0; dm.ActionGeneration++; }
+            instance.World.MonsterOrigins.TryRemove(daemonId, out _);
+            if (shown || dormant)
+                area.Delta.RemoveSharedObject(daemonId, InstanceProtocol.RemoveObject(daemonId),
+                    $"0x02bd Bestiary mod daemon 0x{daemonId:x} {why}");
+        }
+    }
+
+    static void EnsureDaemonDescendantsUntargetable(GameArea area, Live live)
+    {
+        List<uint>? roots = null;
+        lock (live.Gate)
+        {
+            if (live.BeastDaemons.Count == 0) return;
+            roots = [];
+            foreach (var list in live.BeastDaemons.Values) roots.AddRange(list);
+        }
+        if (roots.Count == 0) return;
+        foreach (uint id in CollectDaemonSubtree(area, roots))
+        {
+            if (area.Monsters.TryGetValue(id, out var m) && IsDaemonMonster(m))
+                MarkDaemonUntargetable(m);
+            if (area.DormantRoster.TryGetValue(id, out var dm) && IsDaemonMonster(dm))
+                MarkDaemonUntargetable(dm);
+        }
     }
 
     Live? LiveOf(Player player)
@@ -223,6 +353,7 @@ public sealed partial class BestiaryEncounter
         if (!nativeEncounter && !AllowsRandomLeagueEncounters(player)) return;
         if (player.Instance is not { } instance || layout.Walkable is null) return;
         if (LiveOf(player) is not null) return;
+        EnsureMonsterSpawnedHook();
         var rng = new Random(area.Seed ^ 0x42657374);
         bool isMap = nativeEncounter || MapDevices.IsMapArea(layout.Hash);
         bool hardMode = LeagueFor(player).HardMode;
@@ -246,7 +377,11 @@ public sealed partial class BestiaryEncounter
             return at;
         }
         var run = new BestiaryRun { MissionId = plan.Mission.Id, Level = area.Level };
-        var live = new Live(run, rng) { StayAfterMission = stats.GetValueOrDefault(Stat.MapEinharIgnoresMissionCompletion) > 0 };
+        var live = new Live(run, rng)
+        {
+            StayAfterMission = stats.GetValueOrDefault(Stat.MapEinharIgnoresMissionCompletion) > 0,
+            Area = new WeakReference<GameArea>(player.Area),
+        };
         // A real map's saved area stats already include the opener's Atlas bonuses.
         var mapSources = MapRunOf(player) is not null && instance.KeptAreaStats is { Count: > 0 } mapStats
             ? mapStats : stats;
@@ -254,22 +389,25 @@ public sealed partial class BestiaryEncounter
         int preserve = mapSources.GetValueOrDefault(Stat.MapBeastPctChanceToNotBeConsumed);
         int rageStacks = Math.Clamp(mapSources.GetValueOrDefault(Stat.MapBestiaryBeastHasXBestialRage), 0, 100);
         var rageMods = DeadlyPrey.BeastMods(rageStacks);
-        MonsterModSet? RedMods(MonsterCatalog.Variety variety, MonsterRarity rarity, string family)
+        MonsterModSet? BeastMods(MonsterCatalog.Variety variety, MonsterRarity rarity, string family, bool red)
         {
-            if (additional <= 0 && preserve <= 0) return null;
+            int bestiaryCount = rarity == MonsterRarity.Unique
+                ? (red ? Math.Max(0, additional) : 0)
+                : (red ? 2 + Math.Max(0, additional) : 1);
+            if (bestiaryCount <= 0 && (!red || preserve <= 0)) return null;
             var catalog = ItemsFor(player).Mods;
             var extra = new List<ModCatalog.Mod>();
             // Each family tag has six equally weighted Bestiary modifiers. Roll without replacement.
-            if (additional > 0)
+            if (bestiaryCount > 0)
             {
                 var pool = BestiaryTables.FamilyMods(family).Select(catalog.Row).OfType<ModCatalog.Mod>()
                     .Where(m => m.Level <= area.Level).ToArray();
                 rng.Shuffle(pool);
-                extra.AddRange(pool.Take(additional));
+                extra.AddRange(pool.Take(bestiaryCount));
             }
             // The Atlas stat grants the modifier. Its own value determines the altar roll.
             // The client lists four fixed tiers but no tier weights [ESTIMATE].
-            if (preserve > 0 && rng.Next(100) < preserve
+            if (red && preserve > 0 && rng.Next(100) < preserve
                 && catalog.ById($"BeastChanceToNotBeConsumed{rng.Next(1, 5)}") is { } mod) extra.Add(mod);
             if (extra.Count == 0) return null;
             var rolled = MonsterModsFor(player, variety, area.Level, rarity, null, alone: true);
@@ -279,7 +417,8 @@ public sealed partial class BestiaryEncounter
         async Task Spawn(ushort row, MonsterRarity rarity, (int X, int Y) at, bool red)
         {
             if (Monsters.All[row] is not { Supported: true } variety) return;
-            var mods = red && BestiaryTables.CaptureOf(row) is { } capture ? RedMods(variety, rarity, capture.Family) : null;
+            var mods = BestiaryTables.CaptureOf(row) is { } capture
+                ? BeastMods(variety, rarity, capture.Family, red) : null;
             uint id = await SpawnMonster(player, variety, area.Level, rarity, at.X, at.Y, bulk: true, mods: mods, extraMods: rageMods,
                 extraStats: [(Stat.MonsterMinimapIcon, red ? RedBeastIcon : YellowBeastIcon)]);
             if (id != 0 && (player.Area.Monsters.TryGetValue(id, out var body)
@@ -321,6 +460,7 @@ public sealed partial class BestiaryEncounter
         var run = LiveOf(player)?.Run;
         if (run is not null)
         {
+            EnsureMonsterSpawnedHook();
             DeadlyPrey.Enter(player);
             await SyncTracker(player, run);
         }
@@ -421,10 +561,12 @@ public sealed partial class BestiaryEncounter
     public async Task Advance(Player player, double seconds)
     {
         if (LiveOf(player) is not { Done: false } live || !IsMonsterRunner(player) || !Current(player)) return;
+        EnsureMonsterSpawnedHook();
         lock (live.Gate)
         {
             if (live.Stopped) return;
             live.Clock += seconds;
+            live.Area = new WeakReference<GameArea>(player.Area);
         }
         if (live.Clock - live.KeptAt >= 1) Keep(player.Instance, live);
         var run = live.Run;
@@ -433,8 +575,17 @@ public sealed partial class BestiaryEncounter
         await AdvanceNets(player, live);
         if (live.Left)
         {
-            lock (live.Gate) if (!live.EinharArriving && live.Effects.Count == 0 && live.Nets.Count == 0) live.Done = true;
+            await RetireAllBeastDaemonsAsync(player, live, "mission ended");
+            lock (live.Gate)
+                if (!live.EinharArriving && live.Effects.Count == 0
+                    && live.Nets.Count == 0 && live.BeastDaemons.Count == 0)
+                    live.Done = true;
             return;
+        }
+        if (live.Clock - live.LastDaemonSweepAt >= 1.0)
+        {
+            live.LastDaemonSweepAt = live.Clock;
+            EnsureDaemonDescendantsUntargetable(player.Area, live);
         }
         double now = AreaTime(player);
         if (run.Received && live.Einhar == 0 && !live.EinharArriving)
@@ -450,7 +601,11 @@ public sealed partial class BestiaryEncounter
         // A real death whose kill output has not run yet can still be captured; despawns never award beasts.
         bool lostBeast = false;
         foreach (var beast in run.Beasts)
-            if (!beast.Captured)
+            if (beast.Captured)
+            {
+                await RetireBeastDaemonsAsync(player, live, beast.Id, "beast captured");
+            }
+            else
             {
                 if (player.Area.Monsters.GetValueOrDefault(beast.Id) is { } body)
                 {
@@ -458,6 +613,7 @@ public sealed partial class BestiaryEncounter
                     ArmNet(player.Area, live, beast.Id, body);
                     if ((body.Dead || body.Life == 0) && !body.NoRewards)
                     {
+                        await RetireBeastDaemonsAsync(player, live, beast.Id, "beast died");
                         BestiaryRun.Capture? capture;
                         lock (live.Gate)
                         {
@@ -474,14 +630,33 @@ public sealed partial class BestiaryEncounter
                     }
                     else if ((body.Dead || body.Life == 0) && body.NoRewards)
                     {
+                        await RetireBeastDaemonsAsync(player, live, beast.Id, "beast despawned");
                         lostBeast = true;
                     }
-                    else if (body.MaxLife > 0 && (ulong)body.Life * 100 <= (ulong)body.MaxLife * ArrivalLifePercent && run.TryArrive())
-                        await ArriveEinhar(player, live, body.Walk.Position(now));
+                    else
+                    {
+                        bool netted;
+                        lock (live.Gate) netted = live.Nets.ContainsKey(beast.Id);
+                        if (netted)
+                        {
+                            await RetireBeastDaemonsAsync(player, live, beast.Id, "beast netted");
+                        }
+                        else
+                        {
+                            var beastPos = body.Walk.Position(now);
+                            if (ShouldActivateBeastDaemons(player, live, beast.Id, body, beastPos, now))
+                                await SpawnBeastDaemonsAsync(player, live, beast.Id, body, beastPos);
+                            if (body.MaxLife > 0
+                                && (ulong)body.Life * 100 <= (ulong)body.MaxLife * ArrivalLifePercent
+                                && run.TryArrive())
+                                await ArriveEinhar(player, live, beastPos);
+                        }
+                    }
                 }
-                else if (run.Received && !player.Area.DormantRoster.ContainsKey(beast.Id))
+                else if (!player.Area.DormantRoster.ContainsKey(beast.Id))
                 {
-                    lostBeast = true;
+                    await RetireBeastDaemonsAsync(player, live, beast.Id, "beast lost");
+                    if (run.Received) lostBeast = true;
                 }
             }
         if (lostBeast && run.MarkFailed())
@@ -662,8 +837,195 @@ public sealed partial class BestiaryEncounter
         m.BusyUntil = double.PositiveInfinity;
         m.ActionGeneration++;
         area.Buffs.Set(id, new(TrappedBuff, id));
-        lock (live.Gate) live.Nets.TryAdd(id, new Net(live.Clock, killer));
+        lock (live.Gate)
+        {
+            live.Nets.TryAdd(id, new Net(live.Clock, killer));
+            if (live.BeastDaemons.TryGetValue(id, out var daemons))
+                foreach (uint did in daemons)
+                    if (area.Monsters.TryGetValue(did, out var dm))
+                    {
+                        dm.ScriptHeld = true;
+                        dm.BusyUntil = double.PositiveInfinity;
+                        dm.ActionGeneration++;
+                    }
+        }
         Console.WriteLine($"[bestiary] {m.Label} 0x{id:x} netted at 1 life");
+    }
+
+    static bool AnyInstancePlayerNear(Player runner, (int X, int Y) pos, double now, int radius)
+    {
+        if (Current(runner) && Distance(runner.Walk.Position(now), pos) <= radius) return true;
+        if (runner.Instance is not { } instance) return false;
+        var peers = instance.PlayersExcept(runner.Id);
+        for (int i = 0; i < peers.Length; i++)
+        {
+            var peer = peers[i];
+            if (Current(peer) && Distance(peer.Walk.Position(now), pos) <= radius) return true;
+        }
+        return false;
+    }
+
+    static bool ShouldActivateBeastDaemons(
+        Player player, Live live, uint beastId, SpawnedMonster body, (int X, int Y) pos, double now)
+    {
+        lock (live.Gate)
+            if (live.Stopped || live.DaemonsActivated.Contains(beastId) || live.Nets.ContainsKey(beastId))
+                return false;
+        if (!body.Aggro && body.Life >= body.MaxLife
+            && !AnyInstancePlayerNear(player, pos, now, DaemonActivateRadius))
+            return false;
+        lock (live.Gate)
+        {
+            if (live.Stopped || live.Nets.ContainsKey(beastId)) return false;
+            return live.DaemonsActivated.Add(beastId);
+        }
+    }
+
+    static GameArea ResolveLiveArea(Player player, Live live) =>
+        live.Area is { } areaRef && areaRef.TryGetTarget(out var liveArea) ? liveArea : player.Area;
+
+    static Player? LivePlayerInArea(Player preferred, InstanceState instance, GameArea area)
+    {
+        if (!preferred.Closed && !preferred.LeavingArea && ReferenceEquals(preferred.Area, area)
+            && !Program.OutputEnded(preferred))
+            return preferred;
+        foreach (var peer in instance.InGamePlayers())
+            if (!peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Area, area)
+                && !Program.OutputEnded(peer))
+                return peer;
+        return null;
+    }
+
+    async Task SpawnBeastDaemonsAsync(
+        Player player, Live live, uint beastId, SpawnedMonster body, (int X, int Y) pos)
+    {
+        var daemons = BestiaryTables.DaemonsForBeast(body);
+        if (daemons.Count == 0 || player.Instance is not { } startInstance) return;
+        var startArea = ResolveLiveArea(player, live);
+        foreach (string path in daemons)
+        {
+            var recipient = LivePlayerInArea(player, startInstance, startArea);
+            if (recipient is null) return;
+            if (Monsters.Find(path) is not { Supported: true } variety) continue;
+            var kit = BossKits.KitFromEffects(recipient, variety, live.Run.Level, variety.GrantedEffects ?? []);
+            bool SpawnCurrent()
+            {
+                if (stopped || body.Dead || body.Life == 0 || !ReferenceEquals(recipient.Area, startArea))
+                    return false;
+                lock (live.Gate)
+                    return !live.Stopped && !live.Left && !live.Nets.ContainsKey(beastId)
+                        && live.Run.Beasts.FirstOrDefault(b => b.Id == beastId)?.Captured == false;
+            }
+            uint daemonId = await SpawnMonster(recipient, variety, live.Run.Level, MonsterRarity.Normal, pos.X, pos.Y,
+                bulk: true, nonBlocking: true,
+                owned: (_, d) =>
+                {
+                    d.NoRewards = true;
+                    d.ExcludedFromRemaining = true;
+                    d.DamageImmune = true;
+                    d.NonBlocking = true;
+                    d.NonTargetable = true;
+                    d.ProjectileUntargetable = true;
+                    d.SummonerId = beastId;
+                    d.SpawnedBy = beastId;
+                    d.Aggro = true;
+                },
+                ownedCurrent: SpawnCurrent,
+                ownedKit: kit.Count > 0 ? kit : null);
+            if (daemonId == 0) continue;
+            bool retireNow;
+            lock (live.Gate)
+            {
+                retireNow = stopped || live.Stopped || live.Left || body.Dead || body.Life == 0
+                    || live.Nets.ContainsKey(beastId)
+                    || live.Run.Beasts.FirstOrDefault(b => b.Id == beastId)?.Captured != false;
+                if (!retireNow)
+                {
+                    if (!live.BeastDaemons.TryGetValue(beastId, out var list))
+                        live.BeastDaemons[beastId] = list = [];
+                    list.Add(daemonId);
+                }
+            }
+            if (retireNow)
+                await RetireDaemonAsync(
+                    startInstance, startArea, recipient, daemonId, "beast already captured/stopped");
+        }
+    }
+
+    static async Task RetireBeastDaemonsAsync(Player player, Live live, uint beastId, string why)
+    {
+        if (player.Instance is not { } startInstance) return;
+        var startArea = ResolveLiveArea(player, live);
+        List<uint>? ids = null;
+        lock (live.Gate)
+        {
+            if (live.BeastDaemons.Remove(beastId, out var list) && list.Count > 0)
+                ids = list;
+        }
+        if (ids is null) return;
+        if (startArea.Driven && !startArea.Owned)
+        {
+            startArea.Defer(a => RetireDaemonSubtreeOnArea(startInstance, a, ids, why));
+            return;
+        }
+        foreach (uint daemonId in CollectDaemonSubtree(startArea, ids))
+            await RetireDaemonAsync(startInstance, startArea, player, daemonId, why);
+    }
+
+    static async Task RetireAllBeastDaemonsAsync(Player player, Live live, string why)
+    {
+        if (player.Instance is not { } startInstance) return;
+        var startArea = ResolveLiveArea(player, live);
+        List<uint>? ids = null;
+        lock (live.Gate)
+        {
+            if (live.BeastDaemons.Count == 0) return;
+            ids = [];
+            foreach (var list in live.BeastDaemons.Values) ids.AddRange(list);
+            live.BeastDaemons.Clear();
+        }
+        if (ids.Count == 0) return;
+        if (startArea.Driven && !startArea.Owned)
+        {
+            startArea.Defer(a => RetireDaemonSubtreeOnArea(startInstance, a, ids, why));
+            return;
+        }
+        foreach (uint daemonId in CollectDaemonSubtree(startArea, ids))
+            await RetireDaemonAsync(startInstance, startArea, player, daemonId, why);
+    }
+
+    static async Task RetireDaemonAsync(
+        InstanceState instance, GameArea area, Player preferred, uint daemonId, string why)
+    {
+        if (area.Driven && !area.Owned)
+        {
+            area.Defer(a => RetireDaemonSubtreeOnArea(instance, a, [daemonId], why));
+            return;
+        }
+        bool shown = area.Monsters.Remove(daemonId, out var m);
+        bool dormant = area.DormantRoster.Remove(daemonId, out var dm);
+        if (shown) { m!.Dead = true; m.Life = 0; m.ActionGeneration++; }
+        if (dormant) { dm!.Dead = true; dm.Life = 0; dm.ActionGeneration++; }
+        instance.World.MonsterOrigins.TryRemove(daemonId, out _);
+        if (!shown && !dormant) return;
+
+        var recipient = LivePlayerInArea(preferred, instance, area);
+        if (recipient is not null)
+        {
+            try
+            {
+                if (await TrySendWorldRemoval(recipient, daemonId,
+                    $"0x02bd Bestiary mod daemon 0x{daemonId:x} retired ({why})"))
+                    return;
+            }
+            catch (Exception ex) when (IsOutputFailure(recipient, ex)) { }
+        }
+        if (area.Driven && !area.Owned)
+            area.Defer(a => a.Delta.RemoveSharedObject(daemonId, InstanceProtocol.RemoveObject(daemonId),
+                $"0x02bd Bestiary mod daemon 0x{daemonId:x} retired ({why})"));
+        else
+            area.Delta.RemoveSharedObject(daemonId, InstanceProtocol.RemoveObject(daemonId),
+                $"0x02bd Bestiary mod daemon 0x{daemonId:x} retired ({why})");
     }
 
     /// <summary>The nets' clock: at <see cref="NetSeconds"/> the beast's kill commit (loot, experience, the capture and its
@@ -773,6 +1135,7 @@ public sealed partial class BestiaryEncounter
     async Task Taken(Player player, Live live, BestiaryRun.Capture? taken, (int X, int Y) cell)
     {
         if (taken is not { } capture || live.Stopped) return;
+        await RetireBeastDaemonsAsync(player, live, capture.Beast.Id, "beast captured");
         if (capture.First) await ArriveEinhar(player, live, cell);
         await SendEffect(player, live, BestiaryEffects.HarpoonBody(cell, live.Rng.NextDouble() * 2 * Math.PI), BestiaryEffects.HarpoonLifeFrames, "harpoon");
         // Unlock the Menagerie on first capture, and mark Einhar's mission complete (for Hideout Einhar) on the last capture.
@@ -1050,6 +1413,7 @@ public sealed partial class BestiaryEncounter
         }
         try
         {
+            await RetireAllBeastDaemonsAsync(player, live, "Einhar left");
             if (id == 0)
             {
                 lock (live.Gate) { if (!live.Stopped) live.Left = true; }

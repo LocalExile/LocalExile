@@ -3072,7 +3072,7 @@ public static class BossKits
             var basis = attackWeapon?.LocalDamage ?? DamagePacket.Of(DamageType.Physical, min, max);
             damage = basis.Scale(native.Multiplier * Math.Max(0, 1 + more / 100d));
         }
-        if (effect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst
+        if (effect is MonsterCandidateCues.SewerNova or MonsterCandidateCues.SewerBurst or 6443
             && Raw(Stat.SkillColdDamagePctToConvertToChaos) is > 0 and var coldToChaos)
             damage = damage.Convert(new DamageConversion().AddSkill(DamageType.Cold, DamageType.Chaos, coldToChaos));
         int physicalToChaos = effect switch

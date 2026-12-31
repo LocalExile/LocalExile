@@ -16,6 +16,29 @@ static class QuestObjectsFeature
         new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/DaressoArenaTalk3", ["Positioned", "BaseEvents", "Transitionable"], TransitionStates: 2, ObjectSize: 2),
         new("Metadata/Terrain/Mountain/Arena/Colosseum/Objects/MerveilsImage", ["Positioned", "BaseEvents", "Transitionable", "Animated", "MinimapIcon"],
             TransitionStates: 2, ObjectSize: 2, Model: "Metadata/NPC/Act4/MerveilYoung.ao"),
+        // Act 6 Coral Hideout & Act 8 Sarn Ramparts secret doors/switches (absent from 3.29 client.db object_types).
+        new("Metadata/Terrain/Act6/Area13/Objects/Door_Hideout",
+            [
+                "Positioned", "InteractionAction", "BaseEvents", "Animated",
+                "Transitionable", "TriggerableBlockage", "MinimapIcon",
+            ],
+            TransitionStates: 2, ObjectSize: 4, Blocking: false, Model: "Metadata/Terrain/Cave/Features/coraldoor.ao"),
+        new("Metadata/Terrain/Act6/Area13/Objects/Switch_Hideout",
+            ["Positioned", "Transitionable", "BaseEvents", "Animated", "NPC", "MinimapIcon", "InteractionAction"],
+            TransitionStates: 2, ObjectSize: 4, Blocking: false,
+            Model: "Metadata/Terrain/Doodads/IncaDungeon/VaalSwitch_01.ao", Static: true),
+        new("Metadata/Terrain/Act8/Area1/Objects/HiddenDoor_Switch",
+            ["Positioned", "Transitionable", "BaseEvents", "Animated", "InteractionAction"],
+            TransitionStates: 2, ObjectSize: 8, Blocking: false),
+        // Act 7 Vaal Causeway dart trap base type (absent from 3.29 client.db object_types; static=true stamps its
+        // statueturret_circlevine.ao Hull into the walk grid via BarStaticHull).
+        new("Metadata/Terrain/Act7/Area10/Traps/CausewayArrowTrap",
+            [
+                "Positioned", "Transitionable", "Animated", "Pathfinding",
+                "BaseEvents", "Stats", "Buffs", "Life", "Actor",
+            ],
+            TransitionStates: 2, ObjectSize: 4, Blocking: false,
+            Model: "Metadata/Terrain/Labyrinth/Traps/statueturret_circlevine.ao", Static: true),
     ];
 
     internal static void RegisterExtraOverlays(GameServer.Modding.IModuleContext module)
