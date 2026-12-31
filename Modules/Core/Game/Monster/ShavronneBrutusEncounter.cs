@@ -288,7 +288,9 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
 
         async Task<bool> SyncManifestoForViewer(Player viewer, bool unlocked)
         {
-            if (viewer.Closed || viewer.LeavingArea || !viewer.Connection.PlayerSent) return false;
+            bool ViewerInArea() => !stopped && !viewer.Closed && !viewer.LeavingArea
+                && viewer.Connection.PlayerSent && ReferenceEquals(viewer.Area, area);
+            if (!ViewerInArea()) return false;
             uint existingId = 0;
             SpawnedNpc? existing = null;
             lock (viewer.Npcs)
@@ -306,22 +308,26 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 if (existing is not null)
                 {
                     if (existing.State == 1) return true;
-                    lock (viewer.Npcs) viewer.Npcs.Remove(existingId);
-                    viewer.RemoveBlocker(existingId);
+                    bool removed = false;
                     await Game.Private(viewer, async () =>
                     {
                         if (existing.Npc.Components?.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
                         {
                             var hideIcon = InstanceEntities.HideMinimapIcon(existingId, (byte)miIdx);
-                            await Game.SendWorldRecord(viewer, existingId, hideIcon, null);
+                            if (!await Game.SendWorldRecord(viewer, existingId, () => hideIcon, null))
+                                return;
+                            if (!ViewerInArea()) return;
                         }
-                        await Game.SendWorldRemoval(viewer, existingId,
+                        removed = await Game.TrySendWorldRemoval(viewer, existingId,
                             $"0x02bd hide ShavronneManifesto 0x{existingId:x} during boss fight");
                     });
-                    if (viewer.Closed || viewer.LeavingArea) return false;
+                    if (!removed) return false;
+                    lock (viewer.Npcs) viewer.Npcs.Remove(existingId);
+                    viewer.RemoveBlocker(existingId);
+                    if (!ViewerInArea()) return false;
                     await Game.SpawnNpc(viewer, existing.Npc with { TransitionState = 1 },
                         existing.X, existing.Y, manifestoPlacement?.Rotation ?? 0f);
-                    return true;
+                    return ViewerInArea();
                 }
                 if (manifestoPlacement is { } mp && Game.Npcs.Find(ManifestoType) is { Supported: true } baseNpc)
                 {
@@ -332,6 +338,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                         TransitionState = 1,
                     };
                     await Game.SpawnNpc(viewer, hiddenNpc, mp.X, mp.Y, mp.Rotation);
+                    return ViewerInArea();
                 }
                 return true;
             }
@@ -352,17 +359,24 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                     ok &= await Game.SendWorldRecord(viewer, existingId, () => iaPacket,
                         $"0x02bc ShavronneManifesto 0x{existingId:x} InteractionAction → 1");
                 }
-                if (ok && tr >= 0)
+                if (ok && tr >= 0 && ViewerInArea())
                 {
                     var trPacket = InstanceEntities.TransitionableUpdate(existingId, (byte)tr, last);
                     ok &= await Game.SendWorldRecord(viewer, existingId, () => trPacket,
                         $"0x02bc ShavronneManifesto 0x{existingId:x} unlocked");
                 }
+                else if (ok && tr >= 0)
+                {
+                    ok = false;
+                }
             });
-            if (ok)
+            if (ok && ViewerInArea())
+            {
                 lock (viewer.Npcs)
                     if (existing.State < last) existing.State = last;
-            return ok;
+                return true;
+            }
+            return false;
         }
 
         public async Task Bind(Player viewer)

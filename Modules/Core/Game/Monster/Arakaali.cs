@@ -765,8 +765,14 @@ public static class Arakaali
             }
             players.Add(c);
             await EnsureSceneObjects(c);
-            if (activeGates.Length > 0 && gatesPresented.Add(c))
+            if (stopped || c.Closed || c.LeavingArea || !ReferenceEquals(c.Area, area)) return;
+            if (activeGates.Length > 0 && !gatesPresented.Contains(c))
+            {
                 await CampaignBossHelpers.PresentGatesForPlayer(c, activeGates);
+                if (!stopped && !c.Closed && !c.LeavingArea && ReferenceEquals(c.Area, area))
+                    gatesPresented.Add(c);
+            }
+            if (stopped || c.Closed || c.LeavingArea || !ReferenceEquals(c.Area, area)) return;
             if (markers.Count > 0 && !markersBound.Contains(c) && MonsterShown(c, id) && !MonsterAsleep(c, id))
             {
                 if (await CampaignBossHelpers.BindSceneMarkers(c, markers, "[Arakaali] arena teleport marker"))
