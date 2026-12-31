@@ -153,7 +153,7 @@ public static partial class Game
 
     static async Task CheckSilkSinsIntro(Player player)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Paused) return;
         if (player.Instance is not { } instance) return;
         var stamp = SilkSinsIntroStamps.GetOrCreateValue(player);
         if (ReferenceEquals(stamp.SpokenInstance, instance)) return;

@@ -79,7 +79,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             return new(trans.CellX, trans.CellY, trans.Z,
                 claw.CellX, claw.CellY, claw.Z, claw.Angle, claw.Mirror, model);
         }
-        catch (InvalidDataException) { return fallback; }
+        catch (Exception ex) when (ex is InvalidDataException or EndOfStreamException) { return fallback; }
     }
 
     static GlyphQuest.Placement? ResolveClawPlacement(Player owner, QuestObjectTypes.AreaPlacements placed)
@@ -171,6 +171,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         readonly GlyphQuest.Placement? blockerPlacement;
         readonly GlyphQuest.Placement? manifestoPlacement;
         readonly HashSet<Player> boundPlayers = [];
+        readonly HashSet<Player> manifestoUnlockedPlayers = [];
         readonly HashSet<Player> gatesPresented = [];
         ArenaGate? clawGate;
         ArenaGate? blockerGate;
@@ -373,15 +374,19 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 await PresentGatesForPlayer(viewer, activeGates);
                 if (!stopped && Current(viewer)) gatesPresented.Add(viewer);
             }
-            if (!boundPlayers.Contains(viewer)
-                && await SyncManifestoForViewer(
-                    viewer, cleaned || viewer.Instance.HasState(ManifestoUnlockedFlag)))
+            bool unlocked = cleaned || viewer.Instance.HasState(ManifestoUnlockedFlag);
+            if ((!boundPlayers.Contains(viewer) || (unlocked && !manifestoUnlockedPlayers.Contains(viewer)))
+                && await SyncManifestoForViewer(viewer, unlocked))
+            {
                 boundPlayers.Add(viewer);
+                if (unlocked) manifestoUnlockedPlayers.Add(viewer);
+            }
         }
 
         public void Leaving(Player player)
         {
             boundPlayers.Remove(player);
+            manifestoUnlockedPlayers.Remove(player);
             gatesPresented.Remove(player);
             if (activeGates.Length > 0)
                 ReleaseGatesForPlayer(player, activeGates);
@@ -391,6 +396,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         {
             stopped = true;
             boundPlayers.Clear();
+            manifestoUnlockedPlayers.Clear();
             gatesPresented.Clear();
             RetireShots();
             var gatesSnapshot = activeGates;
@@ -439,15 +445,16 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
         {
             if (stopped || !Game.CurrentGameWork || runner.Paused) return;
             await EnsureGates(runner);
+            bool manifestoUnlocked = cleaned || runner.Instance.HasState(ManifestoUnlockedFlag);
             foreach (var p in runner.Instance.PlayersSnapshot)
                 if (!p.Closed && !p.LeavingArea && p.Connection.PlayerSent
                     && ReferenceEquals(p.Instance, runner.Instance)
-                    && (!boundPlayers.Contains(p) || (activeGates.Length > 0 && !gatesPresented.Contains(p))))
+                    && (!boundPlayers.Contains(p)
+                        || (manifestoUnlocked && !manifestoUnlockedPlayers.Contains(p))
+                        || (activeGates.Length > 0 && !gatesPresented.Contains(p))))
                 {
                     try { await Bind(p); }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                        or InvalidOperationException or System.Net.Sockets.SocketException
-                        or OperationCanceledException) { }
+                    catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
                 }
             await ExpireEffects(runner, effects, now);
 
@@ -470,6 +477,8 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 {
                     if (clawGate is { Locked: true } && await TrySetGateLocked(runner, clawGate, false))
                         ReplaceGateCreate(area, clawGate);
+                    if (cradleGate is { Locked: true } && await TrySetGateLocked(runner, cradleGate, false))
+                        ReplaceGateCreate(area, cradleGate);
                     await UnlockBlockerGate(runner);
                 }
                 return;
@@ -700,16 +709,14 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                     ushort audioRow = VoiceLines.Row("ShavronneTwoIntro") ?? ShavronneTwoIntroAudioFallback;
                     foreach (var p in ActivePlayers(runner))
                     {
+                        var speech = InstanceNpcs.TextAudio(
+                            shavId, npcRow, audioRow, ShavronneIntroDelayMs, mode: 2);
                         try
                         {
-                            var speech = InstanceNpcs.TextAudio(
-                                shavId, npcRow, audioRow, ShavronneIntroDelayMs, mode: 2);
                             await Send(p, speech,
                                 $"0x01c7 ShavronneTwoIntro 0x{shavId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
                         }
-                        catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                            or InvalidOperationException or System.Net.Sockets.SocketException
-                            or OperationCanceledException) { }
+                        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
                     }
                 }
                 await Output.SendWorldRecord(runner, shavId, InstanceProtocol.AnimationUpdate(shavId, 0, 13),
@@ -1050,10 +1057,11 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
             await UnlockBlockerGate(runner);
             foreach (var p in ActivePlayers(runner))
             {
-                try { await SyncManifestoForViewer(p, unlocked: true); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                    or InvalidOperationException or System.Net.Sockets.SocketException
-                    or OperationCanceledException) { }
+                bool synced = false;
+                try { synced = await SyncManifestoForViewer(p, unlocked: true); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+                if (synced) manifestoUnlockedPlayers.Add(p);
+                else boundPlayers.Remove(p);
             }
             Console.WriteLine("[gateway] Shavronne & Brutus defeated; tomes, arena gates and hazards cleared");
         }

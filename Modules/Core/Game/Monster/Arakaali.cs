@@ -48,8 +48,6 @@ public static class Arakaali
         public double FinishAt = double.NaN;
         public (int X, int Y) Dest;
     }
-    static readonly Func<bool> AlwaysStill = static () => true;
-
     static bool HasYeenaFox(GameArea area)
     {
         foreach (var (_, monster) in area.Monsters)
@@ -258,6 +256,9 @@ public static class Arakaali
                         c, outro.FoxId, fox, 2, "[Arakaali] YeenaFox transforms"))
                         return false;
                     instance.SetState(YeenaTransitionedFlag);
+                    if (!still() || c.Closed || c.LeavingArea
+                        || !ReferenceEquals(c.Area, area) || !ReferenceEquals(c.Instance, instance))
+                        return false;
                 }
                 if (yeenaMarkerPlacement is { } marker)
                 {
@@ -316,11 +317,13 @@ public static class Arakaali
             await CampaignBossHelpers.RetireMonsters(c, retiringFoxes);
         outro.FoxId = 0;
         instance.SetState(YeenaArrivedFlag);
-        foreach (var p in CampaignBossHelpers.ActivePlayers(c))
+        foreach (var p in instance.PlayersSnapshot)
         {
+            if (p.Closed || p.LeavingArea || !p.Connection.PlayerSent
+                || !ReferenceEquals(p.Instance, instance) || !ReferenceEquals(p.Area, area))
+                continue;
             try { await UpdateQuestNpcs(p, "Yeena transforms after Arakaali"); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                or InvalidOperationException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
         }
         if (!HasYeenaFox(area)) outro.Retired = true;
         return outro.Retired;
@@ -328,8 +331,11 @@ public static class Arakaali
 
     static async Task EnsurePostFightScene(Player c)
     {
+        var area = c.Area;
         var instance = c.Instance;
-        if (instance.HasState(PostFightRestoredFlag)) return;
+        bool SameContext() => CurrentGameWork && !c.Closed && !c.LeavingArea
+            && ReferenceEquals(c.Area, area) && ReferenceEquals(c.Instance, instance);
+        if (!SameContext() || instance.HasState(PostFightRestoredFlag)) return;
         // Require affirmative instance-local defeat evidence: Tick can run before AreaPopulation spawns Arakaali.
         bool defeated = instance.RememberedPosition("quest-npc-kill:" + Boss) is not null
             || instance.HasState(SinEntranceCompletedFlag(SinArakaaliType))
@@ -359,9 +365,10 @@ public static class Arakaali
             {
                 var bridge = await CampaignBossHelpers.CreateOrAdoptGate(c, BridgeType, bp,
                     startLocked: false, lockedState: 1, unlockedState: 2, oneWay: true);
+                if (!SameContext()) return;
                 if (bridge is not null && !bridge.Locked)
                 {
-                    ReplaceGateCreate(c.Area, bridge);
+                    ReplaceGateCreate(area, bridge);
                     if (bridgeLowering)
                     {
                         instance.ClearState(BridgeLoweringFlag);
@@ -387,9 +394,10 @@ public static class Arakaali
             {
                 var arch = await CampaignBossHelpers.CreateOrAdoptGate(c, BridgeTransitionType, btp,
                     startLocked: false, lockedState: 2, unlockedState: 1, oneWay: false);
+                if (!SameContext()) return;
                 if (arch is not null && !arch.Locked)
                 {
-                    ReplaceGateCreate(c.Area, arch);
+                    ReplaceGateCreate(area, arch);
                     outro.ArchRestored = true;
                 }
             }
@@ -399,7 +407,9 @@ public static class Arakaali
             }
         }
 
-        bool yeenaReady = await StepYeenaOutro(c, c.Area, instance, AreaTime(c), outro.YeenaMarker, AlwaysStill);
+        if (!SameContext()) return;
+        bool yeenaReady = await StepYeenaOutro(c, area, instance, AreaTime(c), outro.YeenaMarker, SameContext);
+        if (!SameContext()) return;
         if (outro.BridgeRestored && outro.ArchRestored && yeenaReady)
             instance.SetState(PostFightRestoredFlag);
     }
@@ -463,7 +473,7 @@ public static class Arakaali
         readonly List<Player> stalePlayers = [];
         uint silkId, yeenaFoxId;
         NpcCatalog.Npc? silkNpcInfo;
-        bool silkDevourSent, bridgeTransitionSent;
+        bool silkDevourAnimSent, silkIconHidden, silkDevourSent, bridgeTransitionSent;
         long bridgeUnlockUtcMs;
         double silkDeadline = double.NaN;
         double hideDeadline = double.NaN;
@@ -608,34 +618,85 @@ public static class Arakaali
             }
         }
 
-        async Task RemoveSilk(Player runner)
+        async Task<bool> RemoveSilk(Player runner)
         {
-            instance.SetState(SilkConsumedFlag);
-            instance.ContentState.TryRemove(SilkIdStateKey, out _);
-            if (silkId == 0) return;
+            if (silkId == 0)
+            {
+                instance.SetState(SilkConsumedFlag);
+                instance.ContentState.TryRemove(SilkIdStateKey, out _);
+                return true;
+            }
             uint removing = silkId;
-            silkId = 0;
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = null;
+            bool removed;
             try
             {
-                if (!silkDevourSent)
+                if (!silkDevourSent && !silkIconHidden)
                 {
                     var silkComponents = (silkNpcInfo ?? Npcs.Find(SilkArakaaliType))?.Components;
                     int miIdx = silkComponents?.ToList().IndexOf("MinimapIcon") ?? -1;
                     if (miIdx >= 0)
                     {
                         var hideIcon = InstanceEntities.HideMinimapIcon(removing, (byte)miIdx);
-                        await SendWorldRecord(runner, removing, hideIcon, "[Arakaali] hide Silk minimap icon");
+                        if (!await SendWorldRecord(runner, removing, () => hideIcon,
+                            "[Arakaali] hide Silk minimap icon"))
+                            return false;
+                        silkIconHidden = true;
                     }
                 }
-                await SendWorldRemoval(runner, removing, $"0x02bd remove SilkArakaali 0x{removing:x}");
+                removed = await TrySendWorldRemoval(runner, removing,
+                    $"0x02bd remove SilkArakaali 0x{removing:x}");
+            }
+            finally { Program.ViewOf.Value = previousView; }
+            if (!removed) return false;
+            silkId = 0;
+            instance.SetState(SilkConsumedFlag);
+            instance.ContentState.TryRemove(SilkIdStateKey, out _);
+            return true;
+        }
+
+        async Task TrySendSilkDevour(Player c)
+        {
+            uint targetSilk = silkId;
+            if (targetSilk == 0 || silkDevourSent) return;
+            var silkComponents = (silkNpcInfo ?? Npcs.Find(SilkArakaaliType))?.Components;
+            int miIdx = silkComponents?.ToList().IndexOf("MinimapIcon") ?? -1;
+            int trIdx = silkComponents?.ToList().IndexOf("Transitionable") ?? -1;
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = null;
+            try
+            {
+                if (!silkDevourAnimSent)
+                {
+                    var animPacket = InstanceProtocol.AnimationUpdate(targetSilk, 0, 1, 1);
+                    if (!await SendWorldRecord(c, targetSilk, () => animPacket,
+                        "[Arakaali] Silk devour animation"))
+                        return;
+                    silkDevourAnimSent = true;
+                }
+                if (miIdx >= 0 && !silkIconHidden)
+                {
+                    var hideIcon = InstanceEntities.HideMinimapIcon(targetSilk, (byte)miIdx);
+                    if (!await SendWorldRecord(c, targetSilk, () => hideIcon,
+                        "[Arakaali] hide Silk minimap icon"))
+                        return;
+                    silkIconHidden = true;
+                }
+                if (trIdx >= 0)
+                {
+                    var trPacket = InstanceEntities.TransitionableUpdate(targetSilk, (byte)trIdx, 2);
+                    if (!await SendWorldRecord(c, targetSilk, () => trPacket, "[Arakaali] Silk transitions"))
+                        return;
+                }
+                silkDevourSent = true;
             }
             finally { Program.ViewOf.Value = previousView; }
         }
 
         async Task StepPostFight(Player c, double now)
         {
+            if (silkId != 0) await RemoveSilk(c);
             if (bridgeTransitionGate is { Locked: true }
                 && await CampaignBossHelpers.TrySetGateLocked(c, bridgeTransitionGate, false))
                 ReplaceGateCreate(area, bridgeTransitionGate);
@@ -761,7 +822,11 @@ public static class Arakaali
             {
                 if (!double.IsNaN(silkDeadline))
                 {
-                    if (now < silkDeadline) return;
+                    if (now < silkDeadline)
+                    {
+                        if (silkId != 0 && !silkDevourSent) await TrySendSilkDevour(c);
+                        return;
+                    }
                     c.Instance.SetState(SecondPhase);
                     boss.Life = Math.Max(boss.Life, (uint)((ulong)boss.MaxLife * 60 / 100));
                     if (c.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
@@ -789,32 +854,14 @@ public static class Arakaali
                     CampaignBossHelpers.SetInvulnerable(c, id, boss, true);
                     boss.BusyUntil = silkDeadline = now + SilkSeconds;
                     await All(_ => InstanceProtocol.AnimationUpdate(id, 0, SilkClip, 1));
-                    if (silkId != 0 && !silkDevourSent)
-                    {
-                        silkDevourSent = true;
-                        var silkComponents = (silkNpcInfo ?? Npcs.Find(SilkArakaaliType))?.Components;
-                        int miIdx = silkComponents?.ToList().IndexOf("MinimapIcon") ?? -1;
-                        int trIdx = silkComponents?.ToList().IndexOf("Transitionable") ?? -1;
-                        var previousView = Program.ViewOf.Value;
-                        Program.ViewOf.Value = null;
-                        try
-                        {
-                            await SendWorldRecord(c, silkId, InstanceProtocol.AnimationUpdate(silkId, 0, 1, 1),
-                                "[Arakaali] Silk devour animation");
-                            if (miIdx >= 0)
-                                await SendWorldRecord(c, silkId, InstanceEntities.HideMinimapIcon(silkId, (byte)miIdx),
-                                    "[Arakaali] hide Silk minimap icon");
-                            if (trIdx >= 0)
-                            {
-                                var trPacket = InstanceEntities.TransitionableUpdate(silkId, (byte)trIdx, 2);
-                                await SendWorldRecord(c, silkId, trPacket, "[Arakaali] Silk transitions");
-                            }
-                        }
-                        finally { Program.ViewOf.Value = previousView; }
-                    }
+                    if (silkId != 0 && !silkDevourSent) await TrySendSilkDevour(c);
                     Console.WriteLine("[Arakaali] consumes Silk before the second stance");
                     return;
                 }
+            }
+            else if (silkId != 0)
+            {
+                await RemoveSilk(c);
             }
 
             // Handle active corner-to-corner relocation.
@@ -873,9 +920,7 @@ public static class Arakaali
                             await Send(p, InstanceNpcs.TextAudio(silkId, npcRow, audioRow, delayMs: 0, mode: 2),
                                 $"0x01c7 SilkPreBoss 0x{silkId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
                         }
-                        catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                            or InvalidOperationException or System.Net.Sockets.SocketException
-                            or OperationCanceledException) { }
+                        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
                     }
                 }
             }
@@ -885,9 +930,7 @@ public static class Arakaali
                 foreach (var p in Present.Where(p => MonsterShown(p, id) && !MonsterAsleep(p, id) && BossBars(p).Add(id)))
                 {
                     try { await ShowBossLifeBar(id, boss, p); }
-                    catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                        or InvalidOperationException or System.Net.Sockets.SocketException
-                        or OperationCanceledException) { }
+                    catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
                 }
             }
 
@@ -1179,6 +1222,9 @@ public static class Arakaali
             }
             foreach (var p in held)
                 ClearHeldPlayerDebuffOnUnload(p, webHolder);
+            int silkMinimapIconIdx = silkId != 0 && !silkDevourSent && !silkIconHidden
+                ? (silkNpcInfo ?? Npcs.Find(SilkArakaaliType))?.Components?.ToList().IndexOf("MinimapIcon") ?? -1
+                : -1;
             void Retire(GameArea current)
             {
                 if (activeGates.Length > 0)
@@ -1202,6 +1248,10 @@ public static class Arakaali
                     CampaignBossHelpers.RetireMonsters(current, instance.World, retiring);
                 if (silkId != 0)
                 {
+                    if (!silkDevourSent && !silkIconHidden && silkMinimapIconIdx >= 0)
+                        current.Delta.Add(silkId,
+                            InstanceEntities.HideMinimapIcon(silkId, (byte)silkMinimapIconIdx),
+                            "[Arakaali] hide Silk minimap icon (unload)");
                     current.Delta.RemoveSharedObject(silkId, InstanceProtocol.RemoveObject(silkId));
                     instance.ContentState.TryRemove(SilkIdStateKey, out _);
                     silkId = 0;

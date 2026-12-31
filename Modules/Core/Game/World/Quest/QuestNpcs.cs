@@ -163,12 +163,29 @@ public static partial class Game
             && TryParsePendingSin(raw, out arriveUtcMs, out completeUtcMs, out varietyId, out at);
     }
 
-    static Player? LiveAreaViewer(InstanceState instance, string area)
+    static bool IsLiveAreaViewer(Player viewer, InstanceState instance, string area) =>
+        !viewer.Closed && !viewer.LeavingArea && viewer.Connection.PlayerSent
+        && !viewer.Connection.WorldOutput.Closed
+        && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area;
+
+    static Player? LiveAreaViewer(InstanceState instance, string area, HashSet<Player>? exclude = null)
     {
         foreach (var viewer in instance.PlayersSnapshot)
-            if (!viewer.Closed && !viewer.LeavingArea && viewer.Connection.PlayerSent
-                && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area)
+            if ((exclude is null || !exclude.Contains(viewer)) && IsLiveAreaViewer(viewer, instance, area))
                 return viewer;
+        return null;
+    }
+
+    static Player? LiveViewer(Player preferred, GameArea area, InstanceState? instance)
+    {
+        if (!preferred.Closed && !preferred.LeavingArea && preferred.Connection.PlayerSent
+            && !preferred.Connection.WorldOutput.Closed && ReferenceEquals(preferred.Area, area))
+            return preferred;
+        if (instance is null) return null;
+        foreach (var peer in instance.PlayersSnapshot)
+            if (!peer.Closed && !peer.LeavingArea && peer.Connection.PlayerSent
+                && !peer.Connection.WorldOutput.Closed && ReferenceEquals(peer.Area, area))
+                return peer;
         return null;
     }
 
@@ -178,8 +195,7 @@ public static partial class Game
         if (Npcs.Find(npcType) is not { Supported: true } foundNpc || foundNpc.Id != npcType) return;
         foreach (var viewer in instance.PlayersSnapshot)
         {
-            if (viewer.Closed || viewer.LeavingArea || !viewer.Connection.PlayerSent
-                || !ReferenceEquals(viewer.Instance, instance) || viewer.Layout.Id != area)
+            if (!IsLiveAreaViewer(viewer, instance, area))
                 continue;
             var rule = QuestsOf(viewer).AppearOnKill(area, varietyId).FirstOrDefault(r => r.NpcType == npcType);
             if (rule is null) continue;
@@ -200,19 +216,18 @@ public static partial class Game
             if (added)
             {
                 try { await UpdateQuestNpcs(viewer, why); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                    or InvalidOperationException or SocketException or OperationCanceledException) { }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { }
             }
         }
     }
 
-    static async Task CompleteSinForAllViewers(InstanceState instance, string area, string npcType, string why)
+    static async Task<bool> CompleteSinForAllViewers(InstanceState instance, string area, string npcType, string why)
     {
         instance.SetState(SinEntranceCompletedFlag(npcType));
+        bool allSucceeded = true;
         foreach (var viewer in instance.PlayersSnapshot)
         {
-            if (viewer.Closed || viewer.LeavingArea || !viewer.Connection.PlayerSent
-                || !ReferenceEquals(viewer.Instance, instance) || viewer.Layout.Id != area)
+            if (!IsLiveAreaViewer(viewer, instance, area))
                 continue;
             uint sid = 0;
             SpawnedNpc? spawned = null;
@@ -223,11 +238,21 @@ public static partial class Game
             }
             if (sid != 0 && spawned is not null)
             {
-                try { await CompleteSinNpcEntrance(viewer, sid, spawned, why); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                    or InvalidOperationException or SocketException or OperationCanceledException) { }
+                bool completed = false;
+                try { completed = await CompleteSinNpcEntrance(viewer, sid, spawned, why); }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { }
+                if (!completed && IsLiveAreaViewer(viewer, instance, area))
+                    allSucceeded = false;
+            }
+            else
+            {
+                bool creating;
+                lock (viewer.QuestNpcs)
+                    creating = viewer.QuestNpcs.Any(c => c.Npc.Id == npcType && c.Creating);
+                if (creating) allSucceeded = false;
             }
         }
+        return allSucceeded;
     }
 
     /// <summary>Resumes any pending Sin arrival or entrance completion whose <see cref="AreaDelay"/> was dropped by a
@@ -266,8 +291,8 @@ public static partial class Game
                 $"{npcType.Split('/')[^1]} arrives (reconciled)");
             if (done)
             {
-                await CompleteSinForAllViewers(instance, area, npcType, "Sin entrance complete (reconciled)");
-                ClearPendingSin(instance, npcType);
+                if (await CompleteSinForAllViewers(instance, area, npcType, "Sin entrance complete (reconciled)"))
+                    ClearPendingSin(instance, npcType);
             }
         }
     }
@@ -484,24 +509,19 @@ public static partial class Game
         if (ReferenceEquals(player.Area, area)) player.ReleaseCorpseBody(id, m);
         foreach (var peer in frames.Players())
             if (ReferenceEquals(peer.Area, area)) peer.ReleaseCorpseBody(id, m);
-        Player? viewer = !player.Closed && !player.LeavingArea && !player.Connection.WorldOutput.Closed
-            && ReferenceEquals(player.Area, area)
-            ? player
-            : instance is not null && LiveAreaPlayer(player, instance) is { } live
-                && ReferenceEquals(live.Area, area) && !live.Connection.WorldOutput.Closed
-                ? live : null;
+        Player? viewer = LiveViewer(player, area, instance);
         if (CurrentGameWork && viewer is not null)
             await SendWorldRemoval(viewer, id, $"0x02bd {m.Label}'s body leaves: the NPC it turned into stands there");
         else
             area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
     }
 
-    static async Task CompleteSinNpcEntrance(Player viewer, uint sid, SpawnedNpc spawned, string why)
+    static async Task<bool> CompleteSinNpcEntrance(Player viewer, uint sid, SpawnedNpc spawned, string why)
     {
         byte last = NpcTransitionStates(spawned.Npc);
         lock (viewer.Npcs)
         {
-            if (spawned.State >= last) return;
+            if (spawned.State >= last) return true;
         }
         int ia = spawned.Npc.Components?.ToList().IndexOf("InteractionAction") ?? -1;
         int tr = spawned.Npc.Components?.ToList().IndexOf("Transitionable") ?? -1;
@@ -524,28 +544,29 @@ public static partial class Game
         if (ok)
             lock (viewer.Npcs)
                 if (spawned.State < last) spawned.State = last;
+        return ok;
     }
 
     static async Task<bool> WaitForSinDeadline(Player fallback, InstanceState instance, string area, double seconds)
     {
         long dueUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (long)Math.Round(seconds * 1000);
+        HashSet<Player>? failed = null;
         while (CurrentGameWork)
         {
-            var anchor = LiveAreaViewer(instance, area) ?? (!fallback.Closed && !fallback.LeavingArea
-                && ReferenceEquals(fallback.Instance, instance) && fallback.Layout.Id == area ? fallback : null);
+            var anchor = LiveAreaViewer(instance, area, failed)
+                ?? ((failed is null || !failed.Contains(fallback)) && IsLiveAreaViewer(fallback, instance, area)
+                    ? fallback : null);
             if (anchor is null) return false;
             double remaining = (dueUtcMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000.0;
             if (remaining <= 0) return true;
-            try
+            bool failedDelay = false;
+            try { await AreaDelay(anchor, remaining); }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(anchor, ex))
             {
-                await AreaDelay(anchor, remaining);
-                return CurrentGameWork;
+                (failed ??= []).Add(anchor);
+                failedDelay = true;
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                or InvalidOperationException or SocketException or OperationCanceledException)
-            {
-                if (LiveAreaViewer(instance, area) is null) return false;
-            }
+            if (!failedDelay) return CurrentGameWork;
         }
         return false;
     }
@@ -559,11 +580,9 @@ public static partial class Game
             instance.SetState(SinEntranceCompletedFlag(npcType));
             await EnsureSinAppearedForViewers(instance, area, varietyId, npcType, at,
                 completed: true, $"{npcType.Split('/')[^1]} arrives (entrance complete)");
-            await CompleteSinForAllViewers(instance, area, npcType, "Sin entrance complete");
-            ClearPendingSin(instance, npcType);
+            if (await CompleteSinForAllViewers(instance, area, npcType, "Sin entrance complete"))
+                ClearPendingSin(instance, npcType);
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
-            or SocketException or OperationCanceledException) { }
         finally
         {
             if (ownsTimer) ReleaseSinTimer(instance, npcType);
@@ -653,14 +672,14 @@ public static partial class Game
                                         completed, $"{variety.Name} died ({npc.Name} arrives)");
                                     if (completed)
                                     {
-                                        ClearPendingSin(instance, rule.NpcType);
+                                        if (await CompleteSinForAllViewers(instance, area, rule.NpcType,
+                                            "Sin entrance complete"))
+                                            ClearPendingSin(instance, rule.NpcType);
                                         return;
                                     }
                                     await CompleteSinEntranceAfterDelay(viewer, instance, area, variety.Id,
                                         rule.NpcType, at, completeDelay, ownsTimer: false);
                                 }
-                                catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                                    or InvalidOperationException or SocketException or OperationCanceledException) { }
                                 finally { ReleaseSinTimer(instance, rule.NpcType); }
                             }
                         }

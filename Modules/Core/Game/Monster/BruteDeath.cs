@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using static Game;
 
@@ -104,13 +103,20 @@ static class BruteDeath
         }
     }
 
-    static Player? LiveViewer(Player preferred, GameArea area, InstanceState instance) =>
-        !preferred.Closed && !preferred.LeavingArea && !preferred.Connection.WorldOutput.Closed
-        && ReferenceEquals(preferred.Area, area)
-            ? preferred
-            : LiveAreaPlayer(preferred, instance) is { } live
-                && ReferenceEquals(live.Area, area) && !live.Connection.WorldOutput.Closed
-                ? live : null;
+    static bool IsLiveViewer(Player player, GameArea area, InstanceState instance) =>
+        !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
+        && !player.Connection.WorldOutput.Closed
+        && ReferenceEquals(player.Instance, instance) && ReferenceEquals(player.Area, area);
+
+    static Player? LiveViewer(Player preferred, GameArea area, InstanceState instance, HashSet<Player>? exclude = null)
+    {
+        if ((exclude is null || !exclude.Contains(preferred)) && IsLiveViewer(preferred, area, instance))
+            return preferred;
+        foreach (var peer in instance.PlayersSnapshot)
+            if ((exclude is null || !exclude.Contains(peer)) && IsLiveViewer(peer, area, instance))
+                return peer;
+        return null;
+    }
 
     static async Task RemoveDeadBody(Player player, GameArea area, InstanceState instance, AreaFrames frames,
         SpawnedMonster monster, string spectralType)
@@ -128,12 +134,16 @@ static class BruteDeath
         {
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = null;
+            bool removed = false;
             try
             {
-                await SendWorldRemoval(viewer, bodyId,
+                removed = await TrySendWorldRemoval(viewer, bodyId,
                     $"0x02bd {monster.Label}'s body leaves: spectral death replaces it");
             }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { }
             finally { Program.ViewOf.Value = previousView; }
+            if (!removed)
+                area.Objects.RecordDirect(bodyId, InstanceProtocol.RemoveObject(bodyId), AreaDelta.Kind.Remove, player);
         }
         else
         {
@@ -209,9 +219,14 @@ static class BruteDeath
                 {
                     var state1 = new QuestObject(
                         at.X, at.Y, info.Components, Rotation: facing, TransitionState: 1) { Awake = true };
-                    bool created = await SendWorldCreate(viewer, id,
-                        () => InstanceEntities.CreateObject(id, typeHash, state1.Blob()),
-                        $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) ({label} died)", wake: true);
+                    bool created = false;
+                    try
+                    {
+                        created = await SendWorldCreate(viewer, id,
+                            () => InstanceEntities.CreateObject(id, typeHash, state1.Blob()),
+                            $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) ({label} died)", wake: true);
+                    }
+                    catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { }
                     if (!created)
                         return;
                     instance.SetState(claimFlag);
@@ -223,8 +238,12 @@ static class BruteDeath
                         && LiveViewer(viewer, area, instance) is { } transitionViewer)
                     {
                         var trPacket = InstanceEntities.TransitionableUpdate(id, (byte)transitionable, 2);
-                        await SendWorldRecord(transitionViewer, id, trPacket,
-                            $"0x02bc {type} 0x{id:x} spectral hover");
+                        try
+                        {
+                            await SendWorldRecord(transitionViewer, id, () => trPacket,
+                                $"0x02bc {type} 0x{id:x} spectral hover");
+                        }
+                        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(transitionViewer, ex)) { }
                     }
                 }
                 finally { Program.ViewOf.Value = previousView; }
@@ -243,22 +262,21 @@ static class BruteDeath
     static async Task<Player?> WaitForSpectralDue(Player preferred, GameArea area, InstanceState instance,
         long dueUtcMs)
     {
+        HashSet<Player>? failed = null;
         while (CurrentGameWork)
         {
-            var viewer = LiveViewer(preferred, area, instance);
+            var viewer = LiveViewer(preferred, area, instance, failed);
             if (viewer is null) return null;
             double remaining = (dueUtcMs - DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()) / 1000.0;
             if (remaining <= 0) return viewer;
-            try
+            bool failedDelay = false;
+            try { await AreaDelay(viewer, remaining); }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex))
             {
-                await AreaDelay(viewer, remaining);
-                return LiveViewer(viewer, area, instance);
+                (failed ??= []).Add(viewer);
+                failedDelay = true;
             }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                or InvalidOperationException or SocketException or OperationCanceledException)
-            {
-                if (LiveViewer(preferred, area, instance) is null) return null;
-            }
+            if (!failedDelay) return LiveViewer(viewer, area, instance, failed);
         }
         return null;
     }
@@ -369,8 +387,6 @@ static class BruteDeath
                             await SpawnSpectralScene(anchor, area, instance, frames, monster, at, facing,
                                 spectralType, spectralInfo, spectral.RemoveBody);
                         }
-                        catch (Exception ex) when (ex is IOException or ObjectDisposedException
-                            or InvalidOperationException or SocketException or OperationCanceledException) { }
                         finally
                         {
                             lock (active) active.Remove(spectralType);
