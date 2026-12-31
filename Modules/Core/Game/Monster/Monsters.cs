@@ -1766,7 +1766,10 @@ public static partial class Game
                     if (admit is null) AddMonsterLocked();
                     else if (!admit(AddMonsterLocked)) return null;
                     admitted = true;
-                    return create;
+                    // Buffs the admission set (an owned callback's) go in the create, not after it: a client buff class
+                    // that hooks the entity's activation (the Maven's stasis look) acts only then (AreaBuffs.TakeForCreate).
+                    return player.Area.Buffs.TakeForCreate(id) is { } buffs
+                        ? InstanceEntities.CreateObject(id, type, (monster with { CreateBuffs = buffs }).Blob()) : create;
                 }
             }, createLog, wake: !asleep && (monster.ObjectFlags & 0x02) == 0,
                 awaitBirth: !bulk);

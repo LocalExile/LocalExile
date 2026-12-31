@@ -3446,7 +3446,8 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   have the bool ([20](20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)); the buff's shown value is increased
   by +0x82 percent. The client reads the BuffDefinitions row in memory as the
   .dat row (BuffVisualsKey at +0x55). **S→C 0x1c2** (class `0x1435e8418`): object header, u16 buff instance: removes it.
-  The Buffs component has no 0x2bc update reader; its creation blob holds the same entries ([04](04-player-entity.md)).
+  The Buffs component has no 0x2bc update reader; its creation blob holds the same buffs, every field present and no
+  flags byte ([04](04-player-entity.md) §4.3).
   Guard backends also require additional-data element 0: the remaining absorption capacity (or Immortal Call's
   consumed charge count). Getter `0x141f84000` dereferences Buff `+0x80` without a null check; an empty list
   crashes the HUD. Guard definitions are not `IsRecovery`, so no inline stat values precede that list.

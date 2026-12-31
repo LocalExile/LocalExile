@@ -295,7 +295,7 @@ public static partial class Game
     /// <remarks>Do not call inside <see cref="Program.SendBatched"/> when not Lockstep or InAreaFrame: deferred batch
     /// callbacks execute after <c>Send</c> returns, so the returned bool reflects only synchronous gate
     /// execution.</remarks>
-    internal static Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records,
+    public static Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records,
         string? log = null, Func<bool>? still = null, string? sync = null) =>
         SendWorldRecordsResult(player, id, records, log, null, still, sync);
 
