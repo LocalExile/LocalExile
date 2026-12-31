@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
 using static Game;
@@ -124,10 +125,67 @@ public static partial class Game
             type => { _ = token; return KeepsCampaignTransitionableType(type); },
             type => { _ = token; return AllowsCampaignCustomComponentOrder(type); },
             type => { _ = token; return CampaignTransitionMinimapIcon(type); });
-        var tick = GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) =>
-            HasPendingCampaignTransitions(player) ? RetryPendingCampaignTransitions(player) : Task.CompletedTask));
-        var silkSins = GameEvents.AreaTick.Add(ownerId, GameEvents.InArea("2_7_5_1", CheckSilkSinsIntro));
+        var tick = GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) => TickCampaignRuntime(player)));
+        var silkSins = GameEvents.AreaTick.Add(ownerId, GameEvents.InArea(SilkSinsArea, CheckSilkSinsIntro));
         return new CompositeCampaignTransitionRegistration(hooks, tick, silkSins);
+    }
+
+    static async Task TickCampaignRuntime(Player player)
+    {
+        if (HasPendingCampaignTransitions(player))
+            await RetryPendingCampaignTransitions(player);
+        if (player.Instance is { } instance)
+        {
+            if (instance.HasState(SinPendingAnyFlag))
+                await ReconcilePendingSinEntrances(player);
+            if (instance.HasState(BruteDeath.PendingSpectralFlag))
+                await BruteDeath.ReconcilePendingSpectralDeaths(player);
+        }
+    }
+
+    const string SilkSinsArea = "2_7_5_1";
+    const string SilkSinsNpc = "Metadata/NPC/Act7/SilkSins";
+    const ushort SilkSinsNpcRowFallback = 230;
+    const ushort SilkSinsIntroAudioRowFallback = 1561;
+
+    sealed class SilkSinsIntroStamp { public InstanceState? SpokenInstance; }
+    static readonly RuleTable<Player, SilkSinsIntroStamp> SilkSinsIntroStamps = new();
+
+    static async Task CheckSilkSinsIntro(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        if (player.Instance is not { } instance || !HasQuestObjectsModule(player)) return;
+        var stamp = SilkSinsIntroStamps.GetOrCreateValue(player);
+        if (ReferenceEquals(stamp.SpokenInstance, instance)) return;
+        if (!ClientHasQuestFlag(player, "a7q3-SpawnSilk") || ClientHasQuestFlag(player, "a7q1-UsedKey")) return;
+        string spokenFlag = Quests.InstanceFlag($"silk-sins-intro:{CharacterName(player)}");
+        if (instance.HasState(spokenFlag))
+        {
+            stamp.SpokenInstance = instance;
+            return;
+        }
+        uint silkId = 0;
+        int sx = 0, sy = 0;
+        lock (player.Npcs)
+        {
+            foreach (var (id, npc) in player.Npcs)
+            {
+                if (!string.Equals(npc.Npc.Id, SilkSinsNpc, StringComparison.Ordinal)) continue;
+                silkId = id;
+                sx = npc.X;
+                sy = npc.Y;
+                break;
+            }
+        }
+        if (silkId == 0) return;
+        var at = player.Walk.Position(AreaTime(player));
+        if (Dist(at, (sx, sy)) > Quests.SightRange) return;
+        stamp.SpokenInstance = instance;
+        if (!instance.SetState(spokenFlag)) return;
+        ushort npcRow = VoiceLines.NpcRow(SilkSinsNpc) ?? SilkSinsNpcRowFallback;
+        ushort audioRow = VoiceLines.Row("SilkIntro") ?? SilkSinsIntroAudioRowFallback;
+        await Send(player, InstanceNpcs.TextAudio(silkId, npcRow, audioRow, delayMs: 0, mode: 2),
+            $"0x01c7 SilkSins intro 0x{silkId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
     }
 
     sealed class CompositeCampaignTransitionRegistration(IDisposable hooks, IDisposable tick, IDisposable silkSins) : IDisposable
@@ -186,7 +244,6 @@ public static partial class Game
         public string Area = "";
         public readonly Dictionary<uint, byte> DeliveredStates = [];
         public readonly Dictionary<uint, (byte State, string Why)> PendingStates = [];
-        public readonly Dictionary<uint, double> UnlockAfter = [];
     }
 
     static readonly RuleTable<Player, CampaignTransitionRuntime> CampaignTransitionRuntimes = new();
@@ -199,9 +256,29 @@ public static partial class Game
             state.Area = player.Layout.Id;
             state.DeliveredStates.Clear();
             state.PendingStates.Clear();
-            state.UnlockAfter.Clear();
         }
         return state;
+    }
+
+    static string CampaignTransitionUnlockKey(string characterName, string type) =>
+        $"campaign-transition-unlock:{characterName}:{type}";
+
+    static bool HasActiveTransitionOpenDelay(Player player, CampaignTransitionSpec spec)
+    {
+        if (spec.OpenDelaySeconds <= 0 || player.Instance is not { } instance) return false;
+        string key = CampaignTransitionUnlockKey(CharacterName(player), spec.Type);
+        if (!instance.ContentState.TryGetValue(key, out string? raw)) return false;
+        if (!long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long unlockUtcMs))
+        {
+            instance.ContentState.TryRemove(key, out _);
+            return false;
+        }
+        if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() >= unlockUtcMs)
+        {
+            instance.ContentState.TryRemove(key, out _);
+            return false;
+        }
+        return true;
     }
 
     internal static string CampaignTransitionType(AreaTransitionObject transition) => transition.SourceType ?? transition.Type;
@@ -314,7 +391,6 @@ public static partial class Game
                 : AreaTransitionObject.NormalizeTransitionState(InitialCampaignTransitionState(player, withComponents));
             runtime.DeliveredStates[id] = state;
             runtime.PendingStates.Remove(id);
-            runtime.UnlockAfter.Remove(id);
             var updated = ApplyCampaignTransitionState(withComponents, state);
             if (!ReferenceEquals(updated, transition) || !Equals(updated.TransitionState, transition.TransitionState)
                 || updated.Components is null && transition.Components is null)
@@ -344,7 +420,6 @@ public static partial class Game
         {
             runtime.DeliveredStates[id] = state;
             runtime.PendingStates.Remove(id);
-            runtime.UnlockAfter.Remove(id);
             player.ReplaceAreaTransition(id, updated);
             return true;
         }
@@ -354,7 +429,6 @@ public static partial class Game
         {
             runtime.DeliveredStates[id] = state;
             runtime.PendingStates.Remove(id);
-            runtime.UnlockAfter.Remove(id);
             player.ReplaceAreaTransition(id, updated);
             return true;
         }
@@ -417,10 +491,18 @@ public static partial class Game
         runtime.DeliveredStates[id] = state;
         runtime.PendingStates.Remove(id);
         var deliveredSpec = FindCampaignTransitionSpec(CampaignTransitionType(updated), player.Layout.Id);
-        if (deliveredSpec is { OpenDelaySeconds: > 0 } && before < deliveredSpec.OpenState && state >= deliveredSpec.OpenState)
-            runtime.UnlockAfter[id] = AreaTime(player) + deliveredSpec.OpenDelaySeconds;
-        else if (deliveredSpec is not null && state < deliveredSpec.OpenState)
-            runtime.UnlockAfter.Remove(id);
+        if (deliveredSpec is { OpenDelaySeconds: > 0 } && player.Instance is { } inst)
+        {
+            string unlockKey = CampaignTransitionUnlockKey(CharacterName(player), deliveredSpec.Type);
+            if (before < deliveredSpec.OpenState && state >= deliveredSpec.OpenState)
+            {
+                long unlockUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    + (long)Math.Round(deliveredSpec.OpenDelaySeconds * 1000);
+                inst.ContentState[unlockKey] = unlockUtcMs.ToString(CultureInfo.InvariantCulture);
+            }
+            else if (state < deliveredSpec.OpenState)
+                inst.ContentState.TryRemove(unlockKey, out _);
+        }
         player.ReplaceAreaTransition(id, updated);
         return true;
     }
@@ -443,7 +525,7 @@ public static partial class Game
     {
         if (!HasQuestObjectsModule(player)) return true;
         var type = CampaignTransitionType(transition);
-        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { ScriptedOnEntry: true }) return true;
+        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { ScriptedOnEntry: true } spec) return true;
         // Re-derive the flag requirement instead of trusting the cached state: a removed quest flag closes the exit
         // even if no 0x02bc update reached the client yet.
         if (!CampaignTransitionFlagOpen(player, transition)) return false;
@@ -454,11 +536,7 @@ public static partial class Game
                 ? AreaTransitionObject.NormalizeTransitionState(layoutState)
                 : (byte)1;
         if (!CampaignTransitionIsOpen(transition, state, player.Layout.Id)) return false;
-        if (id != 0 && CampaignTransitionRuntimes.TryGetValue(player, out var runtime)
-            && runtime.Area == player.Layout.Id && runtime.UnlockAfter.TryGetValue(id, out double unlockAt)
-            && AreaTime(player) < unlockAt)
-            return false;
-        return true;
+        return !HasActiveTransitionOpenDelay(player, spec);
     }
 
     static bool IsFlagDeferredByTalk534(Player player, string flag)

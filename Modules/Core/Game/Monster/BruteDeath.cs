@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using static Game;
@@ -23,6 +24,10 @@ static class BruteDeath
     const string ShavronneTowerDeath = "Metadata/Effects/Spells/monsters_effects/brute_death_tower/ShavronneTowerDeath";
     const string Maligaro2Death = "Metadata/Monsters/Maligaro/Maligaro2Death";
     const string DoedreSewerDeath = "Metadata/Monsters/Doedre/DoedreSewer/DoedreSewerDeath";
+
+    const string PendingSpectralPrefix = "spectral-pending:";
+    internal static readonly string PendingSpectralFlag = Quests.InstanceFlag("spectral-death-pending");
+    static readonly RuleTable<InstanceState, HashSet<string>> ActiveSpectralTimers = new();
 
     sealed record SpectralDeathSpec(string ObjectType, double DelaySeconds, bool RemoveBody);
 
@@ -109,29 +114,49 @@ static class BruteDeath
         }
     }
 
+    static float DeathFacing(SpawnedMonster monster, double now)
+    {
+        float facing = monster.FacingRadians ?? (monster.Walk.KnownFacing(now) is { } dir
+            ? MathF.Atan2(dir.X, -dir.Y) : monster.SpawnFacingRadians);
+        return float.IsFinite(facing) ? facing : 0f;
+    }
+
+    static string PendingSpectralKey(string type) => PendingSpectralPrefix + type;
+
+    static void ClearPendingSpectral(InstanceState instance, string type)
+    {
+        instance.ContentState.TryRemove(PendingSpectralKey(type), out _);
+        foreach (string key in instance.ContentState.Keys)
+            if (key.StartsWith(PendingSpectralPrefix, StringComparison.Ordinal))
+                return;
+        instance.ClearState(PendingSpectralFlag);
+    }
+
     static async Task SpawnSpectralScene(Player player, GameArea area, InstanceState instance, AreaFrames frames,
-        SpawnedMonster monster, (int X, int Y) at, string type, QuestObjectTypes.Info info, bool removeBody)
+        SpawnedMonster? monster, (int X, int Y) at, float facing, string type, QuestObjectTypes.Info info, bool removeBody)
     {
         if (!CurrentGameWork || !QuestObject.CanSerialize(info.Components)) return;
+        ClearPendingSpectral(instance, type);
         string claimFlag = Quests.InstanceFlag("spectral-death:" + type);
         if (!instance.SetState(claimFlag)) return;
-        if (removeBody)
+        if (removeBody && monster is not null)
             await RemoveDeadBody(player, area, instance, frames, monster);
 
         uint id = instance.World.TakeObjectId();
         uint typeHash = InstanceEntities.ObjectTypeHash(type);
-        var state2 = new QuestObject(at.X, at.Y, info.Components, Rotation: 0, TransitionState: 2) { Awake = true };
+        var state2 = new QuestObject(at.X, at.Y, info.Components, Rotation: facing, TransitionState: 2) { Awake = true };
         byte[] state2Create = InstanceEntities.CreateObject(id, typeHash, state2.Blob());
+        string label = monster?.Label ?? type.Split('/')[^1];
         if (LiveViewer(player, area, instance) is { } viewer)
         {
             var previousView = Program.ViewOf.Value;
             Program.ViewOf.Value = null;
             try
             {
-                var state1 = new QuestObject(at.X, at.Y, info.Components, Rotation: 0, TransitionState: 1) { Awake = true };
+                var state1 = new QuestObject(at.X, at.Y, info.Components, Rotation: facing, TransitionState: 1) { Awake = true };
                 bool created = await SendWorldCreate(viewer, id,
                     () => InstanceEntities.CreateObject(id, typeHash, state1.Blob()),
-                    $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) ({monster.Label} died)", wake: true);
+                    $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) ({label} died)", wake: true);
                 int transitionable = QuestObject.TransitionableIndex(info.Components);
                 if (created && transitionable >= 0 && CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
                     && ReferenceEquals(viewer.Area, area))
@@ -149,6 +174,47 @@ static class BruteDeath
         {
             area.Objects.RecordSharedCreate(id, state2Create,
                 $"0x02bb create {type} 0x{id:x} at ({at.X}, {at.Y}) (spectral hover idle)");
+        }
+    }
+
+    /// <summary>Spawns any delayed spectral death hover whose <see cref="AreaDelay"/> was dropped by a module hot-reload,
+    /// using the deadline, cell, and facing persisted in <see cref="InstanceState.ContentState"/>.</summary>
+    internal static async Task ReconcilePendingSpectralDeaths(Player player)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Paused) return;
+        if (player.Instance is not { } instance || !instance.HasState(PendingSpectralFlag) || !IsMonsterRunner(player)) return;
+        List<(string Type, string Raw)> pending = [];
+        foreach (var (key, raw) in instance.ContentState)
+            if (key.StartsWith(PendingSpectralPrefix, StringComparison.Ordinal))
+                pending.Add((key[PendingSpectralPrefix.Length..], raw));
+        if (pending.Count == 0)
+        {
+            instance.ClearState(PendingSpectralFlag);
+            return;
+        }
+        long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        foreach (var (type, raw) in pending)
+        {
+            if (ActiveSpectralTimers.TryGetValue(instance, out var active))
+                lock (active) if (active.Contains(type)) continue;
+            string[] parts = raw.Split('|');
+            if (parts.Length != 4
+                || !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out long dueUtcMs)
+                || !int.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
+                || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y)
+                || !float.TryParse(parts[3], NumberStyles.Float, CultureInfo.InvariantCulture, out float facing))
+            {
+                ClearPendingSpectral(instance, type);
+                continue;
+            }
+            if (nowUtcMs < dueUtcMs) continue;
+            if (Resolve(type) is not var (resolvedType, info))
+            {
+                ClearPendingSpectral(instance, type);
+                continue;
+            }
+            await SpawnSpectralScene(player, player.Area, instance, player.Frames, null, (x, y),
+                float.IsFinite(facing) ? facing : 0f, resolvedType, info, removeBody: false);
         }
     }
 
@@ -184,26 +250,38 @@ static class BruteDeath
             var instance = player.Instance;
             var frames = player.Frames;
             var monster = kill.Monster;
+            float facing = DeathFacing(monster, AreaTime(player));
             kill.Later(async () =>
             {
                 if (!CurrentGameWork) return;
                 if (spectral.DelaySeconds > 0)
                 {
+                    long dueUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                        + (long)Math.Round(spectral.DelaySeconds * 1000);
+                    instance.ContentState.TryAdd(PendingSpectralKey(spectralType),
+                        string.Create(CultureInfo.InvariantCulture, $"{dueUtcMs}|{at.X}|{at.Y}|{facing:R}"));
+                    instance.SetState(PendingSpectralFlag);
                     _ = SpawnDelayed();
                     async Task SpawnDelayed()
                     {
+                        var active = ActiveSpectralTimers.GetOrCreateValue(instance);
+                        lock (active) active.Add(spectralType);
                         try
                         {
                             await AreaDelay(player, spectral.DelaySeconds);
-                            await SpawnSpectralScene(player, area, instance, frames, monster, at,
+                            await SpawnSpectralScene(player, area, instance, frames, monster, at, facing,
                                 spectralType, spectralInfo, spectral.RemoveBody);
                         }
                         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
                             or SocketException or OperationCanceledException) { }
+                        finally
+                        {
+                            lock (active) active.Remove(spectralType);
+                        }
                     }
                     return;
                 }
-                await SpawnSpectralScene(player, area, instance, frames, monster, at,
+                await SpawnSpectralScene(player, area, instance, frames, monster, at, facing,
                     spectralType, spectralInfo, spectral.RemoveBody);
             });
         }

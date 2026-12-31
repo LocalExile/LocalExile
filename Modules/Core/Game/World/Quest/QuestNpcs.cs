@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
@@ -49,14 +50,17 @@ public static partial class Game
 
     internal const double PantheonSinEntranceSeconds = 13.02;
     const double UnholyTrioSinEntranceSeconds = 6.73;
-
-    const string SilkSinsArea = "2_7_5_1";
-    const string SilkSinsNpc = "Metadata/NPC/Act7/SilkSins";
-    const ushort SilkSinsNpcRowFallback = 230;
-    const ushort SilkSinsIntroAudioRowFallback = 1561;
+    const string SinPendingPrefix = "sin-pending:";
+    internal static readonly string SinPendingAnyFlag = Quests.InstanceFlag("sin-pending-any");
+    static readonly RuleTable<InstanceState, Dictionary<string, int>> ActiveSinTimers = new();
 
     internal static string SinEntranceCompletedFlag(string npcType) =>
         Quests.InstanceFlag("sin-entrance-done:" + npcType);
+
+    static string SinPendingKey(string npcType) => SinPendingPrefix + npcType;
+
+    internal static bool HasPendingSinEntrance(InstanceState instance, string npcType) =>
+        instance.ContentState.ContainsKey(SinPendingKey(npcType));
 
     static (double ArriveDelaySeconds, double CompleteAfterCreateSeconds)? SinEntranceTiming(string npcType) => npcType switch
     {
@@ -81,39 +85,126 @@ public static partial class Game
 
     static string NpcAppearanceKey(string variety) => "quest-npc-kill:" + variety;
 
-    static string SilkSinsIntroFlag(string characterName) =>
-        Quests.InstanceFlag($"silk-sins-intro:{characterName}");
-
-    /// <summary>Chamber of Sins Level 1 (2_7_5_1): plays Silk's greeting (<c>SilkIntro</c>, NPCTextAudio 1561) once per
-    /// player per instance when Silk is present (<c>a7q3-SpawnSilk</c> and not <c>a7q1-UsedKey</c>) and within sight.</summary>
-    internal static async Task CheckSilkSinsIntro(Player player)
+    static void TrackSinTimer(InstanceState instance, string npcType, int delta)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
-        if (player.Layout.Id != SilkSinsArea || player.Instance is not { } instance || !HasQuestObjectsModule(player)) return;
-        if (!ClientHasQuestFlag(player, "a7q3-SpawnSilk") || ClientHasQuestFlag(player, "a7q1-UsedKey")) return;
-        string spokenFlag = SilkSinsIntroFlag(CharacterName(player));
-        if (instance.HasState(spokenFlag)) return;
-        uint silkId = 0;
-        int sx = 0, sy = 0;
-        lock (player.Npcs)
+        var counts = ActiveSinTimers.GetOrCreateValue(instance);
+        lock (counts)
         {
-            foreach (var (id, npc) in player.Npcs)
-            {
-                if (!string.Equals(npc.Npc.Id, SilkSinsNpc, StringComparison.Ordinal)) continue;
-                silkId = id;
-                sx = npc.X;
-                sy = npc.Y;
-                break;
-            }
+            int next = counts.GetValueOrDefault(npcType) + delta;
+            if (next <= 0) counts.Remove(npcType);
+            else counts[npcType] = next;
         }
-        if (silkId == 0) return;
-        var at = player.Walk.Position(AreaTime(player));
-        if (Dist(at, (sx, sy)) > Quests.SightRange) return;
-        if (!instance.SetState(spokenFlag)) return;
-        ushort npcRow = VoiceLines.NpcRow(SilkSinsNpc) ?? SilkSinsNpcRowFallback;
-        ushort audioRow = VoiceLines.Row("SilkIntro") ?? SilkSinsIntroAudioRowFallback;
-        await Send(player, InstanceNpcs.TextAudio(silkId, npcRow, audioRow, delayMs: 0, mode: 2),
-            $"0x01c7 SilkSins intro 0x{silkId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+    }
+
+    static bool HasLiveSinTimer(InstanceState instance, string npcType)
+    {
+        if (!ActiveSinTimers.TryGetValue(instance, out var counts)) return false;
+        lock (counts) return counts.GetValueOrDefault(npcType) > 0;
+    }
+
+    static void RecordPendingSin(InstanceState instance, string npcType, double arriveDelay, double completeDelay,
+        string varietyId, (int X, int Y) at)
+    {
+        long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        long arriveUtcMs = nowUtcMs + (long)Math.Round(arriveDelay * 1000);
+        long completeUtcMs = arriveUtcMs + (long)Math.Round(completeDelay * 1000);
+        string payload = string.Create(CultureInfo.InvariantCulture,
+            $"{arriveUtcMs}|{completeUtcMs}|{varietyId}|{at.X}|{at.Y}");
+        instance.ContentState.TryAdd(SinPendingKey(npcType), payload);
+        instance.SetState(SinPendingAnyFlag);
+    }
+
+    static void ClearPendingSin(InstanceState instance, string npcType)
+    {
+        instance.ContentState.TryRemove(SinPendingKey(npcType), out _);
+        foreach (string key in instance.ContentState.Keys)
+            if (key.StartsWith(SinPendingPrefix, StringComparison.Ordinal))
+                return;
+        instance.ClearState(SinPendingAnyFlag);
+    }
+
+    static bool TryParsePendingSin(string raw, out long arriveUtcMs, out long completeUtcMs,
+        out string varietyId, out (int X, int Y) at)
+    {
+        arriveUtcMs = completeUtcMs = 0;
+        varietyId = "";
+        at = default;
+        string[] parts = raw.Split('|');
+        if (parts.Length != 5
+            || !long.TryParse(parts[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out arriveUtcMs)
+            || !long.TryParse(parts[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out completeUtcMs)
+            || !int.TryParse(parts[3], NumberStyles.Integer, CultureInfo.InvariantCulture, out int x)
+            || !int.TryParse(parts[4], NumberStyles.Integer, CultureInfo.InvariantCulture, out int y))
+            return false;
+        varietyId = parts[2];
+        at = (x, y);
+        return true;
+    }
+
+    /// <summary>Resumes any pending Sin arrival or entrance completion whose <see cref="AreaDelay"/> was dropped by a
+    /// module hot-reload or viewer departure, using deadlines persisted in <see cref="InstanceState.ContentState"/>.</summary>
+    internal static async Task ReconcilePendingSinEntrances(Player player)
+    {
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Paused) return;
+        if (player.Instance is not { } instance || !instance.HasState(SinPendingAnyFlag)) return;
+        List<(string Key, string NpcType, string Raw)> pending = [];
+        foreach (var (key, raw) in instance.ContentState)
+            if (key.StartsWith(SinPendingPrefix, StringComparison.Ordinal))
+                pending.Add((key, key[SinPendingPrefix.Length..], raw));
+        if (pending.Count == 0)
+        {
+            instance.ClearState(SinPendingAnyFlag);
+            return;
+        }
+        long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        string area = player.Layout.Id;
+        foreach (var (_, npcType, raw) in pending)
+        {
+            if (HasLiveSinTimer(instance, npcType)) continue;
+            if (!TryParsePendingSin(raw, out long arriveUtcMs, out long completeUtcMs, out string varietyId, out var at))
+            {
+                ClearPendingSin(instance, npcType);
+                continue;
+            }
+            if (nowUtcMs < arriveUtcMs) continue;
+            bool done = nowUtcMs >= completeUtcMs || instance.HasState(SinEntranceCompletedFlag(npcType));
+            if (done) instance.SetState(SinEntranceCompletedFlag(npcType));
+            var rule = QuestsOf(player).AppearOnKill(area, varietyId).FirstOrDefault(r => r.NpcType == npcType);
+            var npc = Npcs.Find(npcType);
+            if (rule is not null && npc is { Supported: true } foundNpc && foundNpc.Id == npcType)
+            {
+                foreach (var viewer in CampaignBossHelpers.ActivePlayers(player))
+                {
+                    if (viewer.Layout.Id != area) continue;
+                    bool added = false;
+                    lock (viewer.QuestNpcs)
+                    {
+                        if (!viewer.QuestNpcs.Any(c => c.Npc.Id == npcType && (c.Appears is not null || c.Id != 0)))
+                        {
+                            var (x, y) = viewer.Layout.Walkable is { } walks && !walks(at.X, at.Y) ? viewer.Layout.Near(at) : at;
+                            byte startState = done ? NpcTransitionStates(foundNpc) : (byte)1;
+                            viewer.QuestNpcs.Add(AppearingNpc(area, rule, foundNpc with { TransitionState = startState }, x, y));
+                            added = true;
+                        }
+                    }
+                    if (added)
+                        await UpdateQuestNpcs(viewer, $"{foundNpc.Name} arrives (reconciled)");
+                    if (done && !viewer.Closed && !viewer.LeavingArea && ReferenceEquals(viewer.Instance, instance))
+                    {
+                        uint sid = 0;
+                        SpawnedNpc? spawned = null;
+                        lock (viewer.Npcs)
+                        {
+                            foreach (var (id, s) in viewer.Npcs)
+                                if (s.Npc.Id == npcType) { sid = id; spawned = s; break; }
+                        }
+                        if (sid != 0 && spawned is not null)
+                            await CompleteSinNpcEntrance(viewer, sid, spawned, "Sin entrance complete (reconciled)");
+                    }
+                }
+            }
+            if (done) ClearPendingSin(instance, npcType);
+        }
     }
 
     // A character's old kill flags do not mean a new instance's boss has died. Keep the death site in the instance;
@@ -334,25 +425,44 @@ public static partial class Game
     }
 
     static async Task CompleteSinEntranceAfterDelay(Player viewer, InstanceState instance, string area,
-        QuestNpc appearing, uint sid, double completeDelay)
+        QuestNpc appearing, uint sid, double completeDelay, bool trackTimer = true)
     {
         bool SameSinContext() => CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
             && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area;
+        if (trackTimer) TrackSinTimer(instance, appearing.Npc.Id, +1);
         try
         {
             await AreaDelay(viewer, completeDelay);
             if (!CurrentGameWork) return;
             instance.SetState(SinEntranceCompletedFlag(appearing.Npc.Id));
-            if (!SameSinContext()) return;
-            lock (viewer.QuestNpcs)
-                if (appearing.Id != sid || !viewer.QuestNpcs.Contains(appearing)) return;
-            SpawnedNpc? spawned;
-            lock (viewer.Npcs) spawned = viewer.Npcs.GetValueOrDefault(sid);
-            if (spawned is not null && spawned.Npc.Id == appearing.Npc.Id)
-                await CompleteSinNpcEntrance(viewer, sid, spawned, "Sin entrance complete");
+            if (SameSinContext())
+            {
+                bool currentCandidate;
+                lock (viewer.QuestNpcs)
+                    currentCandidate = appearing.Id == sid && viewer.QuestNpcs.Contains(appearing);
+                if (currentCandidate)
+                {
+                    SpawnedNpc? spawned;
+                    lock (viewer.Npcs) spawned = viewer.Npcs.GetValueOrDefault(sid);
+                    if (spawned is not null && spawned.Npc.Id == appearing.Npc.Id)
+                        await CompleteSinNpcEntrance(viewer, sid, spawned, "Sin entrance complete");
+                }
+            }
+            bool anyRemaining = false;
+            foreach (var p in CampaignBossHelpers.ActivePlayers(viewer))
+            {
+                lock (p.Npcs)
+                    if (p.Npcs.Values.Any(n => n.Npc.Id == appearing.Npc.Id && n.State < NpcTransitionStates(n.Npc)))
+                    { anyRemaining = true; break; }
+            }
+            if (!anyRemaining) ClearPendingSin(instance, appearing.Npc.Id);
         }
         catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
             or SocketException or OperationCanceledException) { }
+        finally
+        {
+            if (trackTimer) TrackSinTimer(instance, appearing.Npc.Id, -1);
+        }
     }
 
     // A monster died: the NPCs that appear where it fell (Quests.AppearsRule: Sin beside each god).
@@ -423,11 +533,14 @@ public static partial class Game
                     if (arriveDelay > 0)
                     {
                         // Unholy Trio Sins arrive ~1 s after boss death without delaying kill commit or loot.
+                        if (!instance.HasState(SinEntranceCompletedFlag(rule.NpcType)))
+                            RecordPendingSin(instance, rule.NpcType, arriveDelay, completeDelay, variety.Id, at);
                         bool SameSinContext() => CurrentGameWork && !viewer.Closed && !viewer.LeavingArea
                             && ReferenceEquals(viewer.Instance, instance) && viewer.Layout.Id == area;
                         _ = StageSinAppearance();
                         async Task StageSinAppearance()
                         {
+                            TrackSinTimer(instance, rule.NpcType, +1);
                             try
                             {
                                 await AreaDelay(viewer, arriveDelay);
@@ -445,14 +558,17 @@ public static partial class Game
                                 uint sid;
                                 lock (viewer.QuestNpcs) sid = appearing.Id;
                                 if (sid == 0 || completed || !SameSinContext()) return;
-                                await CompleteSinEntranceAfterDelay(viewer, instance, area, appearing, sid, completeDelay);
+                                await CompleteSinEntranceAfterDelay(viewer, instance, area, appearing, sid, completeDelay, trackTimer: false);
                             }
                             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException
                                 or SocketException or OperationCanceledException) { }
+                            finally { TrackSinTimer(instance, rule.NpcType, -1); }
                         }
                         continue;
                     }
                     bool alreadyDone = instance.HasState(SinEntranceCompletedFlag(rule.NpcType));
+                    if (!alreadyDone)
+                        RecordPendingSin(instance, rule.NpcType, 0.0, completeDelay, variety.Id, at);
                     byte startState = alreadyDone ? NpcTransitionStates(npc) : (byte)1;
                     lock (viewer.QuestNpcs)
                     {
