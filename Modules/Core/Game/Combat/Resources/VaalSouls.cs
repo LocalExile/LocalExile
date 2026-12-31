@@ -114,7 +114,9 @@ public static partial class Game
             && (!cache.HasCandidates && !player.VaalSouls.HasSources
             || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
                 && (!cache.Shepherd || cache.RecentUses == RecentVaalUseCount(player)))) return;
-        var playerStats = freshStats
+        bool pendingFlaskStats = frame is { ByFrame: true, Graph: { } graph }
+            && graph.RulePending((int)PlayerStatStep.UtilityFlasks);
+        var playerStats = freshStats || pendingFlaskStats
             ? CharacterPlayerStatsSnapshot(player, out _, out _)
             : CharacterPlayerStats(player);
         var requirements = CurrentGemRequirements(player);

@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -7,36 +6,47 @@ using GameServer.Storage;
 
 namespace GameServer.Gateway.Tests;
 
-public sealed class LegacySoulCatcherRegressionTests
+[Collection("Gateway")]
+public sealed class LegacySoulCatcherRegressionTests(LegacySoulCatcherRegressionTests.Fixture fixture)
+    : IClassFixture<LegacySoulCatcherRegressionTests.Fixture>
 {
-    static readonly object InitLock = new();
-    static bool initialized;
-    static Type? gameType;
-    static ModHost? moduleHost;
-
-    static Type EnsureGame()
+    public sealed class Fixture : IDisposable
     {
-        lock (InitLock)
+        public readonly string DbPath;
+        public readonly ModHost ModuleHost;
+        public readonly Type GameType;
+
+        public Fixture()
         {
-            if (initialized && gameType is not null) return gameType;
             SqlUpdater.Update(ClientTables.DefaultPath, "client", log: _ => { });
-            GameData.Open(Path.Combine(Path.GetTempPath(), $"localexile-soulcatcher-{Guid.NewGuid():N}.db"));
+            DbPath = Path.Combine(Path.GetTempPath(), $"localexile-soulcatcher-{Guid.NewGuid():N}.db");
+            GameData.Open(DbPath);
             ClientTables.LoadAll();
+            if (Program.Stats is { Names.Count: 0 }) Program.Stats = new();
             WorldLoader.Load();
-            moduleHost = new ModHost("Modules", _ => { }, modules: true)
+            ModuleHost = new ModHost("Modules", _ => { }, modules: true)
             {
                 Wanted = () => new HashSet<string>(["Game"])
             };
-            moduleHost.Start(watch: false);
-            var status = Assert.Single(moduleHost.Mods(), m => m.Id == "Game");
+            ModuleHost.Start(watch: false);
+            var status = Assert.Single(ModuleHost.Mods(), m => m.Id == "Game");
             Assert.True(status.Error is null, $"Game module failed to load: {status.Error}");
-            gameType = AppDomain.CurrentDomain.GetAssemblies()
+            GameType = AppDomain.CurrentDomain.GetAssemblies()
                 .Select(a => a.GetType("Game", throwOnError: false))
                 .LastOrDefault(t => t is not null
                     && t.GetMethod("RefreshVaalSouls", BindingFlags.Public | BindingFlags.Static) is not null)
                 ?? throw new InvalidOperationException("Loaded Game module type not found.");
-            initialized = true;
-            return gameType;
+        }
+
+        public void Dispose()
+        {
+            ModuleHost.Dispose();
+            GameData.Close();
+            foreach (string suffix in new[] { "", "-wal", "-shm" })
+            {
+                string path = DbPath + suffix;
+                if (File.Exists(path)) File.Delete(path);
+            }
         }
     }
 
@@ -51,10 +61,16 @@ public sealed class LegacySoulCatcherRegressionTests
     [Fact]
     public void RefreshVaalSouls_freshStats_preserves_capacity_on_same_frame_onlyWhenChanged()
     {
-        var game = EnsureGame();
+        var game = fixture.GameType;
         var skillsFor = game.GetMethod("SkillsFor", BindingFlags.Public | BindingFlags.Static)!;
         var refresh = game.GetMethod("RefreshVaalSouls", BindingFlags.NonPublic | BindingFlags.Static,
             [typeof(Player), typeof(bool), typeof(bool)])!;
+        var refreshPublic = game.GetMethod("RefreshVaalSouls", BindingFlags.Public | BindingFlags.Static,
+            [typeof(Player)])!;
+        var markStats = game.GetMethod("MarkPlayerStats", BindingFlags.Public | BindingFlags.Static)!;
+        var stepEnum = game.GetNestedType("PlayerStatStep", BindingFlags.Public | BindingFlags.NonPublic)
+            ?? game.Assembly.GetType("PlayerStatStep")!;
+        var utilityFlasksStep = Enum.Parse(stepEnum, "UtilityFlasks");
         var frameStatsField = game.GetField("FrameStatsOf", BindingFlags.NonPublic | BindingFlags.Static)!;
         var frameStatsMap = frameStatsField.GetValue(null)!;
         var frameStatsType = game.GetNestedType("FrameStats", BindingFlags.NonPublic)!;
@@ -86,7 +102,6 @@ public sealed class LegacySoulCatcherRegressionTests
         var inventory = (PlayerInventories)itemsOf.Invoke(null, [player])!;
         inventory.Add(PlayerInventories.Weapon1, 0, 0, wandItem);
 
-        // Give the character plenty of attributes so gem requirements are always met.
         player.Character.Passives.Clear();
 
         // Start a legacy Soul Catcher effect reducing non-aura Vaal soul cost by 25%.
@@ -124,12 +139,19 @@ public sealed class LegacySoulCatcherRegressionTests
         var afterSameFrame = Assert.Single(player.VaalSouls.Read(),
             b => b.ActiveSkillsRow == budgetDef.ActiveSkillsRow);
         Assert.Equal(afterFresh.Capacity, afterSameFrame.Capacity);
+
+        // 3. Same-frame RefreshVaalSouls(player) with UtilityFlasks pending must also keep the fresh capacity.
+        markStats.Invoke(null, [player, utilityFlasksStep]);
+        refreshPublic.Invoke(null, [player]);
+        var afterPublic = Assert.Single(player.VaalSouls.Read(),
+            b => b.ActiveSkillsRow == budgetDef.ActiveSkillsRow);
+        Assert.Equal(afterFresh.Capacity, afterPublic.Capacity);
     }
 
     [Fact]
     public void EndUtilityFlaskLocked_preserves_PendingVaalSoulsPublish_across_AdvanceUtilityFlaskVaalSoulsLocked()
     {
-        var game = EnsureGame();
+        var game = fixture.GameType;
         var endLocked = game.GetMethod("EndUtilityFlaskLocked", BindingFlags.NonPublic | BindingFlags.Static)!;
         var advance = game.GetMethod("AdvanceUtilityFlaskVaalSoulsLocked",
             BindingFlags.NonPublic | BindingFlags.Static)!;
