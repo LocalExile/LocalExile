@@ -7,7 +7,7 @@ public static partial class Game
     internal const int MercenaryChaoticShot = 8887, MercenaryChaoticBurst = 6943;
 
     internal static DamagePacket ChaoticShotDamage(DamagePacket damage, Func<uint, int> get) =>
-        damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+        MonsterModEffects.ConvertHit(damage, new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
             get(Stat.SkillPhysicalDamagePctToConvertToChaos)));
 
     // GeometryAttack row 93, column __col6 = 16 cells. Read once: the arrow can release many bursts in a session.

@@ -578,10 +578,12 @@ public static class MonsterKits
                 int effectLevel = catalog.MaxLevelAt(effect, level);
                 double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                // Its name reads as a summon of skeletons; it only stands up bodies that lie there.
+                if (MonsterSkills.IsNecromancerRevive(effect)) built = built with { Summon = null };
                 if (use.Shape == MonsterSkillShape.Corpse && !Game.IsNonPlayerOffering(effect)
                     && (built.Summon is not null
                     || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level)
-                        && effect != MonsterSkills.RevenantReviveUndead)))
+                        && effect != MonsterSkills.RevenantReviveUndead && !MonsterSkills.IsNecromancerRevive(effect))))
                     continue;
 
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have
@@ -1084,7 +1086,8 @@ public static class MonsterKits
                 || m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is not (> 0 and var ms)
                 || GroundKindOf(type) is not { } ground || m.Attack is not { } baseAttack)
                 return;
-            int damagePerMinute = (int)Math.Clamp((long)baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
+            int damagePerMinute = (int)Math.Clamp(Game.WithFightDamage(m, baseAttack.Damage).MaxTotal * rate / 100,
+                0, int.MaxValue);
             if (damagePerMinute > 0)
                 await PlaceHostileGround(player, id, ground,
                     new Dictionary<uint, int> { [takenStat] = damagePerMinute }, at, radius, ms / 1000d);
@@ -1255,6 +1258,7 @@ public static class MonsterKits
     public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now, Player? killer)
     {
         Game.MonsterDeathRulesLocked(area, deadId, dead, killer, now);
+        Game.MonsterSoulEaterDeathLocked(area, deadId, dead, now);
         if (dead.Hostile && killer is not null)
         {
             var deathAt = dead.Walk.Position(now);

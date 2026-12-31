@@ -53,6 +53,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   migration, unallocated-node transforms for Unnatural Instinct and the scaling/conversion jewels, and jewel-allocated
   nodes in the radius pipeline) and 33 threshold rows with skill consumers; unique-jewel limits are enforced when
   socketing, loading saves and importing builds. Native tooltip and ally checks remain.
+  Passives a Timeless Jewel conquered can still be allocated through Leap, Thread of Hope or Impossible Escape.
   Docs: [radius jewels](../docs/game/radius-jewels.md), [list](../docs/game/radius-jewel-list.md).
 - Impossible Escape and Rational Doctrine. Docs: [radius jewels](../docs/game/radius-jewels.md),
   [13](../docs/protocol/13-items.md), "What some flasks and Rational Doctrine make".
@@ -163,6 +164,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   unlock in the save; switching is free.
   All 13 Bloodlines' combat notables work (including Chaos, Olroth, Saresh, Velka, Farrul's Will beast-spectre
   presences/modifiers and Breachlord's Cryogenesis); Velka crab-arm/bar UI and Delirious insanity visuals remain.
+  Descendancy nodes keep their stats under alternate primary ascendancy families (Chaos checked live under Phrecia).
   Docs: [ascendancies](../docs/game/ascendancies.md).
 
 ## Not working yet

@@ -252,8 +252,12 @@ Phrecia class admission and full Rampage remain separate prerequisites.
 
 ### 4.3 Buffs (`0x141e14b30`), 2 bytes minimal
 
-u16 count, then `count × (u16 BuffTemplates row, u8 flags, record 0x141e0a210)` → `0x141e15420`. Carries active buffs
-and auras inline on object creation (mirroring S→C `0x01c1` `AddBuff`); empty is `00 00`.
+u16 count, then `count × (u16 buff instance, u8 display state, record 0x141e0a210)` → `0x141e15420`, which keeps the
+instance at +0x9c: a later `0x01c1` with that instance updates the buff in place (`0x141e14d80`).
+The record has every field, with no flags byte, in the order `InstanceEntities.CreateBuff` writes.
+Carries active buffs and auras inline on object creation; empty is `00 00`.
+The Maven's stasis look (`0x1415d2e00`, run once by `0x141ec76b0`), a buff class that hooks the entity's activation,
+shows only when it is in the create.
 
 ### 4.4 Life (`0x141e72890`), 55 bytes
 

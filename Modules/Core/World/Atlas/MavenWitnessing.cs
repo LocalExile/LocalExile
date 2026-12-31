@@ -54,6 +54,60 @@ public static class MavenWitnessing
     const byte CrucibleStateMachineComponentIndex = 4;
     const int CrucibleDeviceReach = 8;
     const string CrucibleReleaseArt = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Maven/monster_spawn_direction/spawnDirection.ao";
+    // MiscObjects 1118 MavenStasisPod (StasisPod.ot: BaseEvents, Positioned, Animated stasis_pod.ao idle_stasis, Transitionable
+    // whose step plays fadeout and pod_fadeout.epk). The bosses wait inside one each until they break out.
+    const string StasisPodType = "Metadata/Effects/Spells/monsters_effects/AtlasofWorldsBosses/Maven/stasis_pod/StasisPod";
+    static readonly string[] StasisPodComponents = ["Positioned", "BaseEvents", "Animated", "Transitionable"];
+    const byte StasisPodTransitionableIndex = 3;
+    // stasispod.sm's BoundingBox half-extent (148.764): the orb is a sphere of this radius in world units around its origin.
+    const float StasisPodRadiusWorld = 148.764f;
+    // Estimated: how much of the orb's width a held boss may take. In a retail clip every boss fills about half to 60% of
+    // its orb, and a giant (Arakaali) is drawn about as big as the rest, so the client shrinks nothing on its own.
+    const float HeldBossFillOfOrb = 0.6f;
+    // The entity's front is local -Y (the facing rule, and the rig's aux_line). monster_stasis.mat's cosmic_fade
+    // (02.TimeScale 0.5, 03.Mask -2..2, 04.UnitMulti 100, transition length 40; its local_dir 0 -1 0 is the way the mask
+    // sweeps) hides every pixel of the held boss within 200 + 40 / 2 world units of its entity on the +Y side, behind it,
+    // once its 2 s ramp ends; cosmic_morph draws the body stasis_orb_offset world units behind the entity, on that same
+    // +Y side. So the boss stands in front of its orb, its back to it, its body drawn back inside the orb: this far, plus
+    // how far the fitted body reaches along that line from its origin (HeldBossFit's Reach), so none of it is hidden.
+    const float StasisFadeReachWorld = 220f;
+    // Not a client value: a fitted model is at most HeldBossFillOfOrb of the orb wide, so a middle or a reach farther
+    // than this from its origin means a broken BoundingBox, and the boss is placed as one without a model.
+    const float HeldBossFitLimitWorld = 4 * StasisPodRadiusWorld;
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (float Fit, float MiddleUp, float Reach)> HeldBossFits =
+        new(StringComparer.OrdinalIgnoreCase);
+    // BuffVisuals 1533 maven_stasis_monster_emerge (monster_emerge.epk), preloaded by MavenBossRushObject.ot: the break-out
+    // on the boss, shown on a visual_display_buff (BuffDefinitions 358, hidden from the buff bar) for the moment it takes.
+    const ushort StasisEmergeVisual = 1533;
+    const string VisualDisplayBuff = "visual_display_buff";
+    // monster_emerge.epk's pass (ms.mat) runs cosmic_morph and cosmic_fade at 02.TimeScale 0.5: a 2 s ramp.
+    const double StasisEmergeSeconds = 2.0;
+    // Fallback only, estimated: how far from the centre, in cells, the bosses wait when the arena has no "boss" points.
+    // MavenHub's hub.arm puts its 12 "boss" points about 100 cells out, well clear of the machine (hull ~12 cells).
+    const int CrucibleRingRadius = 96;
+    // How far around the start of a held boss's line to look for floor that fits it when the line itself has none.
+    const int CrucibleFloorSearchCells = 20;
+    // hub.arm (metadata/terrain/endgame/mapatlasmaven/rooms/hub.arm): the 12 room points named "boss", a ring around the
+    // centrepiece. Each waiting boss gets one, spread evenly when there are fewer bosses than points; with more, an even
+    // ring at their distance instead (PrepareCrucibleBosses).
+    const string CrucibleBossPoint = "boss";
+    /// <summary>Client stats for a boss waiting in its pod: no hover outline, name, life bar or target (Legion's frozen
+    /// shells' set, plus disable_highlight: in a retail clip a held boss shows no outline or name under the cursor).
+    /// maven_boss_stasis grants is_hidden_monster too, but the client shows the boss's bar without the stat sent.</summary>
+    static readonly (uint Key, int Value)[] HeldBossStats =
+        [(Stat.HideMiniLifeBar, 1), (Stat.VirtualIsHiddenMonster, 1), (Stat.IgnoredByEnemyTargetSelection, 1),
+            (Stat.DisableHighlight, 1)];
+    static readonly (uint Key, int Value)[] FreedBossStats =
+        [(Stat.HideMiniLifeBar, 0), (Stat.VirtualIsHiddenMonster, 0), (Stat.IgnoredByEnemyTargetSelection, 0),
+            (Stat.DisableHighlight, 0)];
+    // spawnDirection.ao's line runs 100 world units forward (socket aux_fwdpt 0 -100 -100); a cell is 250/23 world units
+    // (the terrain and art scale, as in DoedreCurseZones).
+    const float SpawnDirectionLengthWorld = 100f;
+    // A line goes once it has played: monster_spawn_direction/spawndirection.amd plays once for 2000 ms.
+    const double SpawnDirectionSeconds = 2.0;
+    const float WorldUnitsPerCell = 250f / 23f;
+    // A faded pod goes once its fadeout has played: stasis_pod/mb/rig.amd's fadeout runs 2000 ms.
+    const double StasisPodFadeSeconds = 2.0;
 
     static readonly Regex OpenMavenInvitationRegex =
         new(@"open_maven_invitation\s+(\w+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -83,6 +137,7 @@ public static class MavenWitnessing
     static Dictionary<ushort, ushort> _standInWitnessByArea = [];
     static Dictionary<string, ushort> _standInWitnessByBoss = [];
     static Dictionary<string, string> _arenaIdByKey = new(StringComparer.Ordinal);
+    static Dictionary<string, List<string>> _arenaIdsByName = new(StringComparer.Ordinal);
 
     /// <summary>One of her heals or guards on a boss, until it ends. <see cref="Shown"/> is set, under the map
     /// state's lock, when its <c>0x01c1</c> passes a carrier's send gate: only a shown buff gets a <c>0x01c2</c>, and
@@ -121,27 +176,168 @@ public static class MavenWitnessing
         public bool Completed;
     }
 
-    internal sealed class CrucibleState
+    // Everything here is read and written under Gate, with these exceptions, which other tasks read without it: the
+    // volatile flags and DeviceId (written under the gate, or to true only for the two "waiting" flags), the retry
+    // times (Volatile), Reward, LootPutDown and LootShowing (interlocked), CompletedPeers and LootUnshown (each its own
+    // lock).
+    // SaveLock orders the writes of the saved state. Center, Fight and AreaLevel are written once, by the first set-up
+    // (an entry, or the first hub tick after a module reload) under the gate before it sets Initialized and makes the
+    // device, and only read after.
+    // The lists and the release and count times are read and written under the gate only. WipeAnnouncedAt has its own
+    // lock (the state), taken by the deaths that announce a wipe.
+    internal sealed class CrucibleState(InstanceState instance)
     {
         public readonly SemaphoreSlim Gate = new(1, 1);
+        // The instance this state belongs to, for the retirement a gate holder runs when the module unloads under it.
+        public readonly InstanceState Instance = instance;
+        // Set once the module's unload has taken off what this state put in the area.
+        public volatile bool Retired;
+        // The fight, its bosses, the area level and the arena's middle are decided: once, by the first entry.
+        public volatile bool Initialized;
         public MapBossFights.Invitation? Fight;
-        public uint DeviceId;
+        public volatile uint DeviceId;
         public (int X, int Y) Center;
-        public bool Started;
-        public bool Completed;
-        public bool RewardClaimed;
+        public volatile bool Started;
+        public volatile bool Completed;
+        // The device's reward: RewardUndecided until a completion has settled whether anyone earned it (not claimable
+        // meanwhile), then RewardClaimable or RewardNone, and RewardNone once claimed. Moved only by compare-and-swap,
+        // so the completion's settle (outside the gate, so the hub tick's completion never waits) and the claim (under
+        // it) cannot undo each other.
+        public int Reward;
+        public bool RewardClaimed => Volatile.Read(ref Reward) != RewardClaimable;
         public HashSet<uint> BossIds = [];
+        // Bosses the hub tick's count took off BossIds before their kill reached the kill handler; under the gate.
+        public readonly HashSet<uint> CountedDead = [];
         public List<string> PendingBosses = [];
-        public readonly Dictionary<int, (uint Id, bool Grace)> StagedBosses = [];
+        // The bosses still waiting in their stasis pods, by slot: the boss, its entrance grace, its pod and where the pod
+        // stands (behind the boss, at least the stasis fade's reach plus its body's away).
+        public readonly Dictionary<int, (uint Id, bool Grace, uint Pod, (int X, int Y) Orb)> StagedBosses = [];
+        // The spawnDirection lines and the faded pods, removed by the hub tick when they end, whoever is in the area then.
         public readonly List<CampaignBossHelpers.TimedEffect> ReleaseEffects = [];
+        // Bosses breaking out: kept from harm until the emerge ends, then their own entrance grace comes back.
+        public readonly List<(uint Id, bool Grace, double Ends)> Emerging = [];
         public bool Planned;
-        public int NextBossIndex;
+        // Decided by the click under the gate: the opening release is still owed (it waits for someone in the arena),
+        // and whether it frees every boss at once (the keystone or an invitation mod) instead of 3.
+        public volatile bool OpeningPending;
+        public bool ReleaseAll;
+        // Where the last boss seen dead fell, for the reward; under the gate.
+        public (int X, int Y)? LastDeathAt;
+        // Set by each break-out from the arena's own clock; infinite until the opening.
         public double NextReleaseAt = double.PositiveInfinity;
-        public HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
+        // When the hub tick next counts the bosses (a kill it never heard of, a boss that died unseen).
+        public double NextSurveyAt;
+        // The completion's loot (splinters, Void3's Cortex) is still to drop, at LootAt: set with Completed and taken by
+        // the drop under the gate, so a completion whose arena emptied before its drop leaves it (LootWaiting) to the next
+        // hub tick.
+        public volatile bool LootOwed;
+        public volatile bool LootWaiting;
+        // The owed loot once rolled: rolled once, and each item leaves the list as it reaches the ground, so a retry after a
+        // failure puts down only what is left, with the same rolls. Under the gate.
+        public List<(WorldItemObject Ground, string Log)>? OwedLoot;
+        // How many of the owed items reached the ground, kept with the fight's end (SaveCrucible): the ground outlasts
+        // the module and the rolled list does not, so a drop taken up again after a reload skips that many of its new
+        // roll instead of dropping them twice.
+        public int LootPutDown;
+        // 1 while a pass of ShowCrucibleLoot runs (interlocked): two passes that both looked before either create had
+        // reached the area's records would send two creates for one item.
+        public int LootShowing;
+        // Items put down whose create the area's records do not hold yet (ShowCrucibleLoot), under its own lock and
+        // kept with the fight's end: an item on the ground and not in the records is one no player is ever shown.
+        public readonly List<(uint Id, string Log)> LootUnshown = [];
+        // Orders the writes of the fight's end to the instance (SaveCrucible).
+        public readonly object SaveLock = new();
+        // A device state send the hub tick's completion could not make (the gate was taken): the next tick makes it.
+        public volatile bool DeviceSyncWaiting;
+        // A tick's retry of the loot or the device send that threw: not tried again before this (arena time), and logged
+        // once per state, so a failure that keeps coming back neither floods the log nor holds up the rest of the tick.
+        public double LootRetryAt, DeviceSyncRetryAt, SetUpRetryAt;
+        public volatile bool LootFailureLogged, DeviceSyncFailureLogged;
+        // The device's create went out (CreateForArena), so an entry sends it its state instead of a second create. A
+        // framed create reaches the area's objects only at the frame's end, so two entries in one frame cannot tell by
+        // those. Written under the gate; cleared with the device. The hub tick reads it outside the gate.
+        public volatile bool DeviceCreated;
+        public (int X, int Y) LootAt;
+        // Who has had the completion's flags or the claim's: locked on itself (the completion and the claim both add).
+        public readonly HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
         public byte AreaLevel = 73;
-        public bool SpectatorSpawned;
         // When the last wipe was announced: the last two deaths of a party can both see nobody alive.
         public double WipeAnnouncedAt = double.NegativeInfinity;
+    }
+
+    const int RewardUndecided = 0, RewardClaimable = 1, RewardNone = 2;
+
+    // The instance's own state (InstanceState.ContentState), which a reload of the module keeps.
+    const string SavedCrucibleKey = "Maven/crucible";
+
+    /// <summary>Writes how a finished fight stands to its instance: the reward, the loot still owed, where it drops,
+    /// how much of it is down, which of those items no player has been shown yet, and which fight it was (without a
+    /// planned fight or an invitation item it is the Atlas fight of whoever sets the arena up, and after a reload that
+    /// may be another player). The state itself goes with the
+    /// module (<see cref="RetireCrucible"/>), so without this a reload forgot the unclaimed reward and the owed loot,
+    /// and the next entry staged the finished fight again.
+    /// Called after every change to one of these, from under the gate or not: each call writes what it reads under
+    /// one lock, so the last one in always leaves the latest. Nothing is written for a fight still under way (a reload
+    /// stages that anew, as before) nor once the state is retired, whose fields the retirement has emptied.</summary>
+    static void SaveCrucible(CrucibleState state)
+    {
+        lock (state.SaveLock)
+        {
+            if (!state.Completed) return;
+            string unshown;
+            lock (state.LootUnshown)
+                unshown = state.LootUnshown.Count == 0 ? "-" : string.Join(',', state.LootUnshown.Select(e => e.Id));
+            string saved = string.Join(' ', Volatile.Read(ref state.Reward), state.LootOwed ? 1 : 0,
+                state.LootAt.X, state.LootAt.Y, Volatile.Read(ref state.LootPutDown), unshown, state.Fight?.Id ?? "-");
+            // Retired is set before the retirement empties the fields: not retired here, they were read whole.
+            if (!state.Retired) state.Instance.ContentState[SavedCrucibleKey] = saved;
+        }
+    }
+
+    /// <summary>Takes up a fight this instance had finished under an earlier load of the module
+    /// (<see cref="SaveCrucible"/>): over, nothing to stage, the reward as it stood (one still undecided is claimable:
+    /// the claim grants the first-clear reward only to a player missing its flag) and the owed loot left to the hub
+    /// tick. A saved state that cannot be read is a finished fight too, with nothing left to give: set up as new, a
+    /// fight already won would be fought and paid again. Under the gate, before the state is marked initialized.</summary>
+    static void RestoreCrucible(CrucibleState state)
+    {
+        if (!state.Instance.ContentState.TryGetValue(SavedCrucibleKey, out var saved)) return;
+        string[] f = saved.Split(' ');
+        var unshown = new List<(uint Id, string Log)>();
+        if (f.Length != 7 || !int.TryParse(f[0], out int reward) || !int.TryParse(f[2], out int x)
+            || !int.TryParse(f[3], out int y) || !int.TryParse(f[4], out int putDown)
+            || f[5] != "-" && !f[5].Split(',').All(t =>
+            {
+                if (!uint.TryParse(t, out uint id)) return false;
+                unshown.Add((id, $"Maven Crucible loot 0x{id:x} shown after a module reload"));
+                return true;
+            }))
+        {
+            Console.WriteLine($"[maven] Crucible state kept on the instance is not readable, the fight is taken up as finished with nothing owed: '{saved}'");
+            state.Fight = null;
+            state.AreaLevel = CrucibleAreaLevel(null);
+            state.PendingBosses = [];
+            Volatile.Write(ref state.Reward, RewardNone);
+            state.Started = true;
+            state.Completed = true;
+            return;
+        }
+        bool owed = f[1] == "1";
+        // The fight that was fought, not the one the set-up worked out from whoever came first after the reload: a
+        // fight saved as none stays none, so the claim marks no fight a party member happens to stand at.
+        state.Fight = f[6] == "-" ? null : MapBossFights.Current?.InvitationById(f[6]);
+        state.AreaLevel = CrucibleAreaLevel(state.Fight);
+        state.PendingBosses = [];
+        state.LootAt = (x, y);
+        Volatile.Write(ref state.LootPutDown, Math.Max(0, putDown));
+        state.OwedLoot = null;
+        lock (state.LootUnshown) { state.LootUnshown.Clear(); state.LootUnshown.AddRange(unshown); }
+        state.LootOwed = owed;
+        state.LootWaiting = owed || unshown.Count > 0;
+        Volatile.Write(ref state.Reward, reward == RewardNone ? RewardNone : RewardClaimable);
+        state.Started = true;
+        state.Completed = true;
+        Console.WriteLine($"[maven] Crucible taken up as finished after a module reload: reward {(reward == RewardNone ? "none left" : "claimable")}, loot {(owed ? "still owed" : unshown.Count > 0 ? $"down, {unshown.Count} item(s) still to show" : "dropped")}");
     }
 
     sealed record SpawnedSpectator(GameArea Area, int Epoch, uint SpectatorId);
@@ -170,6 +366,91 @@ public static class MavenWitnessing
                 foreach (var effect in state.HelpEffects) effect.Monster.RemoveTemporaryStats(effect.StatsKey);
                 state.HelpEffects.Clear();
             }
+        foreach (var (_, state) in CrucibleStates)
+        {
+            // One state failing must not leave the others' bosses and pods behind.
+            try { RetireCrucibleOnUnload(state); }
+            catch (Exception ex) { Console.WriteLine($"[maven] Crucible unload cleanup failed: {ex}"); }
+        }
+    }
+
+    /// <summary>A Crucible's monsters and objects live in the area, which outlasts this module, while its state goes with
+    /// the module: the next load stages the fight anew on entry (a finished one it takes up as finished,
+    /// <see cref="RestoreCrucible"/>). When the gate is free, retires the state at once; when a
+    /// holder keeps it (a staging or a break-out still awaiting its sends), leaves the state alone without waiting: that
+    /// holder sees <see cref="_unloaded"/> (set before this try) when it lets the gate go and retires the state then, with
+    /// whatever it made meanwhile (<see cref="ReleaseCrucibleGate"/>).</summary>
+    static void RetireCrucibleOnUnload(CrucibleState state)
+    {
+        if (state.Gate.Wait(0)) ReleaseCrucibleGate(state);
+    }
+
+    /// <summary>Lets the state's gate go. Once the module has unloaded, first takes off what this load put in the area
+    /// (the bosses still in their pods, the pods, the lines, the device, and the bosses of a fight under way) so nothing
+    /// stays held or doubled, and gives a boss breaking out its own grace back. Every holder of the gate releases it here,
+    /// so the retirement runs once, under the gate, after the last holder's creates.</summary>
+    static void ReleaseCrucibleGate(CrucibleState state)
+    {
+        try
+        {
+            if (_unloaded && !state.Retired) RetireCrucible(state);
+        }
+        catch (Exception ex) { Console.WriteLine($"[maven] Crucible unload cleanup failed: {ex}"); }
+        finally { state.Gate.Release(); }
+        // The unload may have tried the gate between this holder's check and its release, found it taken and left the
+        // state to this holder: look once more. Whoever takes the gate then retires it, once (Retired is set under it).
+        if (_unloaded && !state.Retired && state.Gate.Wait(0)) ReleaseCrucibleGate(state);
+    }
+
+    /// <summary>The retirement itself; under the state's gate.</summary>
+    static void RetireCrucible(CrucibleState state)
+    {
+        state.Retired = true;
+        var monsters = state.StagedBosses.Values.Select(staged => staged.Id).ToList();
+        var objects = state.StagedBosses.Values.Where(staged => staged.Pod != 0).Select(staged => staged.Pod)
+            .Concat(state.ReleaseEffects.Select(fx => fx.Id)).ToList();
+        if (state.DeviceId != 0) objects.Add(state.DeviceId);
+        // Nothing sends to the device once it is gone (a start or a completion still finishing its sends).
+        state.DeviceId = 0;
+        state.DeviceCreated = false;
+        if (state.Started && !state.Completed) monsters.AddRange(state.BossIds);
+        var emerging = state.Emerging.ToArray();
+        state.StagedBosses.Clear();
+        state.ReleaseEffects.Clear();
+        state.Emerging.Clear();
+        state.BossIds.Clear();
+        state.CountedDead.Clear();
+        state.LootOwed = false;
+        state.LootWaiting = false;
+        state.OwedLoot = null;
+        state.DeviceSyncWaiting = false;
+        state.Completed = true;
+        var instance = state.Instance;
+        void Retire(GameArea area)
+        {
+            foreach (var (id, grace, _) in emerging)
+                if (FindCrucibleBoss(area, id, out var boss)) EndEmergeGrace(boss, grace);
+            CampaignBossHelpers.RetireMonsters(area, instance.World, monsters);
+            // A boss out of the area's monsters for a while (dormant) is still the fight's: retired the same way.
+            foreach (uint id in monsters)
+            {
+                if (!area.DormantRoster.Remove(id, out var dormant)) continue;
+                dormant.NoRewards = true;
+                dormant.Dead = true;
+                dormant.Life = 0;
+                dormant.Aggro = false;
+                dormant.ActionGeneration++;
+                // As RetireMonsters does for a live one: no pending action or aura carrier left behind.
+                global::Game.ForgetMonsterAction(area, dormant);
+                global::Game.ClearMonsterAuraCarrier(area, dormant);
+                instance.World.MonsterOrigins.TryRemove(id, out _);
+                area.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+            }
+            ArenaHazards.RetireObjects(area, [.. objects]);
+        }
+        var world = instance.World.Area;
+        if (world.Driven && !world.Owned) world.Defer(Retire);
+        else Retire(world);
     }
 
     internal static CrucibleState? CrucibleStateOf(Player player) =>
@@ -210,9 +491,16 @@ public static class MavenWitnessing
                 varieties[idx++] = (v.Text("Id") ?? "", v.Text("Name") ?? "");
         }
         var arenaIds = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var (id, _) in varieties.Values)
-            arenaIds.TryAdd(ArenaKey(id), id);
+        var arenaIdsByName = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (var (id, varietyName) in varieties.Values)
+        {
+            string arenaKey = ArenaKey(id);
+            arenaIds.TryAdd(arenaKey, id);
+            if (varietyName.Length > 0 && arenaKey.EndsWith("standalone", StringComparison.Ordinal))
+                (arenaIdsByName.TryGetValue(varietyName, out var named) ? named : arenaIdsByName[varietyName] = []).Add(id);
+        }
         _arenaIdByKey = arenaIds;
+        _arenaIdsByName = arenaIdsByName;
 
         var areasByHash = new Dictionary<ushort, (string AreaId, string Name, IReadOnlyList<string> FinalBosses)>();
         var areaLevels = new Dictionary<ushort, int>();
@@ -313,14 +601,38 @@ public static class MavenWitnessing
     /// <summary>The arena copy the Maven stands in her Crucible: the boss's own <c>...Standalone</c> row, spelled with
     /// any case and underscores (<c>TheElderStandalone_</c>, <c>FragmentOfAngerSTANDALONE</c>); for a Conqueror's
     /// <c>...ApparitionUber</c> the <c>...ApparitionStandalone</c> row. A boss with no such row, or one the server
-    /// cannot build yet, stays itself.</summary>
+    /// cannot build yet, stays itself, or its <see cref="LaterFormOf"/> form. A first form stands as its last form:
+    /// the client keeps a dead first form standing, waiting for the second (<c>Kitava1Map</c>, live 2026-12-31). The
+    /// last form is the one
+    /// <see cref="LaterFormOf"/> names, else, for a type <see cref="BossMods.TypeDropsNothing"/> calls a first form,
+    /// the only <c>...Standalone</c> row the server can build under the boss's name (<c>Kitava2MapStandalone</c>).</summary>
     static string ArenaCopyOf(string bossId)
+    {
+        string boss = LaterFormOf.GetValueOrDefault(bossId, bossId);
+        if (OwnArenaCopy(boss) is { } copy) return copy;
+        if (global::Game.Monsters.Find(boss) is { } variety && variety.Id == boss
+            && BossMods.TypeDropsNothing(variety.BaseType)
+            && _arenaIdsByName.TryGetValue(variety.Name, out var named)
+            && named.Where(id => global::Game.Monsters.Find(id) is { Supported: true } found && found.Id == id).ToList()
+                is [string lastForm])
+            return lastForm;
+        return boss;
+    }
+
+    static string? OwnArenaCopy(string bossId)
     {
         string key = ArenaKey(bossId);
         if (key.EndsWith("uber", StringComparison.Ordinal)) key = key[..^"uber".Length];
         return _arenaIdByKey.TryGetValue(key + "standalone", out string? copy)
-            && global::Game.Monsters.Find(copy) is { Supported: true } ? copy : bossId;
+            && global::Game.Monsters.Find(copy) is { Supported: true } ? copy : null;
     }
+
+    /// <summary>A first form whose map lists only it while its last form has another name: the Basilica's Konley, the
+    /// Unrepentant becomes The Cleansing Light.</summary>
+    static readonly Dictionary<string, string> LaterFormOf = new(StringComparer.Ordinal)
+    {
+        ["Metadata/Monsters/AvariusCasticus/AvariusCasticusMap"] = "Metadata/Monsters/AvariusCasticus/AvariusCasticusDivineMap",
+    };
 
     // The Feared stands the Synthete Nightmare's arena copy (LifeMultiplier 2430) for Venarius, not his own
     // ...Standalone row (400): kept from main (aa4e8a7167).
@@ -492,7 +804,8 @@ public static class MavenWitnessing
         {
             var run = global::Game.MapRunOf(player);
             bool owner = run is null || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
-            bool isVoid = CrucibleStates.TryGetValue(player.Instance, out var st)
+            // A state whose first entry has not decided the fight yet counts as none.
+            bool isVoid = CrucibleStates.TryGetValue(player.Instance, out var st) && st.Initialized
                 ? st.Fight?.IsVoid == true
                 : (run is { ItemRow: > 0 } && MapBossFights.Current.InvitationOf(run.ItemRow)?.IsVoid == true);
             bool started = st?.Started == true;
@@ -732,25 +1045,36 @@ public static class MavenWitnessing
     public static int DestructivePlayBossCount(int remainingMonsters) =>
         remainingMonsters < 50 ? 3 : remainingMonsters < 120 ? 2 : 1;
 
-    /// <summary>AreaTick binding: releases staggered Maven Crucible waves; in a watched map, helps the boss and
-    /// speaks when it changes phase.</summary>
+    /// <summary>AreaTick binding: in the Maven's Crucible, breaks bosses out of their stasis pods (3 out, the next by a
+    /// kill or every 7 seconds) and counts the living; in a watched map, helps the boss and speaks when it changes
+    /// phase.</summary>
     public static Func<Player, double, Task>? TickBinding(Player player)
     {
         if (player.Layout.Id == MavenHubAreaId)
         {
             return async (p, _) =>
             {
-                if (p.Closed || p.LeavingArea) return;
-                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Started) return;
-                double now = global::Game.AreaTime(p);
-                if (state.Gate.Wait(0))
+                if (p.Closed || p.LeavingArea || _unloaded) return;
+                if (!CrucibleStates.TryGetValue(p.Instance, out var state) || !state.Initialized || !state.DeviceCreated)
                 {
-                    try { await CampaignBossHelpers.ExpireEffects(p, state.ReleaseEffects, now); }
-                    finally { state.Gate.Release(); }
+                    // The module was reloaded under a player standing in an arena whose fight had ended: no entry
+                    // comes to set it up again, so the tick does, and each second again until one set-up went
+                    // through (the player it ran for may have left on the way, with others still standing there).
+                    // Likewise an arena whose centre object's create reached nobody, after a reload or on an entry:
+                    // the tick makes it again. Never waiting for the gate: an entry may hold it.
+                    if (state is not { Initialized: true } && !p.Instance.ContentState.ContainsKey(SavedCrucibleKey)) return;
+                    state ??= CrucibleStates.GetValue(p.Instance, static instance => new CrucibleState(instance));
+                    double at = global::Game.AreaTime(p);
+                    if (at >= Volatile.Read(ref state.SetUpRetryAt))
+                    {
+                        Volatile.Write(ref state.SetUpRetryAt, at + CrucibleRetrySeconds);
+                        try { await SetUpCrucible(p, state, skipIfBusy: true); }
+                        catch (Exception ex) { Console.WriteLine($"[maven] Crucible set-up from the hub tick failed: {ex}"); }
+                    }
+                    if (!state.Initialized) return;
                 }
-                if (state.Completed) return;
-                if (state.NextBossIndex >= state.PendingBosses.Count || now < state.NextReleaseAt) return;
-                await ReleaseNextCrucibleBosses(p, state, 1, announceDialog: true, requireDueAt: now);
+                if (!state.Started) return;
+                await CrucibleTick(p, state, global::Game.AreaTime(p));
             };
         }
         if (player.Layout.Id == MavenBossAreaId) return null;
@@ -1197,53 +1521,93 @@ public static class MavenWitnessing
 
     // ---- MavenHub ("The Maven's Crucible") ---------------------------------------------------------------------------
 
+    /// <summary>Decides the arena's fight once and gives the arena its centre object, or sends its state when it is
+    /// there. False when the player is no longer in the arena. On an entry, and from the hub tick for a player who
+    /// stood in a finished arena while the module was reloaded (<see cref="RestoreCrucible"/>) or whose arena has no
+    /// centre object yet; the tick passes <paramref name="skipIfBusy"/>, so a taken gate leaves it to a later tick.</summary>
+    static async Task<bool> SetUpCrucible(Player player, CrucibleState state, bool skipIfBusy = false)
+    {
+        var run = global::Game.MapRunOf(player);
+        // Under the gate: an unload meanwhile retires the device at this hold's release instead of leaving a stray one,
+        // and two players entering together decide the fight and the arena's middle once, before either makes the device.
+        bool entered = false;
+        if (skipIfBusy) { if (!state.Gate.Wait(0)) return false; }
+        else await state.Gate.WaitAsync();
+        try
+        {
+            if (!state.Retired && InArena(player, state)())
+            {
+                entered = true;
+                if (!state.Initialized)
+                {
+                    if (PlannedFightOf(run?.ContentData) is { } planned)
+                    {
+                        state.Fight = planned.Fight;
+                        state.PendingBosses = [.. planned.Bosses];
+                        state.Planned = true;
+                    }
+                    else
+                        state.Fight = InvitationFor(player, run?.ItemRow ?? 0);
+                    state.AreaLevel = CrucibleAreaLevel(state.Fight);
+                    state.Center = FindCrucibleCenter(player);
+                    RestoreCrucible(state);
+                    state.Initialized = true;
+                }
+                if (state.DeviceId == 0)
+                    state.DeviceId = player.TakeObjectId();
+                uint deviceId = state.DeviceId;
+                // Already there: its create may carry an older state, and a change made while this player entered may
+                // have been sent before they stood in the arena, so the device's state now goes to the arena again.
+                // Known by the state's own flag, not the area's objects: a create made in the area's frame reaches them
+                // only at the frame's end, so a second entry in that frame would create the device again.
+                if (state.DeviceCreated)
+                    await SendCrucibleDeviceState(player, state, "entry");
+                else
+                {
+                    int smVal = CrucibleDeviceState(state);
+                    var device = new QuestObject(state.Center.X, state.Center.Y, CrucibleDeviceComponents)
+                    {
+                        StateMachine = new StateMachineData([smVal], 0, ["current_state"]),
+                        InteractionFlags = smVal is 0 or 2 ? (byte)1 : (byte)0,
+                        Scale = 1.75f,
+                    };
+                    var blob = device.Blob();
+                    if (await CreateForArena(player, state, deviceId,
+                            () => InstanceEntities.CreateObject(deviceId, InstanceEntities.ObjectTypeHash(CrucibleDeviceType), blob),
+                            $"0x02bb MavenBossRushObject 0x{deviceId:x} at ({state.Center.X}, {state.Center.Y}) state={smVal}"))
+                    {
+                        state.DeviceCreated = true;
+                        var wakeZone = InstanceProtocol.EnterWakeZone(deviceId);
+                        await ForArenaPeers(player, state, "entry (device wake zone)",
+                            peer => SendRecordForArena(peer, state, deviceId, wakeZone, null));
+                    }
+                }
+            }
+        }
+        finally { ReleaseCrucibleGate(state); }
+        return entered;
+    }
+
     static async Task EnterMavenHub(Player player)
     {
-        var state = CrucibleStates.GetOrCreateValue(player.Instance);
+        var state = CrucibleStates.GetValue(player.Instance, static instance => new CrucibleState(instance));
         var run = global::Game.MapRunOf(player);
-        if (state.Fight is null)
-        {
-            if (PlannedFightOf(run?.ContentData) is { } planned)
-            {
-                state.Fight = planned.Fight;
-                state.PendingBosses = [.. planned.Bosses];
-                state.Planned = true;
-            }
-            else
-                state.Fight = InvitationFor(player, run?.ItemRow ?? 0);
-            state.AreaLevel = (byte)Math.Clamp(state.Fight?.AreaLevel ?? 73, 68, 85);
-            state.Center = FindCrucibleCenter(player);
-        }
-
-        if (state.DeviceId == 0)
-            state.DeviceId = player.TakeObjectId();
-        if (!player.Area.Objects.Has(state.DeviceId))
-        {
-            int smVal = state.Completed ? (state.RewardClaimed ? 3 : 2) : state.Started ? 1 : 0;
-            var device = new QuestObject(state.Center.X, state.Center.Y, CrucibleDeviceComponents)
-            {
-                StateMachine = new StateMachineData([smVal], 0, ["current_state"]),
-                InteractionFlags = smVal is 0 or 2 ? (byte)1 : (byte)0,
-                Scale = 1.75f,
-            };
-            await global::Game.SendWorldCreate(player, state.DeviceId,
-                InstanceEntities.CreateObject(state.DeviceId, InstanceEntities.ObjectTypeHash(CrucibleDeviceType), device.Blob()),
-                $"0x02bb MavenBossRushObject 0x{state.DeviceId:x} at ({state.Center.X}, {state.Center.Y}) state={smVal}");
-            await global::Game.SendWorldRecord(player, state.DeviceId, InstanceProtocol.EnterWakeZone(state.DeviceId), null);
-        }
+        // Not in the arena any more under the gate (left meanwhile): nothing of it is theirs to set up.
+        if (!await SetUpCrucible(player, state) || _unloaded || state.Retired) return;
 
         bool hasObserver;
         lock (player.Npcs)
             hasObserver = player.Npcs.Values.Any(n => string.Equals(n.Npc.Id, MavenObserverNpcId, StringComparison.Ordinal));
         if (!hasObserver && global::Game.Npcs.Find(MavenObserverNpcId) is { Supported: true } observer)
         {
-            state.SpectatorSpawned = true;
             var at = player.Layout.Near((state.Center.X, state.Center.Y - 12));
             await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
         }
 
         if (!state.Started && (run is null || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
             await PrepareCrucibleBosses(player, state);
+        else if (!state.Completed)
+            await RestoreStasisPods(player, state);
         await FlushQuestFlags(player, "MavenHub entry");
         if (!state.Started)
             await PlayMavenDialog(player, "MavenIntroMultiBossArena");
@@ -1284,49 +1648,388 @@ public static class MavenWitnessing
         return true;
     }
 
-    // Estimated (no client value; the user's number, 2026-12-26, and 2021 forum threads 3047862/3041952: "2 at the
-    // start, then more in intervals of a few seconds, kills or not"): the first group is 2 bosses in a fight of 3 or 4
-    // and 3 in a fight of 5 or more, then one more every 7 seconds; with no boss alive the next comes at once.
+    // Estimated (no client value; the user's rule, 2026-12-26): the click releases 3 bosses picked at random, then one more
+    // every 7 seconds; whenever a boss dies with fewer than 3 out, another breaks out at once. Every break-out, by the
+    // timer or by a kill, starts the 7 seconds over.
     const double CrucibleReleaseSeconds = 7.0;
+    const int CrucibleBossesOut = 3;
+    // How often the hub tick counts the bosses for a death no kill reported (not a client value; kills act at once).
+    const double CrucibleSurveySeconds = 0.5;
     // maven_fight_layout_override: the client shows "releases all Bosses at once" from 10 up (the mods roll 19, 26-28).
     const int MavenFightLayoutReleaseAll = 10;
 
     internal static async Task StartCrucibleFight(Player player, CrucibleState state)
     {
         await PrepareCrucibleBosses(player, state);
-        // One start however many players click at once: the check and the mark go together under the state's gate.
-        int count;
+        // One start however many players click at once: the check and the mark go together under the state's gate. So
+        // does everything read from the clicker (the map's mods): after the sends below the clicker may stand elsewhere.
         await state.Gate.WaitAsync();
         try
         {
-            if (state.Started || state.StagedBosses.Count == 0 || player.Closed || player.LeavingArea) return;
-            count = state.StagedBosses.Count;
+            // The clicker must still stand in this arena: the staging awaited its sends.
+            if (state.Started || _unloaded || !ReferenceEquals(CrucibleRunner(player, state), player)) return;
+            if (state.StagedBosses.Count == 0)
+            {
+                // No client string fits ("This Maven invitation is not ready." is the map device's); the device stays.
+                Console.WriteLine($"[maven] {player.Connection.Remote} used the Crucible ({state.Fight?.Id ?? "Atlas"}): no boss waits in a pod, "
+                    + (state.PendingBosses.Count == 0
+                        ? "the arena has no boss it can build (or its planned list went with a module reload)"
+                        : $"none of its {state.PendingBosses.Count} bosses could be staged"));
+                return;
+            }
+            // All at once: the Atlas keystone (maven_release_all_bosses_at_once) or an invitation mod "Maven releases all
+            // Bosses at once" (MapMonsterAllBossesAtOnceMaven/...Void/...Feared/...Hidden: maven_fight_layout_override).
+            var mods = global::Game.MapModsOf(player);
+            state.ReleaseAll = mods?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0
+                || mods?.Get(Stat.MavenFightLayoutOverride) >= MavenFightLayoutReleaseAll;
+            // The opening release is owed from here: this click's release pays it, else (the clicker left meanwhile)
+            // the hub tick of whoever stands in the arena next.
+            state.OpeningPending = true;
             state.Started = true;
         }
-        finally { state.Gate.Release(); }
-        var activeSm = new StateMachineData([1], 0, ["current_state"]);
-        var peers = InstancePeers(player);
-        if (state.DeviceId != 0)
+        finally { ReleaseCrucibleGate(state); }
+        // The module unloaded meanwhile: the retirement took the bosses and the device off.
+        if (_unloaded || state.Retired) return;
+        await SyncCrucibleDevice(player, state, "started");
+        // Whoever stands in the arena now (the clicker may have left during the sync), each checked again at its turn.
+        foreach (var peer in ArenaPeers(player, state))
         {
-            var update = InstanceEntities.StateMachineUpdate(state.DeviceId, CrucibleStateMachineComponentIndex, activeSm);
-            string log = $"0x02bc MavenBossRushObject 0x{state.DeviceId:x} current_state=1 (started)";
-            await global::Game.SendToAreaMembers(peers, peer => global::Game.SendWorldRecord(peer, state.DeviceId, update, log));
-        }
-        foreach (var peer in peers)
-        {
+            if (!InArena(peer, state)()) continue;
             try { await FlushQuestFlags(peer, "Maven Crucible started"); }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
+            catch (Exception ex) { LogCruciblePeerFailure("start", peer, ex); }
         }
+        await ReleaseNextCrucibleBosses(player, state, CrucibleRelease.Click);
+    }
 
-        // All at once: the Atlas keystone (maven_release_all_bosses_at_once) or an invitation mod "Maven releases all
-        // Bosses at once" (MapMonsterAllBossesAtOnceMaven/...Void/...Feared/...Hidden: maven_fight_layout_override).
-        var mods = global::Game.MapModsOf(player);
-        bool releaseAll = mods?.Get(Stat.MavenReleaseAllBossesAtOnce) > 0
-            || mods?.Get(Stat.MavenFightLayoutOverride) >= MavenFightLayoutReleaseAll;
-        int initial = releaseAll ? count : count >= 5 ? 3 : 2;
-        state.NextReleaseAt = global::Game.AreaTime(player) + CrucibleReleaseSeconds;
-        await ReleaseNextCrucibleBosses(player, state, initial, announceDialog: !releaseAll);
-        if (releaseAll) await PlayMavenDialog(player, "MavenKeystoneSummonBosses");
+    /// <summary>The player still stands in the Crucible's own instance and the module is still loaded: the check every
+    /// send after an await makes, at its send gate.</summary>
+    static Func<bool> InArena(Player player, CrucibleState state) => () =>
+        !_unloaded && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, state.Instance);
+
+    /// <summary><see cref="InArena(Player, CrucibleState)"/> for an update to the Crucible's object <paramref name="id"/>,
+    /// which also needs the player's client to have it. A predictive client's update off the area's frame goes straight
+    /// out (<c>SendWorldRecord</c>), ordered after no create it has not had yet: one that has just joined counts as in the
+    /// arena (<c>PlayerSent</c>) before its first frame brings it the arena's objects. A lockstep client's update, and one
+    /// in the area's frame, waits for the object's create.</summary>
+    static Func<bool> InArena(Player player, CrucibleState state, uint id)
+    {
+        var inArena = InArena(player, state);
+        return () => inArena() && ClientHas(player, id);
+    }
+
+    /// <summary>The update to object <paramref name="id"/> waits for its create on <paramref name="player"/>'s client, or
+    /// the client has it: see <see cref="InArena(Player, CrucibleState, uint)"/>.</summary>
+    static bool ClientHas(Player player, uint id) => player.Connection.LockstepClient
+        || player.Area.Owned && player.Connection.WorldOutput.Started
+        || player.Connection.WorldOutput.HasDirect(id) || player.Connection.IsAreaObjectPublished(id);
+
+    /// <summary>One peer's share of a start, completion or claim failed with more than a lost connection: logged, and the
+    /// loop goes on, so every other peer still gets theirs.</summary>
+    static void LogCruciblePeerFailure(string step, Player peer, Exception ex) =>
+        Console.WriteLine($"[maven] Crucible {step} failed for {CharacterName(peer)}: {ex}");
+
+    /// <summary>A send to <paramref name="peer"/> failed because their connection is gone, not because the send is
+    /// wrong: the socket's own errors, and the cancel or invalid-operation a send meets on a connection that has ended
+    /// or is on its way out. Passed over quietly; anything else is logged or retried by its caller.</summary>
+    static bool IsOutputFailure(Player peer, Exception ex) =>
+        ex is IOException or SocketException or ObjectDisposedException
+        || ex is OperationCanceledException or InvalidOperationException
+            && (peer.Closed || peer.LeavingArea || peer.Connection.WorldOutput.Closed || peer.Connection.Ended.Task.IsCompleted);
+
+    /// <summary>The players standing in the Crucible's own instance now, through <see cref="CrucibleRunner"/>: empty when
+    /// nobody is. Every peer list taken after an await comes from here, never from the caller, who may have left.</summary>
+    static List<Player> ArenaPeers(Player preferred, CrucibleState state) =>
+        CrucibleRunner(preferred, state) is { } runner ? [.. InstancePeers(runner)] : [];
+
+    /// <summary>Every arena-wide send of the Crucible: <paramref name="send"/> for the players in the arena now
+    /// (<see cref="ArenaPeers"/>), each peer on its own catch, so one peer's broken connection never stops the others'
+    /// sends nor the step that made them. A lost connection passes quietly; anything else goes to
+    /// <paramref name="failed"/>, else is logged. In the area's frame one send reaches the whole area, so the peers in it
+    /// share one: the first whose send went out (<paramref name="send"/> returned true). A peer in the frame that is
+    /// closing, throws or whose send was turned away leaves the next one in the frame to make it; a peer outside the
+    /// frame always gets their own.</summary>
+    static async Task ForArenaPeers(Player preferred, CrucibleState state, string step, Func<Player, Task<bool>> send,
+        Action<Player, Exception>? failed = null)
+    {
+        // As Game.SendToAreaMembers: a send scoped to one viewer is never shared.
+        bool scoped = ViewOf.Value is not null;
+        bool shared = false;
+        foreach (var peer in ArenaPeers(preferred, state))
+        {
+            if (peer.Closed || peer.LeavingArea || peer.Connection.WorldOutput.Closed) continue;
+            bool framed = !scoped && peer.Area.Owned && peer.Connection.WorldOutput.Started;
+            if (framed && shared) continue;
+            try
+            {
+                if (await send(peer) && framed) shared = true;
+            }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
+            catch (Exception ex)
+            {
+                if (failed is not null) failed(peer, ex);
+                else LogCruciblePeerFailure(step, peer, ex);
+            }
+        }
+    }
+
+    /// <summary>One update to the Crucible's object <paramref name="id"/> for <paramref name="peer"/>, as
+    /// <see cref="ForArenaPeers"/> sends it: true when it went out. <paramref name="still"/> adds to the peer's own
+    /// check (<see cref="InArena(Player, CrucibleState, uint)"/>).</summary>
+    static Task<bool> SendRecordForArena(Player peer, CrucibleState state, uint id, byte[] record, string? log,
+        Func<bool>? still = null)
+    {
+        var inArena = InArena(peer, state, id);
+        return global::Game.SendWorldRecordsResult(peer, id, () => [record], log,
+            still is null ? inArena : () => inArena() && still());
+    }
+
+    /// <summary>The device's <c>current_state</c> as the fight stands on the server: 0 ready, 1 fighting, 2 the reward
+    /// waits to be claimed, 3 claimed (or nothing to claim). Under the gate.</summary>
+    static int CrucibleDeviceState(CrucibleState state) =>
+        state.Completed ? (state.RewardClaimed ? 3 : 2) : state.Started ? 1 : 0;
+
+    /// <summary>Sends the device's state, derived from the fight (<see cref="CrucibleDeviceState"/>), to every player in
+    /// the arena now. Under the gate, so the sends follow one another in the gate's order and each carries the state as it
+    /// stands then. Every change to that state is made under the gate except the completion's settle of
+    /// <see cref="CrucibleState.Reward"/> (a compare-and-swap outside it, so the hub tick's completion never waits),
+    /// which only turns the undecided reward into claimable or none and is followed by its own sync, so the last send
+    /// still carries the latest state.</summary>
+    static async Task SendCrucibleDeviceState(Player runner, CrucibleState state, string why)
+    {
+        // Cleared before the state is read, with a full barrier between: a completion that settles the reward and then
+        // finds the gate taken (so marks the sync waiting) is either seen by the read below or keeps its mark.
+        state.DeviceSyncWaiting = false;
+        Thread.MemoryBarrier();
+        uint deviceId = state.DeviceId;
+        if (deviceId == 0 || state.Retired || _unloaded) return;
+        int sm = CrucibleDeviceState(state);
+        var update = InstanceEntities.StateMachineUpdate(deviceId, CrucibleStateMachineComponentIndex,
+            new StateMachineData([sm], 0, ["current_state"]));
+        string log = $"0x02bc MavenBossRushObject 0x{deviceId:x} current_state={sm} ({why})";
+        // A peer's send that failed with more than a lost connection leaves the sync owed (the hub tick's catch-up tries again), logged once per state like that retry.
+        // So does a peer that has just joined, before its first frame brings it the device: the area keeps only the
+        // updates a send reached, so with nobody else in the arena its first frame would bring the state before this one.
+        // The retry time is read before the sends: the runner may have left for another area by the time one returns.
+        double retryAt = CrucibleRetryTime(runner, state);
+        await ForArenaPeers(runner, state, "device state", peer =>
+            {
+                if (InArena(peer, state)() && !ClientHas(peer, deviceId))
+                {
+                    Volatile.Write(ref state.DeviceSyncRetryAt, retryAt);
+                    state.DeviceSyncWaiting = true;
+                    return Task.FromResult(false);
+                }
+                return SendRecordForArena(peer, state, deviceId, update, log);
+            },
+            (peer, ex) =>
+            {
+                // A failure swallowed here never reaches the tick's catch, so the retry wait is set here too.
+                Volatile.Write(ref state.DeviceSyncRetryAt, retryAt);
+                state.DeviceSyncWaiting = true;
+                if (state.DeviceSyncFailureLogged) return;
+                state.DeviceSyncFailureLogged = true;
+                Console.WriteLine($"[maven] Crucible device state send failed for {CharacterName(peer)} (tried again every {CrucibleRetrySeconds} s, logged once): {ex}");
+            });
+    }
+
+    /// <summary>Brings the device in line with the server after a change to the fight (its start, completion or claim),
+    /// through whoever stands in the arena. With <paramref name="skipIfBusy"/> (the hub tick, which must not wait) a taken
+    /// gate leaves the send to the next tick (<see cref="CrucibleState.DeviceSyncWaiting"/>).</summary>
+    static async Task SyncCrucibleDevice(Player player, CrucibleState state, string why, bool skipIfBusy = false)
+    {
+        if (skipIfBusy) { if (!state.Gate.Wait(0)) { state.DeviceSyncWaiting = true; return; } }
+        else await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Retired || _unloaded) return;
+            // Nobody in the arena: whoever enters next gets the device's state on entry.
+            if (CrucibleRunner(player, state) is not { } runner) { state.DeviceSyncWaiting = false; return; }
+            await SendCrucibleDeviceState(runner, state, why);
+        }
+        finally { ReleaseCrucibleGate(state); }
+    }
+
+    /// <summary>Creates one of the Crucible's shared objects (the device, a pod, a line) for every player in the arena. A
+    /// create sent from outside the area's frame (an entry, a click, a kill) reaches only the client it is sent to, and
+    /// the area keeps it only for players who enter later, so each player present gets their own; in the frame one send
+    /// reaches the whole area (<see cref="Game.SendToAreaMembers"/>). True when anyone got it.</summary>
+    static async Task<bool> CreateForArena(Player runner, CrucibleState state, uint id, Func<byte[]?> create, string? log,
+        bool wake = false)
+    {
+        // True once any peer's create went out, whatever a later peer's send does.
+        bool sent = false;
+        await ForArenaPeers(runner, state, "create", async peer =>
+        {
+            if (!await global::Game.SendWorldCreate(peer, id, create, log, InArena(peer, state), wake: wake, awaitBirth: false))
+                return false;
+            return sent = true;
+        });
+        return sent;
+    }
+
+    /// <summary>Removes one of the Crucible's shared objects for every player in the arena (see <see cref="CreateForArena"/>).</summary>
+    static Task RemoveForArena(Player runner, CrucibleState state, uint id) =>
+        ForArenaPeers(runner, state, "removal",
+            peer => InArena(peer, state)() ? global::Game.TrySendWorldRemoval(peer, id) : Task.FromResult(false));
+
+    /// <summary>Who stands in the Crucible's own instance now: <paramref name="preferred"/> if still there, else another
+    /// player in it; null when nobody is. Everything after an await resolves the area, its clock and its peers through
+    /// this, never through the caller's <see cref="Player.Area"/>: the caller may have left meanwhile.</summary>
+    static Player? CrucibleRunner(Player preferred, CrucibleState state) =>
+        global::Game.LiveAreaPlayer(preferred, state.Instance);
+
+    /// <summary>Nothing waits in a pod and no boss of the fight is alive in <paramref name="area"/>. Under the gate.</summary>
+    static bool CrucibleCleared(CrucibleState state, GameArea area) =>
+        state.StagedBosses.Count == 0 && !state.BossIds.Any(id => CrucibleBossAlive(area, id));
+
+    /// <summary>A boss of the fight still holds its place: in the area's monsters, or out of them for a while (dormant,
+    /// buried), and not dead. Hostility and the remaining-monster count play no part: only a confirmed death, or a boss
+    /// gone from both, frees its place. The one rule for the count, the kill's recount, the release and the clear.</summary>
+    static bool CrucibleBossAlive(GameArea area, uint id) =>
+        FindCrucibleBoss(area, id, out var boss) && !boss.Dead && boss.Life > 0;
+
+    /// <summary>A boss of the fight wherever the area keeps it: its monsters, else its dormant roster.</summary>
+    static bool FindCrucibleBoss(GameArea area, uint id,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out SpawnedMonster? boss) =>
+        area.Monsters.TryGetValue(id, out boss) || area.DormantRoster.TryGetValue(id, out boss);
+
+    /// <summary>Completes the fight once it is cleared (<see cref="CrucibleCleared"/>): after every break-out and kill,
+    /// so a release that found every waiting boss dead or gone still ends the fight. The loot falls where the last boss
+    /// seen dead fell (<see cref="CrucibleState.LastDeathAt"/>, set by the kill and by the hub tick's count, whichever
+    /// sees the death first), else at the centre. With <paramref name="skipIfBusy"/> (the hub tick, which must not wait)
+    /// a taken gate means "look again at the next count".</summary>
+    static async Task CompleteCrucibleIfCleared(Player player, CrucibleState state, bool skipIfBusy = false)
+    {
+        if (!state.Started || state.Completed || _unloaded) return;
+        bool cleared;
+        (int X, int Y) dropAt;
+        if (skipIfBusy) { if (!state.Gate.Wait(0)) return; }
+        else await state.Gate.WaitAsync();
+        try
+        {
+            if (!state.Started || state.Completed || _unloaded || CrucibleRunner(player, state) is not { } live) return;
+            cleared = CrucibleCleared(state, live.Area);
+            dropAt = state.LastDeathAt ?? state.Center;
+        }
+        finally { ReleaseCrucibleGate(state); }
+        if (cleared) await CompleteCrucibleFight(player, state, dropAt, skipIfBusy);
+    }
+
+    /// <summary>The hub tick of a started Crucible. Looks at what is due (an emerge or effect ending, the opening, the
+    /// timer, or the next count) under the gate, and never waits for it: a busy gate is tried next tick. The
+    /// count (<see cref="CountCrucibleBosses"/>) is what notices a kill the kill handler never saw (nobody stood in the
+    /// arena, the boss died unseen); it then keeps 3 out or completes the fight, the same as a kill would.</summary>
+    static async Task CrucibleTick(Player p, CrucibleState state, double now)
+    {
+        // The retries run after the tick's own work, whatever it did: a retry that keeps failing never stops the lines,
+        // the faded pods and the emerges from ending, nor the count.
+        try { await CrucibleTickWork(p, state, now); }
+        finally { await RetryCrucibleTickJobs(p, state, now); }
+    }
+
+    /// <summary>The jobs a completion left to the hub tick, each on its own hold of the gate and its own catch: the loot
+    /// still owed (<see cref="DropCrucibleLoot"/>, which never drops a part twice) and a device state send that found the
+    /// gate taken. One that throws waits a second before the next try and is logged once per state.</summary>
+    static async Task RetryCrucibleTickJobs(Player p, CrucibleState state, double now)
+    {
+        if (state.LootWaiting && now >= Volatile.Read(ref state.LootRetryAt))
+        {
+            try { await DropCrucibleLoot(p, state, skipIfBusy: true); }
+            catch (Exception ex)
+            {
+                Volatile.Write(ref state.LootRetryAt, now + CrucibleRetrySeconds);
+                if (!state.LootFailureLogged)
+                {
+                    state.LootFailureLogged = true;
+                    Console.WriteLine($"[maven] Crucible loot drop failed (tried again every {CrucibleRetrySeconds} s, logged once): {ex}");
+                }
+            }
+        }
+        if (state.DeviceSyncWaiting && now >= Volatile.Read(ref state.DeviceSyncRetryAt))
+        {
+            try { await SyncCrucibleDevice(p, state, "catch-up", skipIfBusy: true); }
+            catch (Exception ex)
+            {
+                Volatile.Write(ref state.DeviceSyncRetryAt, now + CrucibleRetrySeconds);
+                if (!state.DeviceSyncFailureLogged)
+                {
+                    state.DeviceSyncFailureLogged = true;
+                    Console.WriteLine($"[maven] Crucible device catch-up failed (tried again every {CrucibleRetrySeconds} s, logged once): {ex}");
+                }
+            }
+        }
+    }
+
+    // How long a tick job that threw waits before its next try (not a client value).
+    const double CrucibleRetrySeconds = 1.0;
+
+    /// <summary>When a tick job is next due, on the arena's own clock (<see cref="CrucibleRunner"/>): a player who has
+    /// left stands on another area's clock, which may run far ahead of the arena's. Nobody in the arena: at once.</summary>
+    static double CrucibleRetryTime(Player preferred, CrucibleState state) =>
+        CrucibleRunner(preferred, state) is { } runner ? global::Game.AreaTime(runner) + CrucibleRetrySeconds : 0;
+
+    static async Task CrucibleTickWork(Player p, CrucibleState state, double now)
+    {
+        if (!state.Gate.Wait(0)) return;
+        bool release = false, complete = false;
+        try
+        {
+            if (_unloaded || state.Retired || !InArena(p, state)()) return;
+            EndCrucibleEmerges(p.Area, state, now);
+            await ExpireCrucibleEffects(p, state, now);
+            if (!state.Completed && (state.OpeningPending || now >= state.NextReleaseAt || now >= state.NextSurveyAt))
+            {
+                state.NextSurveyAt = now + CrucibleSurveySeconds;
+                int living = CountCrucibleBosses(state, p.Area, now);
+                if (state.StagedBosses.Count > 0)
+                    release = state.OpeningPending || living < CrucibleBossesOut || now >= state.NextReleaseAt;
+                else complete = living == 0;
+            }
+        }
+        finally { ReleaseCrucibleGate(state); }
+        if (release) await ReleaseNextCrucibleBosses(p, state, CrucibleRelease.Tick, skipIfBusy: true);
+        else if (complete) await CompleteCrucibleIfCleared(p, state, skipIfBusy: true);
+    }
+
+    /// <summary>Counts the fight's living bosses in <paramref name="area"/>, and takes the dead and the gone off
+    /// <see cref="CrucibleState.BossIds"/>, noting where a dead one fell. Under the gate.</summary>
+    static int CountCrucibleBosses(CrucibleState state, GameArea area, double now)
+    {
+        int living = 0;
+        List<uint>? ended = null;
+        foreach (uint id in state.BossIds)
+        {
+            // Out of the area's monsters for a while (dormant, buried) is not dead: it still holds its place.
+            if (FindCrucibleBoss(area, id, out var boss))
+            {
+                if (CrucibleBossAlive(area, id)) { living++; continue; }
+                // No death time is kept on a monster, so several deaths in one count fall in set order; the kill
+                // handler, which runs after the count for each death it hears of, puts its own position over this one.
+                var at = boss.Walk.Position(now);
+                state.LastDeathAt = ((int)MathF.Round(at.X), (int)MathF.Round(at.Y));
+            }
+            (ended ??= []).Add(id);
+        }
+        if (ended is not null)
+            foreach (uint id in ended)
+            {
+                state.BossIds.Remove(id);
+                state.CountedDead.Add(id);
+            }
+        return living;
+    }
+
+    /// <summary>Removes the lines and faded pods whose time is up, for everyone in the arena. Under the gate.</summary>
+    static async Task ExpireCrucibleEffects(Player runner, CrucibleState state, double now)
+    {
+        for (int i = state.ReleaseEffects.Count - 1; i >= 0; i--)
+        {
+            if (state.ReleaseEffects[i].Ends > now) continue;
+            uint id = state.ReleaseEffects[i].Id;
+            state.ReleaseEffects.RemoveAt(i);
+            await RemoveForArena(runner, state, id);
+        }
     }
 
     /// <summary>The bosses of the list the server can build. A boss it cannot is left out of the fight with a log line:
@@ -1347,7 +2050,7 @@ public static class MavenWitnessing
     static async Task PrepareCrucibleBosses(Player player, CrucibleState state)
     {
         var instance = player.Instance;
-        bool Current() => ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea;
+        bool Current() => ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea && !_unloaded;
         await state.Gate.WaitAsync();
         try
         {
@@ -1358,77 +2061,540 @@ public static class MavenWitnessing
                 state.Planned = true;
             }
             int total = state.PendingBosses.Count;
+            var spots = CrucibleBossSpots(player, state.Center);
+            double ringRadius = spots.Count > 0
+                ? spots.Average(at => Math.Sqrt((double)(at.X - state.Center.X) * (at.X - state.Center.X)
+                    + (double)(at.Y - state.Center.Y) * (at.Y - state.Center.Y)))
+                : CrucibleRingRadius;
+            double ringStart = spots.Count > 0 ? Math.Atan2(spots[0].Y - state.Center.Y, spots[0].X - state.Center.X) : 0;
+            Console.WriteLine(spots.Count >= total && spots.Count > 0
+                ? $"[maven] crucible: {total} bosses on {spots.Count} arena boss points around ({state.Center.X}, {state.Center.Y})"
+                : spots.Count > 0
+                    ? $"[maven] crucible: {total} bosses for {spots.Count} arena boss points, on a {ringRadius:0}-cell ring around ({state.Center.X}, {state.Center.Y})"
+                    : $"[maven] crucible: no arena boss points, {total} bosses on an estimated {CrucibleRingRadius}-cell ring");
             for (int index = 0; index < total && Current(); index++)
             {
-                if (state.StagedBosses.ContainsKey(index)) continue;
+                if (state.StagedBosses.ContainsKey(index))
+                {
+                    await RestoreStasisPod(player, state, index, Current);
+                    continue;
+                }
                 string varietyId = state.PendingBosses[index];
                 if (global::Game.Monsters.Find(varietyId) is not { Supported: true } variety || variety.Id != varietyId)
                     continue;
-                double angle = Math.Tau * index / total;
-                var pos = player.Layout.Near((state.Center.X + (int)Math.Round(Math.Cos(angle) * 14),
-                    state.Center.Y + (int)Math.Round(Math.Sin(angle) * 14)));
-                int slot = index;
-                // Already risen: a buried boss is outside the area's monsters, where neither the stasis nor its release
-                // reaches it.
-                await global::Game.SpawnMonster(player, variety, state.AreaLevel, MonsterRarity.Unique, pos.X, pos.Y,
-                    currentAction: null, log: true, alone: false, unrisen: false, ownedCurrent: Current,
-                    noBodyUntilReleased: true,
-                    owned: (id, boss) =>
+                // The orb at the point itself (the points sit at the platform's rim, maybe past it; on the fallback
+                // ring, around the centre), the boss in front of it toward the centre, facing away from it. With more
+                // bosses than points (a fight of witnessed maps holds every boss of each map), the ring at the points'
+                // own distance, starting at the first one, so no two orbs share a point.
+                (int X, int Y) orb;
+                if (spots.Count >= total)
+                {
+                    orb = spots[index * spots.Count / total];
+                }
+                else
+                {
+                    double angle = Math.Tau * index / total + ringStart;
+                    orb = (state.Center.X + (int)Math.Round(Math.Cos(angle) * ringRadius),
+                        state.Center.Y + (int)Math.Round(Math.Sin(angle) * ringRadius));
+                }
+                float towardX = state.Center.X - orb.X, towardY = state.Center.Y - orb.Y;
+                float toward = MathF.Sqrt(towardX * towardX + towardY * towardY);
+                (float forwardX, float forwardY) = toward > 0 ? (towardX / toward, towardY / toward) : (0f, 1f);
+                (int X, int Y) Along(float cells) => ((int)MathF.Round(orb.X + forwardX * cells),
+                    (int)MathF.Round(orb.Y + forwardY * cells));
+                // The first floor cell on that line at least the fade's reach plus the fitted body's from the orb (plus
+                // half a cell's diagonal, so rounding never brings it closer): the boss fights from where it stood once
+                // freed.
+                float nearest = (StasisFadeReachWorld + HeldBossFit(variety).Reach) / WorldUnitsPerCell + 0.71f;
+                // Checked first for the boss's own footprint, as its walk uses (SpawnMonster's bodySize); at least 1, plain walkable
+                // floor (clearance 0 also passes unwalkable cells).
+                int footprint = Math.Clamp(variety.ObjectSize - 1, 1, 127);
+                (int X, int Y)? floor = null;
+                // At each size, first the line as far as the centre (the first floor cell is the nearest one the fade
+                // cannot reach), then square rings outward from where the line starts, up to CrucibleFloorSearchCells,
+                // whose facing and offset below still draw the body on the orb, though the fade may then hide part of it.
+                // A boss that fits nowhere at its whole footprint tries again at half of it,
+                // down to plain walkable floor: it stands still in its orb until freed, and its walk from there checks its
+                // own room. None at all: this boss stays out of the fight, as one that cannot be built.
+                bool onLine = false;
+                int fit = footprint;
+                for (; ; fit /= 2)
+                {
+                    for (int extra = 0; nearest + extra <= Math.Max(toward, nearest) && floor is null; extra++)
                     {
-                        state.StagedBosses.Add(slot, (id, boss.EntranceGrace));
-                        boss.EntranceGrace = true;
-                        boss.ScriptHeld = true;
-                        boss.BusyUntil = double.PositiveInfinity;
-                        player.Area.Buffs.Set(id, new(AtlasBosses.MavenStasisBuffRow, id));
-                    });
+                        var cell = Along(nearest + extra);
+                        if (player.Layout.WalkableFor(cell.X, cell.Y, fit)) floor = cell;
+                    }
+                    onLine = floor is not null;
+                    var start = Along(nearest);
+                    for (int r = 1; r <= CrucibleFloorSearchCells && floor is null; r++)
+                        for (int d = -r; d <= r && floor is null; d++)
+                            foreach (var cell in (ReadOnlySpan<(int X, int Y)>)[(start.X + d, start.Y - r), (start.X + d, start.Y + r),
+                                (start.X - r, start.Y + d), (start.X + r, start.Y + d)])
+                                if (player.Layout.WalkableFor(cell.X, cell.Y, fit))
+                                {
+                                    floor = cell;
+                                    break;
+                                }
+                    if (floor is not null || fit <= 1) break;
+                }
+                if (!onLine || fit != footprint)
+                    Console.WriteLine($"[maven] {player.Character.Name}: Crucible orb {orb} for {variety.Name}: "
+                        + (floor is { } near
+                            ? $"waits at {near}{(onLine ? "" : ", off the line to the centre")}"
+                                + (fit != footprint ? $", on floor for a body of {fit} (its own is {footprint})" : "")
+                            : "no floor near the orb; it stays out of the fight"));
+                if (floor is not { } pos) continue;
+                // From the rounded cells, so the body is drawn on the orb exactly.
+                float awayX = pos.X - orb.X, awayY = pos.Y - orb.Y;
+                float facing = MathF.Atan2(awayX, -awayY);
+                float offset = MathF.Sqrt(awayX * awayX + awayY * awayY) * WorldUnitsPerCell;
+                int slot = index;
+                uint spawned = 0;
+                // Already risen: a buried boss is outside the area's monsters, where neither the stasis nor its release
+                // reaches it. Established: the cell itself, even off the floor; a proposed spot would move it and its
+                // drawn body off its orb.
+                // Made by a player whose frames have begun, when there is one (StagingSpawner), and by the next if that one
+                // left before the boss was made. The work may wait for the area's frame: it looks again whether its
+                // maker still stands in the arena, since a maker who has gone on would make the boss where they are now.
+                HashSet<Player> tried = [];
+                while (spawned == 0 && Current() && StagingSpawner(player, state, tried) is { } spawner)
+                    try
+                    {
+                        await OnAreaFrame(spawner, () => !InArena(spawner, state)() || !ReferenceEquals(spawner.Area, player.Area)
+                            ? Task.CompletedTask
+                            : global::Game.SpawnMonster(spawner, variety, state.AreaLevel,
+                            MonsterRarity.Unique, pos.X, pos.Y,
+                            placement: global::Game.MonsterPlacement.Established, rotation: facing,
+                            currentAction: null, log: true, alone: false, unrisen: false, ownedCurrent: Current,
+                            noBodyUntilReleased: true,
+                            // The stasis shader (cosmic_morph, MavenStasisOrbData) draws each vertex at origin + scale * (pos -
+                            // origin), moved offset world units behind the entity (local +Y); the client reads both from these two
+                            // variables (0x141632270) and nothing else sets them (unset, the boss collapses to a point). The
+                            // shrink that fits the boss in its orb goes here, not in its actor scale; the orb is raised to its
+                            // middle. Held without its worn armour (HeldGear), given back at the break-out.
+                            shape: o => o with { Variables = [.. o.Variables, EntityVariable.Float("stasis_orb_offset", offset),
+                                EntityVariable.Float("stasis_monster_scale", HeldBossStasisScale(variety,
+                                    o.Stats?.FirstOrDefault(stat => stat.Key == Stat.ActorScalePlusPct).Value ?? 0))],
+                                Equipped = HeldGear(o.Equipped) },
+                            // Made under the gate: even a boss made as the module unloads goes on StagedBosses, where the
+                            // retirement at this gate's release takes it off again.
+                            owned: (id, boss) =>
+                            {
+                                spawned = id;
+                                state.StagedBosses.Add(slot, (id, boss.EntranceGrace, 0, orb));
+                                boss.EntranceGrace = true;
+                                boss.ScriptHeld = true;
+                                boss.BusyUntil = double.PositiveInfinity;
+                                boss.NonTargetable = true;
+                                // No visual override: maven_boss_stasis's buff class (BuffDefinitions Id2 MavenBossStasisVisual)
+                                // is built into the client, which hides the boss's own mesh and draws it with
+                                // stasis_pod/monster_stasis.epk (screen-projected starfield, no stretching on sharp meshes). Set
+                                // here, it goes in the boss's create and in every create sent again (InCreate): the class builds
+                                // that look only at the entity's activation.
+                                spawner.Area.Buffs.Set(id, new(AtlasBosses.MavenStasisBuffRow, id) { InCreate = true });
+                                global::Game.SetStats(spawner, id, HeldBossStats);
+                            }));
+                    }
+                    // Another player made it and their connection ended on the way: the next maker tries, the
+                    // entering player last. The entering player's own failure ends the staging as before.
+                    catch (Exception ex) when (!ReferenceEquals(spawner, player) && IsOutputFailure(spawner, ex)) { }
+                if (spawned != 0 && Current() && state.StagedBosses.TryGetValue(slot, out var staged) && staged.Id == spawned)
+                {
+                    RetireStagedPod(player, state, slot);
+                    uint pod = await SpawnStasisPod(player, state, orb, pos, facing, variety);
+                    if (state.StagedBosses.TryGetValue(slot, out var again) && again.Id == spawned)
+                        state.StagedBosses[slot] = again with { Pod = pod };
+                }
             }
         }
-        finally { state.Gate.Release(); }
+        finally { ReleaseCrucibleGate(state); }
     }
 
-    static async Task<int> ReleaseNextCrucibleBosses(Player player, CrucibleState state, int maxToSpawn, bool announceDialog,
-        double? requireDueAt = null)
+    // Who makes a held boss. A monster made for a player whose frames have not begun (the owner, still entering) is
+    // written to that client alone, and the area gives its monsters to a client only as it joins: a player already in
+    // the arena would see the orbs without their bosses. Made by a player whose frames have begun, it goes to every
+    // client in the area's frame, and to the owner with the area's other monsters as they join. Null: nobody is left
+    // to try.
+    static Player? StagingSpawner(Player player, CrucibleState state, HashSet<Player> tried)
     {
-        if (maxToSpawn <= 0 || state.Completed) return 0;
-        int spawnedCount = 0;
+        if (!player.Connection.WorldOutput.Started)
+            foreach (var peer in ArenaPeers(player, state))
+                if (!ReferenceEquals(peer, player) && ReferenceEquals(peer.Area, player.Area) && InArena(peer, state)()
+                    && peer.Connection.WorldOutput.Started && !peer.Connection.WorldOutput.Closed && tried.Add(peer))
+                    return peer;
+        return tried.Add(player) ? player : null;
+    }
+
+    // In the area's frame, where a world send is the area's and reaches every client in it.
+    static async Task OnAreaFrame(Player player, Func<Task> work)
+    {
+        if (player.Area.Driven && !player.Area.Owned) await player.Frames.Run(work);
+        else await work();
+    }
+
+    /// <summary>On an entry that does not stage (a guest of the map owner, or anyone once the fight has started), still
+    /// gives each boss waiting in its pod a pod it is missing.</summary>
+    static async Task RestoreStasisPods(Player player, CrucibleState state)
+    {
+        var instance = player.Instance;
+        bool Current() => ReferenceEquals(player.Instance, instance) && !player.Closed && !player.LeavingArea && !_unloaded;
         await state.Gate.WaitAsync();
         try
         {
-            if (state.Completed) return 0;
-            if (requireDueAt is double dueAt && dueAt < state.NextReleaseAt) return 0;
-            while (spawnedCount < maxToSpawn && state.NextBossIndex < state.PendingBosses.Count)
+            if (!Current() || state.Completed) return;
+            foreach (int slot in state.StagedBosses.Keys.ToArray())
+                if (Current()) await RestoreStasisPod(player, state, slot, Current);
+        }
+        finally { ReleaseCrucibleGate(state); }
+    }
+
+    /// <summary>A slot staged without its pod (the player left between the boss and the pod, or the send failed): its boss,
+    /// if still standing, gets its pod back behind it. Under the state's gate.</summary>
+    static async Task RestoreStasisPod(Player player, CrucibleState state, int slot, Func<bool> current)
+    {
+        if (!state.StagedBosses.TryGetValue(slot, out var waiting)) return;
+        // The slot's own record of its pod, not the area's objects: a pod is set on the slot only once its create went
+        // out (SpawnStasisPod) and taken off with every fade, retirement or replacement, while a create made in the area's
+        // frame reaches the area's objects only at the frame's end, so a second entry in that frame would pod it again.
+        // A player who enters later gets the pod from the area's records.
+        if (waiting.Pod != 0) return;
+        if (!FindCrucibleBoss(player.Area, waiting.Id, out var held) || !CrucibleBossAlive(player.Area, waiting.Id)) return;
+        var at = held.Walk.Position(global::Game.AreaTime(player));
+        if (!current()) return;
+        (int X, int Y) boss = ((int)MathF.Round(at.X), (int)MathF.Round(at.Y));
+        uint pod = await SpawnStasisPod(player, state, waiting.Orb, boss,
+            MathF.Atan2(boss.X - waiting.Orb.X, waiting.Orb.Y - boss.Y), held.Variety);
+        if (pod != 0 && state.StagedBosses.TryGetValue(slot, out var again) && again.Id == waiting.Id)
+            state.StagedBosses[slot] = again with { Pod = pod };
+    }
+
+    /// <summary>Before a slot gets a new pod: retires the pod it holds, if any, and clears it, so a replaced pod is never
+    /// left without anyone to fade, expire or retire it. Under the state's gate.</summary>
+    static void RetireStagedPod(Player player, CrucibleState state, int slot)
+    {
+        if (!state.StagedBosses.TryGetValue(slot, out var staged) || staged.Pod == 0) return;
+        ArenaHazards.RetireObjects(player.Area, [staged.Pod]);
+        state.StagedBosses[slot] = staged with { Pod = 0 };
+    }
+
+    /// <summary>A stasis pod at <paramref name="at"/> around the drawn body of the waiting boss standing at
+    /// <paramref name="boss"/>, turned as the boss is, for every player in the arena and in the area's objects so a player
+    /// who enters later sees it too. Each player's send checks that they still stand in the arena. Under the gate.</summary>
+    static async Task<uint> SpawnStasisPod(Player player, CrucibleState state, (int X, int Y) at, (int X, int Y) boss,
+        float facing, MonsterCatalog.Variety? variety)
+    {
+        uint id = player.TakeObjectId();
+        string varietyId = variety?.Id ?? "?";
+        // At scale 1 (the .ot sets no size), its centre raised to the middle of the body it holds, as in a retail clip where
+        // the orbs float around their bosses, even past the platform's rim. The shader moves the body flat, so it is drawn
+        // at the boss's own height: a fixed height (it replaces the client's terrain sample) of the ground under the boss
+        // (else the platform's centre) plus the lift; the wire's positive direction is down. Turned as the boss is (the
+        // rig's front, aux_line, is -Y). idle_stasis_midline.pet's inner sphere shows inside the shell, as in retail.
+        float lift = HeldBossFit(variety).MiddleUp;
+        float? height = (player.SurfaceSteps(boss.X, boss.Y) ?? player.SurfaceSteps(state.Center.X, state.Center.Y)) is int ground
+            ? -(ground * 7.8125f + lift)
+            : null;
+        var pod = new QuestObject(at.X, at.Y, StasisPodComponents, Rotation: facing, Height: height, TransitionState: 1)
+            { Awake = true };
+        var blob = pod.Blob();
+        // Not held for the birth (CreateForArena): nothing later waits on the pod, and a held create costs a client frame
+        // per pod on a lockstep client while the entry holds the gate.
+        bool sent = await CreateForArena(player, state, id,
+            () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(StasisPodType), blob),
+            $"0x02bb MavenStasisPod 0x{id:x} at ({at.X}, {at.Y}) holding {varietyId}");
+        return sent ? id : 0;
+    }
+
+    /// <summary>The worn armour a variety's MonsterArmours row adds (body armour, gloves, boots), whose skinned meshes draw
+    /// as bright bars across a boss under the stasis look (0x1417c6a10); its weapons and helmet draw fine.</summary>
+    static bool StasisBarredPiece(VisibleItem item) => item.Slot is 2 or 5 or 6;
+
+    /// <summary>The held boss's stasis shader variables (its shape), off its record once it breaks out.</summary>
+    static readonly uint[] StasisVariableHashes =
+        [QuestObject.VariableHash("stasis_orb_offset"), QuestObject.VariableHash("stasis_monster_scale")];
+
+    /// <summary>A held boss's gear: all of it but the pieces the stasis look draws as bars.</summary>
+    static IReadOnlyList<VisibleItem>? HeldGear(IReadOnlyList<VisibleItem>? gear) =>
+        gear is null ? null : [.. gear.Where(item => !StasisBarredPiece(item))];
+
+    /// <summary>The stasis_monster_scale that draws a held boss at its fitted size whatever size its mods give it
+    /// (actor_scale_+%), so it never outgrows HeldBossFit's middle and reach; at most 1.</summary>
+    static float HeldBossStasisScale(MonsterCatalog.Variety? variety, int modScalePct) =>
+        Math.Clamp(HeldBossFit(variety).Fit * 100 / Math.Max(1, 100 + modScalePct), 0.01f, 1);
+
+    /// <summary>A boss's fit inside an orb, from its own model as the client files give it: the BoundingBox of each mesh
+    /// its .ao skins (or the .ao it extends), times the variety's ModelSizeMultiplier. Fit is the factor that brings its
+    /// largest extent inside HeldBossFillOfOrb of the orb's width (1 when it fits); MiddleUp is how far above its feet
+    /// the middle of the fitted model is; Reach is how far the fitted model reaches from its origin along its front-back
+    /// axis, the farther way (the stasis fade runs along it). Read once per variety.</summary>
+    static (float Fit, float MiddleUp, float Reach) HeldBossFit(MonsterCatalog.Variety? variety)
+    {
+        // Without a model: the middle at the orb's, the body as deep as the widest it may be.
+        (float, float, float) unknown = (1, StasisPodRadiusWorld, StasisPodRadiusWorld * HeldBossFillOfOrb);
+        if (variety?.AnimatedObject is not { Length: > 0 } ao) return unknown;
+        double modelScale = variety.ModelScale;
+        if (!(modelScale > 0) || !double.IsFinite(modelScale)) return unknown;
+        return HeldBossFits.GetOrAdd(variety.Id, _ =>
+        {
+            // .sm BoundingBox: x/y/z minimum then maximum, z negative up. Worked in double, so no sum or product of
+            // file values overflows on the way.
+            double[]? box = null;
+            foreach (string mesh in AnimatedObjectSkins(ao))
             {
-                int index = state.NextBossIndex++;
-                if (!state.StagedBosses.Remove(index, out var staged)
-                    || !player.Area.Monsters.TryGetValue(staged.Id, out var boss) || boss.Dead) continue;
-                double now = global::Game.AreaTime(player);
-                boss.EntranceGrace = staged.Grace;
+                if (ReadClientText(mesh) is not { } text) continue;
+                var m = Regex.Match(text, @"BoundingBox\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)\s+(\S+)");
+                if (!m.Success) continue;
+                var b = new double[6];
+                bool ok = true;
+                for (int i = 0; i < 6; i++)
+                    ok &= double.TryParse(m.Groups[i + 1].Value, System.Globalization.NumberStyles.Float,
+                        System.Globalization.CultureInfo.InvariantCulture, out b[i]) && double.IsFinite(b[i]);
+                if (!ok) continue;
+                if (box is null) box = b;
+                else
+                    for (int i = 0; i < 3; i++) { box[i] = Math.Min(box[i], b[i]); box[i + 3] = Math.Max(box[i + 3], b[i + 3]); }
+            }
+            if (box is null) return unknown;
+            double extent = Math.Max(box[3] - box[0], Math.Max(box[4] - box[1], box[5] - box[2])) * modelScale;
+            if (!(extent > 0)) return unknown;
+            double fit = Math.Min(1, 2.0 * StasisPodRadiusWorld * HeldBossFillOfOrb / extent);
+            double middleUp = -(box[2] + box[5]) / 2 * modelScale * fit;
+            double reach = Math.Max(0, Math.Max(-box[1], box[4])) * modelScale * fit;
+            // A box no model has (not a number, without size, or lying far from its own origin) is no measure: the
+            // middle goes to the client as the orb's height and the reach decides how far out the boss stands.
+            if (!((float)fit > 0) || !(Math.Abs(middleUp) <= HeldBossFitLimitWorld) || !(reach <= HeldBossFitLimitWorld))
+                return unknown;
+            return ((float)fit, (float)middleUp, (float)reach);
+        });
+    }
+
+    /// <summary>The meshes an .ao draws: its <c>skin</c> lines, or those of the .ao it extends when it has none.</summary>
+    static List<string> AnimatedObjectSkins(string ao)
+    {
+        for (int depth = 0; depth < 8 && ReadClientText(ao.EndsWith(".ao", StringComparison.OrdinalIgnoreCase) ? ao : ao + ".ao")
+                 is { } text; depth++)
+        {
+            var skins = Regex.Matches(text, @"(?m)^\s*skin\s*=\s*""([^""]+)""").Select(m => m.Groups[1].Value).ToList();
+            if (skins.Count > 0) return skins;
+            var parent = Regex.Match(text, @"extends\s+""([^""]+)""");
+            if (!parent.Success || parent.Groups[1].Value.Equals("Metadata/Parent", StringComparison.OrdinalIgnoreCase)) break;
+            ao = parent.Groups[1].Value;
+        }
+        return [];
+    }
+
+    /// <summary>A client text file from the game pack, or null when the pack is missing, does not hold its type or can't
+    /// be read (a boss whose files can't be read gets the default fit).</summary>
+    static string? ReadClientText(string path)
+    {
+        if (!GameServer.Data.Ggpk.GamePack.Covers(path) || !File.Exists(GameServer.Data.Ggpk.GamePack.DefaultFile)) return null;
+        try
+        {
+            return GameServer.Data.Ggpk.GamePack.Default.TryRead(path) is { } data
+                ? GameServer.Data.Terrain.TerrainText.Decode(data) : null;
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or NotSupportedException or UnauthorizedAccessException)
+        {
+            Console.WriteLine($"[maven] Crucible could not read {path} from the game pack: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>Gives each boss whose emerge has ended its own entrance grace back, wherever the area keeps it (a dormant
+    /// boss too); only a boss gone from both is dropped without it. Under the state's gate.</summary>
+    static void EndCrucibleEmerges(GameArea area, CrucibleState state, double now)
+    {
+        for (int i = state.Emerging.Count - 1; i >= 0; i--)
+        {
+            var (id, grace, ends) = state.Emerging[i];
+            if (ends > now) continue;
+            if (FindCrucibleBoss(area, id, out var boss)) EndEmergeGrace(boss, grace);
+            state.Emerging.RemoveAt(i);
+        }
+    }
+
+    /// <summary>Puts back the grace the boss had before its break-out, unless the grace has been turned off since: a
+    /// change to false stays.</summary>
+    static void EndEmergeGrace(SpawnedMonster boss, bool grace)
+    {
+        if (boss.EntranceGrace) boss.EntranceGrace = grace;
+    }
+
+    /// <summary>What asks for a break-out: the click on the centre, a kill, or the hub tick.</summary>
+    enum CrucibleRelease { Click, Kill, Tick }
+
+    /// <summary>Breaks bosses picked at random (the arena's own random) out of their pods. Decided under one hold of the
+    /// gate from the state and the arena's living bosses, so two callers at once never fill the same gap: the opening
+    /// still owed (any caller pays it: every waiting boss with <see cref="CrucibleState.ReleaseAll"/>, else as many as
+    /// bring the living up to 3), else up to 3 living (a kill, or the tick's count), else one when the timer is due (the
+    /// tick). The pod fades out, the boss shows the emerge effect and fights once it is out, and a spawnDirection line
+    /// runs from its orb to it. Every break-out starts the timer over from the arena's clock; with nobody in the arena
+    /// nothing changes and whatever is due stays due. With <paramref name="skipIfBusy"/> (the tick) a taken gate means
+    /// "next tick".</summary>
+    static async Task<int> ReleaseNextCrucibleBosses(Player player, CrucibleState state, CrucibleRelease reason,
+        bool skipIfBusy = false)
+    {
+        if (state.Completed || _unloaded) return 0;
+        var picked = new List<string>();
+        // Each break-out's sends, made once all of the server's state is set: a send that fails leaves no boss frozen,
+        // uncounted or with a pod no one removes.
+        var fades = new List<uint>();
+        var dressings = new List<(uint Id, SpawnedMonster Boss, byte[] Equipment)>();
+        var lines = new List<((int X, int Y) From, float Scale, float Rotation)>();
+        bool used = false, opening = false, all = false;
+        int stillStaged = 0;
+        Player? live = null;
+        if (skipIfBusy) { if (!state.Gate.Wait(0)) return 0; }
+        else await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Completed || _unloaded || state.StagedBosses.Count == 0) return 0;
+            // The caller may have left while this waited (the click's sends, a kill queued on the gate): the arena's own
+            // area, clock and peers, through whoever still stands in it; nobody there, nothing changes.
+            if ((live = CrucibleRunner(player, state)) is null) return 0;
+            var area = live.Area;
+            double now = global::Game.AreaTime(live);
+            int living = state.BossIds.Count(id => CrucibleBossAlive(area, id));
+            opening = state.OpeningPending;
+            all = opening && state.ReleaseAll;
+            int wanted = all ? state.StagedBosses.Count
+                : opening || reason != CrucibleRelease.Click && living < CrucibleBossesOut ? CrucibleBossesOut - living
+                : reason == CrucibleRelease.Tick && now >= state.NextReleaseAt ? 1
+                : 0;
+            var rng = global::Game.AreaRng(live);
+            while (picked.Count < wanted && state.StagedBosses.Count > 0)
+            {
+                int slot = state.StagedBosses.Keys.ElementAt(rng.Next(state.StagedBosses.Count));
+                var staged = state.StagedBosses[slot];
+                // Looked up in the arena before the slot goes: a boss dead or gone from it is used up with its slot.
+                var boss = FindCrucibleBoss(area, staged.Id, out var found) && CrucibleBossAlive(area, staged.Id) ? found : null;
+                state.StagedBosses.Remove(slot);
+                used = true;
+                if (staged.Pod != 0)
+                {
+                    fades.Add(staged.Pod);
+                    state.ReleaseEffects.Add(new(staged.Pod, state.Center, now + StasisPodFadeSeconds, StasisPodType));
+                }
+                if (boss is null) continue;
+                // Out of harm until the emerge ends: the hub tick gives its own grace back then.
+                boss.EntranceGrace = true;
+                state.Emerging.Add((staged.Id, staged.Grace, now + StasisEmergeSeconds));
                 boss.NonBlocking = false;
                 boss.ScriptHeld = false;
-                boss.BusyUntil = now;
-                player.Area.Buffs.Clear(staged.Id, AtlasBosses.MavenStasisBuffRow, staged.Id);
+                boss.NonTargetable = false;
+                global::Game.SetStats(live, staged.Id, FreedBossStats);
+                boss.BusyUntil = now + StasisEmergeSeconds;
+                // Out of stasis (its client look goes with the buff), the emerge shown for the moment it takes on a
+                // display buff that ends on its own.
+                area.Buffs.Clear(staged.Id, AtlasBosses.MavenStasisBuffRow, staged.Id);
+                if (BuffRows.Find(VisualDisplayBuff) is var display and not 0)
+                    area.Buffs.Set(staged.Id, new(display, staged.Id,
+                        U68: Buff.Seconds(StasisEmergeSeconds), Visual: StasisEmergeVisual));
+                // The record later joiners, re-shows and wakes are sent: without the stasis variables, and with its
+                // worn armour back, which an awake boss is also sent now (one asleep gets it when it wakes:
+                // SharedMonsters' wake sends its record's equipment).
+                if (live.Instance?.World.MonsterOrigins.TryGetValue(staged.Id, out var origin) == true)
+                {
+                    bool dress = boss.Variety?.Weapons is { } gear && gear.Any(StasisBarredPiece);
+                    var freed = origin.Object with
+                    {
+                        Variables = [.. origin.Object.Variables.Where(v => !StasisVariableHashes.Contains(v.Hash))],
+                        Equipped = dress ? boss.Variety!.Weapons : origin.Object.Equipped,
+                    };
+                    live.Instance.World.MonsterOrigins[staged.Id] = origin with { Object = freed };
+                    if (dress && InstanceEntities.MonsterEquipmentUpdate(staged.Id, freed) is { } equipment)
+                        dressings.Add((staged.Id, boss, equipment));
+                }
                 state.BossIds.Add(staged.Id);
-                spawnedCount++;
-                await CampaignBossHelpers.SpawnTimedEffect(player, state.ReleaseEffects, boss.Walk.Position(now),
-                    CrucibleReleaseArt, now + 1.5);
+                picked.Add($"{boss.Variety?.Id} 0x{staged.Id:x} slot {slot}");
+                // It already stands in front of its orb, where its body is drawn back to: a spawnDirection streak runs
+                // from the orb to it.
+                var at = boss.Walk.Position(now);
+                float dx = at.X - staged.Orb.X, dy = at.Y - staged.Orb.Y;
+                float length = MathF.Sqrt(dx * dx + dy * dy);
+                if (length > 0)
+                    lines.Add((staged.Orb, length * WorldUnitsPerCell / SpawnDirectionLengthWorld, MathF.Atan2(dx, -dy)));
             }
-            if (spawnedCount > 0 || state.NextBossIndex < state.PendingBosses.Count)
-                state.NextReleaseAt = global::Game.AreaTime(player) + CrucibleReleaseSeconds;
+            if (picked.Count > 0)
+            {
+                state.NextReleaseAt = now + CrucibleReleaseSeconds;
+                // Paid only by bosses that really broke out: one found dead in its pod leaves it owed.
+                if (opening) state.OpeningPending = false;
+            }
+
+            // Every send after an await goes through whoever stands in the arena at that moment, and each player's send
+            // checks at its gate that they still stand there: a player who leaves mid-release gets nothing meant for it.
+            foreach (uint pod in fades)
+            {
+                if (CrucibleRunner(live, state) is not { } runner) break;
+                var fade = InstanceEntities.TransitionableUpdate(pod, StasisPodTransitionableIndex, 2);
+                string log = $"0x02bc MavenStasisPod 0x{pod:x} transition 1->2 (fadeout)";
+                await ForArenaPeers(runner, state, "break-out (pod fade)",
+                    peer => SendRecordForArena(peer, state, pod, fade, log));
+            }
+            foreach (var (id, boss, equipment) in dressings)
+            {
+                if (CrucibleRunner(live, state) is not { } runner) break;
+                string log = $"0x02bc monster 0x{id:x} equipment (out of stasis)";
+                await ForArenaPeers(runner, state, "break-out (armour)",
+                    peer => SendRecordForArena(peer, state, id, equipment, log, () => !boss.Asleep));
+            }
+            foreach (var (from, scale, rotation) in lines)
+            {
+                if (_unloaded || CrucibleRunner(live, state) is not { } runner) break;
+                await SpawnReleaseLine(runner, state, now + SpawnDirectionSeconds, from, scale, rotation);
+            }
         }
         finally
         {
-            state.Gate.Release();
+            stillStaged = state.StagedBosses.Count;
+            ReleaseCrucibleGate(state);
         }
-        if (spawnedCount > 0 && announceDialog)
-            await PlayMavenDialog(player, "MavenReleaseBossIntoArena");
+        int spawnedCount = picked.Count;
+        if (spawnedCount > 0)
+            Console.WriteLine($"[maven] Crucible break-out ({(opening ? all ? "opening, all at once" : "opening" : reason.ToString().ToLowerInvariant())}): {string.Join(", ", picked)}; {stillStaged} still in pods");
+        if (state.Retired) return spawnedCount;
+        // The keystone or mod line plays on the release-all opening; every other break-out has her release line.
+        if (spawnedCount > 0)
+            foreach (var peer in ArenaPeers(live!, state))
+            {
+                if (!InArena(peer, state)()) continue;
+                try { await PlayMavenDialog(peer, all ? "MavenKeystoneSummonBosses" : "MavenReleaseBossIntoArena"); }
+                catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
+                catch (Exception ex) { LogCruciblePeerFailure("release line", peer, ex); }
+            }
+        // Every waiting boss found dead or gone: nothing else would end the fight.
+        if (used && spawnedCount == 0) await CompleteCrucibleIfCleared(live!, state, skipIfBusy);
         return spawnedCount;
     }
 
-    /// <summary>The invitation a <c>MavenHub</c> run stands: the map item's own, else the Atlas fight whose turn it is
-    /// by the quest flags, ready or not.</summary>
+    /// <summary>A spawnDirection line from a freed boss's orb to where it stands, for every player in the arena; the hub tick removes it at
+    /// <paramref name="ends"/>. Under the gate.</summary>
+    static async Task SpawnReleaseLine(Player runner, CrucibleState state, double ends, (int X, int Y) from, float scale,
+        float rotation)
+    {
+        uint id = runner.TakeObjectId();
+        var line = new EffectObject(from.X, from.Y, CrucibleReleaseArt)
+        {
+            Scale = scale,
+            Rotation = rotation,
+            Flags0 = EffectObject.FixedRotation,
+        };
+        var blob = line.Blob();
+        state.ReleaseEffects.Add(new(id, from, ends, CrucibleReleaseArt, scale));
+        if (!await CreateForArena(runner, state, id,
+                () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob), null, wake: true))
+            state.ReleaseEffects.RemoveAll(fx => fx.Id == id);
+    }
+
+    /// <summary>The invitation a <c>MavenHub</c> run stands: the map item's own, else the Atlas fight whose turn it is by
+    /// the quest flags, ready or not.</summary>
     static MapBossFights.Invitation? InvitationFor(Player player, int itemRow) =>
         (itemRow > 0 ? MapBossFights.Current.InvitationOf(itemRow) : null)
         ?? ActiveAtlasFight(player.Character.LeagueQuestFlags);
+
+    static byte CrucibleAreaLevel(MapBossFights.Invitation? fight) => (byte)Math.Clamp(fight?.AreaLevel ?? 73, 68, 85);
 
     /// <summary>Resolves the boss MonsterVarieties to spawn inside <c>MavenHub</c>: the bosses of the player's
     /// witnessed Atlas maps for <c>Atlas1..5</c> (only those witnessed, even if fewer than required), or the fight's
@@ -1471,34 +2637,31 @@ public static class MavenWitnessing
             return;
         int livingBosses;
         bool pending;
-        // BossIds and NextBossIndex change under the gate (ReleaseNextCrucibleBosses); read and change them there too,
-        // and release the gate before releasing more bosses or completing the fight, which take it again.
+        // BossIds and StagedBosses change under the gate (ReleaseNextCrucibleBosses); read and change them there too,
+        // and release the gate before releasing more bosses or completing the fight, which take it again. The count reads
+        // the arena's own area: the killer may have left while this waited.
         await state.Gate.WaitAsync();
         try
         {
-            if (state.Completed || monster.ObjectId == 0 || !state.BossIds.Remove(monster.ObjectId)) return;
-            livingBosses = state.BossIds.Count(id =>
-                player.Area.Monsters.TryGetValue(id, out var boss) && global::Game.MonsterLiving(boss));
-            pending = state.NextBossIndex < state.PendingBosses.Count;
+            if (state.Completed || monster.ObjectId == 0) return;
+            // Already taken off by the hub tick's count: its own break-out or completion never waits for the gate and
+            // may have lost it to this hold, so this kill still runs the same recount and release-or-complete (both
+            // recount under the gate, so running twice is harmless). Any other monster's death changes nothing here.
+            if (!state.BossIds.Remove(monster.ObjectId) && !state.CountedDead.Remove(monster.ObjectId)) return;
+            // The kill's own position wins over the count's, which guessed among the deaths it saw at once.
+            state.LastDeathAt = (monster.X, monster.Y);
+            var area = state.Instance.World.Area;
+            livingBosses = state.BossIds.Count(id => CrucibleBossAlive(area, id));
+            pending = state.StagedBosses.Count > 0;
         }
-        finally { state.Gate.Release(); }
-        if (pending)
-        {
-            int released = 0;
-            if (livingBosses == 0)
-                released = await ReleaseNextCrucibleBosses(player, state, 1, announceDialog: true);
-            if (released > 0 || livingBosses > 0) return;
-            await state.Gate.WaitAsync();
-            try
-            {
-                if (state.Completed || state.NextBossIndex < state.PendingBosses.Count) return;
-                livingBosses = state.BossIds.Count(id =>
-                    player.Area.Monsters.TryGetValue(id, out var boss) && global::Game.MonsterLiving(boss));
-            }
-            finally { state.Gate.Release(); }
-        }
+        finally { ReleaseCrucibleGate(state); }
+        // Keep 3 out: a boss that dies with fewer than 3 left alive lets another break out at once. The release counts the
+        // living again under its own hold of the gate: two kills at once, or a kill and the timer, fill one gap.
+        if (pending && livingBosses < CrucibleBossesOut
+            && await ReleaseNextCrucibleBosses(player, state, CrucibleRelease.Kill) > 0)
+            return;
         if (livingBosses > 0) return;
-        await CompleteCrucibleFight(player, state, (monster.X, monster.Y));
+        await CompleteCrucibleIfCleared(player, state);
     }
 
     // The fight an invitation's portals open, fixed when Kirac opens them: the arena stands these bosses however the
@@ -1609,132 +2772,358 @@ public static class MavenWitnessing
         return (mods.ExplicitMods.Count, quantity);
     }
 
-    internal static async Task CompleteCrucibleFight(Player player, CrucibleState state, (int X, int Y) dropAt)
+    /// <summary>With <paramref name="skipIfBusy"/> (the hub tick, which must not wait) a taken gate means "look again at
+    /// the next count": the fight stays uncompleted until then.</summary>
+    internal static async Task CompleteCrucibleFight(Player player, CrucibleState state, (int X, int Y) dropAt,
+        bool skipIfBusy = false)
     {
-        // Two last bosses dying at once both reach here: only one completes the fight.
-        await state.Gate.WaitAsync();
+        // Two last bosses dying at once both reach here: only one completes the fight. It completes for whoever stands in
+        // the arena then (the killer may have left meanwhile); with nobody there it waits for the hub tick of the next.
+        Player? live;
+        List<Player> peers;
+        if (skipIfBusy) { if (!state.Gate.Wait(0)) return; }
+        else await state.Gate.WaitAsync();
         try
         {
-            if (state.Completed) return;
+            if (state.Completed || _unloaded || (live = CrucibleRunner(player, state)) is null) return;
+            // Reward is still RewardUndecided: nothing to claim until the completion below decides whether there is a
+            // first-clear reward. Completed last: a save reads the rest only once it is set.
+            state.LootAt = dropAt;
+            state.OwedLoot = null;
+            Volatile.Write(ref state.LootPutDown, 0);
+            lock (state.LootUnshown) state.LootUnshown.Clear();
+            state.LootOwed = true;
             state.Completed = true;
+            SaveCrucible(state);
+            // Who won it: the players in the arena as it completes, taken under the gate before any await.
+            peers = InstancePeers(live).ToList();
         }
-        finally { state.Gate.Release(); }
+        finally { ReleaseCrucibleGate(state); }
+        if (state.Retired) return;
+        // Completed is set and the reward undecided; whatever below throws, the reward and the loot are not lost: an
+        // unsettled reward falls back to claimable (the claim grants the first-clear reward only to a player still
+        // missing its flag, so it can give nothing undue), and loot still owed waits for the next hub tick.
+        bool rewardSettled = false, deviceSynced = false;
+        player = live;
+        try
+        {
+            var fight = state.Fight;
+            var run = global::Game.MapRunOf(player);
+            string? owner = run?.Owner;
+            var (explicitMods, quantity) = InvitationRolls(run?.Mods ?? MapMods.None);
+            bool ownerPresent = false;
+            bool anyFirstClear = false;
+
+            foreach (var peer in peers)
+            {
+                try
+                {
+                    string peerName = CharacterName(peer);
+                    if (!string.IsNullOrEmpty(owner) && string.Equals(owner, peerName, StringComparison.OrdinalIgnoreCase))
+                        ownerPresent = true;
+                    var lqfs = peer.Character.LeagueQuestFlags;
+                    bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);
+                    anyFirstClear |= firstClear;
+
+                    await ApplyCrucibleBaseCompletion(peer);
+                    if (!string.IsNullOrEmpty(peerName)) lock (state.CompletedPeers) state.CompletedPeers.Add(peerName);
+                    if (fight is not null && _invitationAchievements.TryGetValue(fight.Id, out var achievements))
+                    {
+                        if (quantity >= InvitationAchievementQuantityPct)
+                            foreach (string id in achievements.Won) await global::Game.AwardAchievementItem(peer, id);
+                        if (explicitMods >= InvitationAchievementExplicitMods)
+                            foreach (string id in achievements.Counted)
+                                await global::Game.AdvanceAchievementCounter(peer, id);
+                    }
+                }
+                catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
+                catch (Exception ex) { LogCruciblePeerFailure("completion (base progress)", peer, ex); }
+            }
+            if (fight is { CompleteLeagueFlag: > 0 } && !string.IsNullOrEmpty(owner) && !ownerPresent)
+                anyFirstClear = true;
+
+            Interlocked.CompareExchange(ref state.Reward, anyFirstClear ? RewardClaimable : RewardNone, RewardUndecided);
+            rewardSettled = true;
+            SaveCrucible(state);
+
+            // The device follows the settled claim, for whoever stands in the arena now (a player who entered during
+            // the work above included); a throw before this leaves it to the finally below.
+            await SyncCrucibleDevice(player, state, "completed", skipIfBusy);
+            deviceSynced = true;
+
+            // The winners keep their Atlas refresh wherever they stand; a player who entered meanwhile is in the arena's
+            // list now. The arena's flags and Maven's lines go only to a player still in the arena at that send.
+            foreach (var peer in peers.Union(ArenaPeers(player, state)))
+            {
+                try
+                {
+                    if (InArena(peer, state)()) await FlushQuestFlags(peer, "Maven Crucible complete");
+                    await AtlasFeature.SyncTreeFlags(peer);
+                    await AtlasFeature.Refresh(peer);
+                    if (!InArena(peer, state)()) continue;
+                    // Estimated from the lines' words (MavenDialog names no trigger): "We've won! The Atlas is ours." only
+                    // ends The Atlas (Atlas5); every other arena ends on her outro, then her prompt to bring more
+                    // ("Go get more." .. "Now go retrieve more challengers for the next round!").
+                    if (fight?.Id == "Atlas5") await PlayMavenDialog(peer, "MavenAllBossesDead");
+                    else
+                    {
+                        await PlayMavenDialog(peer, "MavenOutroMultiBossArena");
+                        await PlayMavenDialog(peer, "MavenPostfightPrompt");
+                    }
+                }
+                catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
+                catch (Exception ex) { LogCruciblePeerFailure("completion (flags and lines)", peer, ex); }
+            }
+
+            await DropCrucibleLoot(player, state, skipIfBusy);
+        }
+        finally
+        {
+            if (!rewardSettled)
+            {
+                Interlocked.CompareExchange(ref state.Reward, RewardClaimable, RewardUndecided);
+                SaveCrucible(state);
+            }
+            if (state.LootOwed && !state.Retired) state.LootWaiting = true;
+            // The completion broke off before the device heard of it: it still shows the fight (state 1, not usable)
+            // while the server holds the reward claimable, so bring it in line now.
+            if (!deviceSynced)
+            {
+                try { await SyncCrucibleDevice(player, state, "completion broke off", skipIfBusy); }
+                catch (Exception ex) { Console.WriteLine($"[maven] Crucible device sync after a failed completion failed: {ex}"); }
+            }
+        }
+    }
+
+    /// <summary>Drops the completion's loot once (<see cref="CrucibleState.LootOwed"/>): the Crescent Splinters and, in
+    /// Void3, the Cortex. The completion work awaits peer sends and the Maven's lines, so the player it started through
+    /// may have left by now: the drop goes into the arena's own instance, through whoever stands in it at that moment;
+    /// with nobody there the loot stays owed and the hub tick of the next player drops it. Everything that decides what
+    /// lands in the arena (the loot rule, the rolls, the arena's random, the snapped position) is read under the gate from
+    /// a player standing in it, before any await; showing the items comes after (<see cref="ShowCrucibleLoot"/>), and
+    /// a call with nothing owed only shows what is not shown yet. With <paramref name="skipIfBusy"/> (the tick) a taken
+    /// gate means "next tick".</summary>
+    static async Task DropCrucibleLoot(Player preferred, CrucibleState state, bool skipIfBusy = false)
+    {
+        Player? runner;
+        Exception? failure = null;
+        // A taken gate leaves the loot to the next tick, which drops only what is marked waiting.
+        if (skipIfBusy) { if (!state.Gate.Wait(0)) { state.LootWaiting = true; return; } }
+        else await state.Gate.WaitAsync();
+        try
+        {
+            if (state.Retired || _unloaded) return;
+            bool unshown;
+            lock (state.LootUnshown) unshown = state.LootUnshown.Count > 0;
+            // Nothing owed and nothing to show (dropped and shown by another hold): no tick need look again.
+            if (!state.LootOwed && !unshown) { state.LootWaiting = false; return; }
+            // Nobody there: the hub tick of whoever enters next drops it (LootWaiting, so the tick never drops it
+            // ahead of a completion still playing its lines).
+            if ((runner = CrucibleRunner(preferred, state)) is null) { state.LootWaiting = true; return; }
+            if (state.LootOwed) failure = PutDownCrucibleLoot(runner, state);
+        }
+        finally { ReleaseCrucibleGate(state); }
+        await ShowCrucibleLoot(runner, state);
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failure);
+    }
+
+    /// <summary>Puts the owed loot on the arena's ground, under the gate and without an await. Returns what stopped it
+    /// short, if anything: the rest stays owed for the hub tick, and what reached the ground is shown all the same.</summary>
+    static Exception? PutDownCrucibleLoot(Player runner, CrucibleState state)
+    {
+        var arena = state.Instance;
+        try
+        {
+            // Rolled once: a roll that throws leaves the loot owed (the completion's finally, or the tick, tries again),
+            // and a retry after a failed put-down places what is left of the same rolls.
+            var items = state.OwedLoot;
+            if (items is null)
+            {
+                items = RollCrucibleLoot(runner, state, state.LootAt);
+                // Items down and no list: the list went with a reload (RestoreCrucible). This roll stands in for it,
+                // less as many items as already lie on the ground.
+                items.RemoveRange(0, Math.Min(Volatile.Read(ref state.LootPutDown), items.Count));
+                state.OwedLoot = items;
+            }
+            try
+            {
+                // Each item leaves the owed list as it reaches the ground: one already there never drops twice.
+                while (items.Count > 0)
+                {
+                    var (ground, log) = items[0];
+                    uint id = arena.Ground.Add(ground, runner);
+                    items.RemoveAt(0);
+                    Interlocked.Increment(ref state.LootPutDown);
+                    // 0: taken on the way down (GameEvents.ClaimGroundItem), nothing lies there to show.
+                    if (id != 0) lock (state.LootUnshown) state.LootUnshown.Add((id, log));
+                }
+                state.OwedLoot = null;
+                state.LootOwed = false;
+                return null;
+            }
+            catch (Exception ex) { return ex; }
+            finally
+            {
+                // Waiting until the tick has seen every item in the area's records (ShowCrucibleLoot), and not before
+                // the caller has shown them itself.
+                Volatile.Write(ref state.LootRetryAt, CrucibleRetryTime(runner, state));
+                state.LootWaiting = true;
+                SaveCrucible(state);
+            }
+        }
+        catch (Exception ex) { return ex; }
+    }
+
+    /// <summary>Shows the loot that lies on the arena's ground and is not in the area's records yet, the way every
+    /// other drop is shown (<c>Game.PresentDrops</c>): one create that the area keeps and gives to each player there
+    /// and to each who enters later, whoever it went through. A create sent to each player on their own would leave
+    /// the records with the last one's alone. An item leaves <see cref="CrucibleState.LootUnshown"/> only once the
+    /// records hold it or it is gone from the ground (picked up), so one whose player left on the way, or whose
+    /// module was reloaded, is shown by a later hub tick: an item on the ground and not in the records reaches
+    /// nobody, not even a player who enters afterwards.</summary>
+    static async Task ShowCrucibleLoot(Player preferred, CrucibleState state)
+    {
+        // An unloaded module shows nothing more: the next load takes these items up from the saved state.
+        if (_unloaded || state.Retired) return;
+        // One pass at a time; the tick comes back for whatever this one leaves.
+        if (Interlocked.CompareExchange(ref state.LootShowing, 1, 0) != 0) { state.LootWaiting = true; return; }
+        try
+        {
+            List<(uint Id, string Log)> pending;
+            lock (state.LootUnshown) pending = [.. state.LootUnshown];
+            if (pending.Count == 0) { LootSettled(state); return; }
+            // Nobody there: the hub tick of whoever enters next shows them.
+            if (CrucibleRunner(preferred, state) is not { } viewer) { state.LootWaiting = true; return; }
+            var ground = state.Instance.Ground;
+            var drops = new List<(uint Id, WorldItemObject Item, string Log)>();
+            foreach (var (id, log) in pending)
+                if (ground.Get(id) is { } item && !viewer.Area.Objects.Has(id)) drops.Add((id, item, log));
+            if (drops.Count != pending.Count)
+            {
+                // Only what this pass looked at: an item put down meanwhile stays for the next.
+                lock (state.LootUnshown)
+                    state.LootUnshown.RemoveAll(e => pending.Exists(p => p.Id == e.Id) && !drops.Exists(d => d.Id == e.Id));
+                SaveCrucible(state);
+            }
+            if (drops.Count == 0) { LootSettled(state); return; }
+            // The records take a create in the area's frame: the tick looks again a second on, and by then finds these
+            // there (nothing more to do) or shows them once more.
+            Volatile.Write(ref state.LootRetryAt, CrucibleRetryTime(viewer, state));
+            state.LootWaiting = true;
+            // A connection that ended under the send: PresentDrops has given the rest to the area before it throws, or
+            // they stay in LootUnshown for the tick.
+            try { await global::Game.PresentDrops(viewer, drops); }
+            catch (Exception ex) when (IsOutputFailure(viewer, ex)) { }
+        }
+        finally { Volatile.Write(ref state.LootShowing, 0); }
+    }
+
+    /// <summary>No tick need look at the loot again once nothing is owed and nothing waits to be shown. Read with the
+    /// list held: an item put down under a show pass keeps the tick looking.</summary>
+    static void LootSettled(CrucibleState state)
+    {
+        lock (state.LootUnshown)
+            if (state.LootUnshown.Count == 0 && !state.LootOwed) state.LootWaiting = false;
+    }
+
+    /// <summary>What the completion drops at <paramref name="at"/>, rolled from <paramref name="runner"/>, a player standing
+    /// in the arena: the Crescent Splinters, in stacks, and Void3's Cortex. No await and no write to the ground: the
+    /// caller holds the gate and puts them down. Empty where the league's rules allow no loot.</summary>
+    static List<(WorldItemObject Ground, string Log)> RollCrucibleLoot(Player runner, CrucibleState state, (int X, int Y) at)
+    {
+        var items = new List<(WorldItemObject, string)>();
+        if (!GameEvents.AllowsLoot(runner)) return items;
         var fight = state.Fight;
-        var run = global::Game.MapRunOf(player);
-        string? owner = run?.Owner;
-        var (explicitMods, quantity) = InvitationRolls(run?.Mods ?? MapMods.None);
-        bool ownerPresent = false;
-        bool anyFirstClear = false;
-        var peers = InstancePeers(player);
-
-        foreach (var peer in peers)
+        var rng = AreaRng(runner);
+        var pos = runner.Layout.Near(at);
+        if (ItemsFor(runner).Find(CrescentSplinterId) is { Supported: true } type)
         {
-            try
+            int baseCount = fight?.Id switch
             {
-                string peerName = CharacterName(peer);
-                if (!string.IsNullOrEmpty(owner) && string.Equals(owner, peerName, StringComparison.OrdinalIgnoreCase))
-                    ownerPresent = true;
-                var lqfs = peer.Character.LeagueQuestFlags;
-                bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);
-                anyFirstClear |= firstClear;
-
-                await ApplyCrucibleBaseCompletion(peer);
-                if (!string.IsNullOrEmpty(peerName)) state.CompletedPeers.Add(peerName);
-                if (fight is not null && _invitationAchievements.TryGetValue(fight.Id, out var achievements))
-                {
-                    if (quantity >= InvitationAchievementQuantityPct)
-                        foreach (string id in achievements.Won) await global::Game.AwardAchievementItem(peer, id);
-                    if (explicitMods >= InvitationAchievementExplicitMods)
-                        foreach (string id in achievements.Counted)
-                            await global::Game.AdvanceAchievementCounter(peer, id);
-                }
-            }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
-        }
-        if (fight is { CompleteLeagueFlag: > 0 } && !string.IsNullOrEmpty(owner) && !ownerPresent)
-            anyFirstClear = true;
-
-        state.RewardClaimed = !anyFirstClear;
-        int nextSm = anyFirstClear ? 2 : 3;
-        var doneSm = new StateMachineData([nextSm], 0, ["current_state"]);
-
-        if (state.DeviceId != 0)
-        {
-            var update = InstanceEntities.StateMachineUpdate(state.DeviceId, CrucibleStateMachineComponentIndex, doneSm);
-            string log = $"0x02bc MavenBossRushObject 0x{state.DeviceId:x} current_state={nextSm} ({(anyFirstClear ? "claimable" : "complete")})";
-            await global::Game.SendToAreaMembers(peers, peer => global::Game.SendWorldRecord(peer, state.DeviceId, update, log));
-        }
-
-        foreach (var peer in peers)
-        {
-            try
+                "Void5" => (int)CrescentVoid5.Value + rng.Next(2),
+                "Void1" or "Void2" or "Void3" or "Void4" or "Void6" => (int)CrescentVoid.Value + rng.Next(2),
+                "Atlas5" => (ushort)CrescentAtlas5.Value,
+                _ => (ushort)CrescentOther.Value,
+            };
+            double iiq = global::Game.MapModsOf(runner)?.QuantityFactor ?? 1.0;
+            double scaled = baseCount * Math.Max(0.5, iiq) * LeagueFor(runner).Rules.ItemDropMultiplier;
+            int whole = (int)Math.Floor(scaled) + (rng.NextDouble() < scaled - Math.Floor(scaled) ? 1 : 0);
+            int maxStack = Math.Max(1, (int)type.MaxStack);
+            for (int left = Math.Max(1, whole); left > 0; left -= maxStack)
             {
-                await FlushQuestFlags(peer, "Maven Crucible complete");
-                await AtlasFeature.SyncTreeFlags(peer);
-                await AtlasFeature.Refresh(peer);
-                // Estimated from the lines' words (MavenDialog names no trigger): "We've won! The Atlas is ours." only
-                // ends The Atlas (Atlas5); every other arena ends on her outro, then her prompt to bring more
-                // ("Go get more." .. "Now go retrieve more challengers for the next round!").
-                if (fight?.Id == "Atlas5") await PlayMavenDialog(peer, "MavenAllBossesDead");
-                else
-                {
-                    await PlayMavenDialog(peer, "MavenOutroMultiBossArena");
-                    await PlayMavenDialog(peer, "MavenPostfightPrompt");
-                }
+                var item = ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(left, maxStack) };
+                items.Add((new WorldItemObject(pos.X, pos.Y, item), $"Maven Crucible drops {item.StackSize}× Crescent Splinter"));
             }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
         }
-
-        await DropCrescentSplinters(player, fight, dropAt);
-        if (fight?.Id == "Void3" && GameEvents.AllowsLoot(player)
-            && global::Game.RollCortexReward(player, state.AreaLevel, AreaRng(player)) is { } cortex)
-        {
-            var at = player.Layout.Near(dropAt);
-            var ground = new WorldItemObject(at.X, at.Y, cortex.Item);
-            uint id = player.Instance.Ground.Add(ground, player);
-            await global::Game.SendGroundItem(player, id, ground, "The Forgotten drops Cortex", justDropped: true);
-        }
+        if (fight?.Id == "Void3" && global::Game.RollCortexReward(runner, state.AreaLevel, rng) is { } cortex)
+            items.Add((new WorldItemObject(pos.X, pos.Y, cortex.Item), "The Forgotten drops Cortex"));
+        return items;
     }
 
     internal static async Task ClaimCrucibleReward(Player player, CrucibleState state)
     {
-        if (!state.Completed || state.RewardClaimed) return;
-        state.RewardClaimed = true;
-        var fight = state.Fight;
-        var claimedSm = new StateMachineData([3], 0, ["current_state"]);
-        var peers = InstancePeers(player);
-
-        if (state.DeviceId != 0)
+        // The claim and the device's new state together under the gate: a retirement clears the device there.
+        List<Player> peers;
+        await state.Gate.WaitAsync();
+        try
         {
-            var update = InstanceEntities.StateMachineUpdate(state.DeviceId, CrucibleStateMachineComponentIndex, claimedSm);
-            string log = $"0x02bc MavenBossRushObject 0x{state.DeviceId:x} current_state=3 (reward claimed)";
-            await global::Game.SendToAreaMembers(peers, peer => global::Game.SendWorldRecord(peer, state.DeviceId, update, log));
+            if (!state.Completed || state.RewardClaimed || state.Retired || _unloaded) return;
+            // Nobody left in the arena while this waited: the reward stays claimable for the next click.
+            if (CrucibleRunner(player, state) is not { } runner) return;
+            if (Interlocked.CompareExchange(ref state.Reward, RewardNone, RewardClaimable) != RewardClaimable) return;
+            SaveCrucible(state);
+            // Who shares the claim: the players in the arena as it is claimed, taken before any await.
+            peers = InstancePeers(runner).ToList();
+            // A device send that fails leaves the device to the hub tick's catch-up; the reward below is paid anyway.
+            try { await SendCrucibleDeviceState(runner, state, "reward claimed"); }
+            catch (Exception ex) when (IsOutputFailure(runner, ex)) { state.DeviceSyncWaiting = true; }
+            catch (Exception ex)
+            {
+                state.DeviceSyncWaiting = true;
+                Console.WriteLine($"[maven] Crucible device send on the reward claim failed: {ex}");
+            }
         }
+        finally { ReleaseCrucibleGate(state); }
+        var fight = state.Fight;
 
         foreach (var peer in peers)
         {
             try
             {
                 string peerName = CharacterName(peer);
-                if (string.IsNullOrEmpty(peerName) || state.CompletedPeers.Add(peerName))
-                    await ApplyCrucibleBaseCompletion(peer);
+                bool firstSeen;
+                lock (state.CompletedPeers) firstSeen = string.IsNullOrEmpty(peerName) || state.CompletedPeers.Add(peerName);
+                if (firstSeen) await ApplyCrucibleBaseCompletion(peer);
 
                 var lqfs = peer.Character.LeagueQuestFlags;
                 bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);
                 if (firstClear)
                 {
-                    await SetLeagueQuestFlags(peer, [fight!.CompleteLeagueFlag]);
-                    ushort nextRespec = (ushort)Math.Min(ushort.MaxValue, global::Game.AtlasRespecPoints(peer) + 2);
-                    global::Game.SetAtlasRespecPoints(peer, nextRespec);
-                    await AtlasModule.SyncAtlasPassivePoints(peer, $"Maven Crucible {fight.Id} claimed");
+                    // The flag is saved before it is sent. A send that fails leaves it set, and with it nothing
+                    // grants the points again: they go with the flag, not with the send.
+                    try { await SetLeagueQuestFlags(peer, [fight!.CompleteLeagueFlag]); }
+                    finally
+                    {
+                        if (peer.Character.LeagueQuestFlags.Contains(fight!.CompleteLeagueFlag))
+                        {
+                            // The read and the write are one saved step, so a grant made in between is not lost.
+                            Saves.Atomically(() => global::Game.SetAtlasRespecPoints(peer,
+                                (ushort)Math.Min(ushort.MaxValue, global::Game.AtlasRespecPoints(peer) + 2)));
+                            // Told here, so a flag send that failed does not leave the client without its points.
+                            try { await AtlasModule.SyncAtlasPassivePoints(peer, $"Maven Crucible {fight.Id} claimed"); }
+                            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
+                        }
+                    }
                 }
-                await FlushQuestFlags(peer, "Maven Crucible reward claimed");
+                // The reward is the character's wherever it stands; the arena's flags and Maven's line only in the arena.
+                if (InArena(peer, state)()) await FlushQuestFlags(peer, "Maven Crucible reward claimed");
                 await AtlasFeature.SyncTreeFlags(peer);
                 await AtlasFeature.Refresh(peer);
-                if (firstClear)
+                if (firstClear && InArena(peer, state)())
                     await PlayMavenDialog(peer, "MavenPassivesWon");
             }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
+            catch (Exception ex) { LogCruciblePeerFailure("reward claim", peer, ex); }
         }
     }
 
@@ -1742,35 +3131,6 @@ public static class MavenWitnessing
         CrescentVoid = new("maven.crescent_splinters.void_other", 3),
         CrescentAtlas5 = new("maven.crescent_splinters.atlas5", 3),
         CrescentOther = new("maven.crescent_splinters.other", 2);
-
-    static async Task DropCrescentSplinters(Player player, MapBossFights.Invitation? fight, (int X, int Y) at)
-    {
-        if (!GameEvents.AllowsLoot(player)) return;
-        if (ItemsFor(player).Find(CrescentSplinterId) is not { Supported: true } type) return;
-        var rng = AreaRng(player);
-        int baseCount = fight?.Id switch
-        {
-            "Void5" => (int)CrescentVoid5.Value + rng.Next(2),
-            "Void1" or "Void2" or "Void3" or "Void4" or "Void6" => (int)CrescentVoid.Value + rng.Next(2),
-            "Atlas5" => (ushort)CrescentAtlas5.Value,
-            _ => (ushort)CrescentOther.Value,
-        };
-        double iiq = global::Game.MapModsOf(player)?.QuantityFactor ?? 1.0;
-        double scaled = baseCount * Math.Max(0.5, iiq) * LeagueFor(player).Rules.ItemDropMultiplier;
-        int whole = (int)Math.Floor(scaled) + (rng.NextDouble() < scaled - Math.Floor(scaled) ? 1 : 0);
-        int maxStack = Math.Max(1, (int)type.MaxStack);
-        var pos = player.Layout.Near(at);
-        var groundItems = new List<(uint Id, WorldItemObject Ground)>();
-        for (int left = Math.Max(1, whole); left > 0; left -= maxStack)
-        {
-            var item = ItemCatalog.Create(type) with { StackSize = (ushort)Math.Min(left, maxStack) };
-            var ground = new WorldItemObject(pos.X, pos.Y, item);
-            groundItems.Add((player.Instance.Ground.Add(ground, player), ground));
-        }
-        foreach (var (id, ground) in groundItems)
-            await global::Game.SendGroundItem(player, id, ground,
-                $"Maven Crucible drops {ground.Item.StackSize}× Crescent Splinter", justDropped: true);
-    }
 
     // ---- MavenBoss ("The Maven's Game", Ruleset 112) -----------------------------------------------------------------
 
@@ -1913,7 +3273,8 @@ public static class MavenWitnessing
         {
             if (peer.Closed || peer.LeavingArea) continue;
             try { await PlayMavenDialog(peer, "MavenAllPlayersDead"); }
-            catch (Exception ex) when (ex is IOException or SocketException or ObjectDisposedException) { }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
+            catch (Exception ex) { LogCruciblePeerFailure("wipe line", peer, ex); }
         }
     }
 
@@ -1957,6 +3318,15 @@ public static class MavenWitnessing
         }
         return true;
     }
+
+    /// <summary>The arena's "boss" room points in world cells, in order around the centre (so one index is one spot on
+    /// every entry). Empty when the level has none.</summary>
+    static List<(int X, int Y)> CrucibleBossSpots(Player player, (int X, int Y) center) =>
+        (player.Layout.Level?.Records ?? []).SelectMany(record => record.Rooms).Distinct()
+            .SelectMany(room => room.Room.Points.Where(point => point.Name == CrucibleBossPoint)
+                .Select(point => GameServer.Data.Terrain.Generation.AreaObjects.Place(room, point.X, point.Y, point.Angle)))
+            .Select(at => (at.X, at.Y)).Distinct()
+            .OrderBy(at => Math.Atan2(at.Y - center.Y, at.X - center.X)).ToList();
 
     static (int X, int Y) FindCrucibleCenter(Player player)
     {

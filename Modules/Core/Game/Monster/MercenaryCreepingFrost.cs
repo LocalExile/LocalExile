@@ -47,13 +47,14 @@ public static partial class Game
             + Own(Stat.ColdDamagePlusPct) + Own(Stat.ElementalDamagePlusPct)
             + Own(Stat.DamageOverTimePlusPct) + Own(Stat.ColdDamageOverTimePlusPct));
         int extraIncrease = ownIncrease
-            + (int)Math.Round(Get(Stat.AreaDamagePlusPct)
+            + (int)Math.Round((double)Get(Stat.AreaDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
                 + (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0 ? DamageStats.SpellIncrease(Get) : 0)
                 + (trap ? Get(Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct) : 0)
                 + (totem ? Get(Stat.TotemDamagePlusPct) : 0));
         double dps = effects.OverTime(basis, DamageType.Cold, extraIncrease)
             * OverTimeDotCorrection(effects, DamageType.Cold,
-                (double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus));
+                (double)Get(Stat.DotMultiplierPlus) + Get(Stat.ColdDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells));
         double more = 1;
         foreach (uint stat in ColdGroundMore) more *= Math.Max(0, 1 + Own(stat) / 100d);
         if (trap) more *= Math.Max(0, 1 + Get(Stat.SkitterbotsTrapMineDamagePlusPctFinal) / 100d);

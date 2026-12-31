@@ -322,7 +322,8 @@ static class AbyssLich
             var at = player.Layout.Near(((int)Math.Round(chest.X + Math.Cos(angle) * radius), (int)Math.Round(chest.Y + Math.Sin(angle) * radius)));
             var ground = new WorldItemObject(at.X, at.Y, items[i].Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            placed.Add((id, ground, $"Abyssal Lich {chest.Kind} chest drops {items[i].Type.Name} ({items[i].Item.Rarity})"));
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? items[i].Type.Name;
+            placed.Add((id, ground, $"Abyssal Lich {chest.Kind} chest drops {name} ({ground.Item.Rarity})"));
         }
         return placed;
     }

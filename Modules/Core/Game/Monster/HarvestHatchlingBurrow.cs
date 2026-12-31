@@ -41,11 +41,13 @@ internal static class HarvestHatchlingBurrow
         var end = ArenaHazards.Landing(player, monster, origin, aim);
         using var submerged = StagedAttack.Submerge(player, id, monster);
         double opens = start + seconds + fuse;
-        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + emerge.Seconds);
+        double emerging = Game.MonsterBuffedSkillSeconds(monster, emerge, emerge.Seconds);
+        double contact = emerge.Seconds > 0 ? EmergeContact * emerging / emerge.Seconds : EmergeContact;
+        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + emerging);
         var marker = new List<CampaignBossHelpers.TimedEffect>();
         using var cleanup = new StagedAttack(player.Area, area =>
             ArenaHazards.RetireObjects(area, [.. marker.Select(fx => fx.Id)]));
-        await CampaignBossHelpers.SpawnTimedEffect(player, marker, end, Marker, opens + EmergeContact,
+        await CampaignBossHelpers.SpawnTimedEffect(player, marker, end, Marker, opens + contact,
             still: () => MonsterActionCurrent(player, id, monster, action));
         if (!await WaitMonsterActionTime(player, id, monster, action, opens)) return;
         if (!await SendMonsterAction(player, id, monster, action, () =>
@@ -55,7 +57,7 @@ internal static class HarvestHatchlingBurrow
             return InstanceProtocol.ActionStartedNow(id, end.X, end.Y, end.X, end.Y, emerge.SkillId, sequence,
                 player.MonsterOrderFlags, targetObjectId: 0);
         })) return;
-        if (!await WaitMonsterActionTime(player, id, monster, action, opens + EmergeContact)) return;
+        if (!await WaitMonsterActionTime(player, id, monster, action, opens + contact)) return;
         submerged.Dispose();
         cleanup.Dispose();
         if (!await SendMonsterAction(player, id, monster, action, () => InstanceProtocol.InstantAction(id,

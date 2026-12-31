@@ -229,10 +229,106 @@ public static partial class Game
         }
     }
 
-    static IReadOnlyList<ushort> AllocatedClusterNotableGraphIds(Player player) =>
-        player.Character.ClusterPassives.Count == 0 ? []
-            : ClusterJewelStats.AllocatedNotableGraphIds(player,
-                ItemsOf(player).Items(PlayerInventories.PassiveJewels));
+    sealed class ClusterNotableCache
+    {
+        public HashSet<ushort>? ClusterSet;
+        public ushort[] ClusterSnapshot = [];
+        public PlayerInventories? Items;
+        public long ItemChanges = -1;
+        public long AlsoGrantRevision = -1;
+        public long SpecialSkillsRevision = -1;
+        public long ItemExtraModsRevision = -1;
+        public long ItemModsRevision = -1;
+        public long MarkerStatRevision = -1;
+        public bool HardMode;
+        public long DataRevision = -1;
+        public long OverlayRevision = -1;
+        public IReadOnlyList<ushort> Result = [];
+    }
+
+    sealed class PassiveBuffAuraCache
+    {
+        public ushort[] Passives = [];
+        public ushort[] Ascendancy = [];
+        public ushort[] Descendancy = [];
+        public IReadOnlyList<ushort> ClusterNodes = [];
+        public ushort[] JewelNodes = [];
+        public ushort? Forbidden;
+        public bool HardMode;
+        public long DataRevision = -1;
+        public long OverlayRevision = -1;
+        public IReadOnlyList<PassiveBuffAuras.Aura> Result = [];
+    }
+
+    static readonly RuleTable<Player, ClusterNotableCache> ClusterNotableCaches = new();
+    static readonly RuleTable<Player, PassiveBuffAuraCache> PassiveBuffAuraCaches = new();
+
+    static bool SetMatches(HashSet<ushort> set, ushort[] snapshot)
+    {
+        if (set.Count != snapshot.Length) return false;
+        for (int i = 0; i < snapshot.Length; i++)
+            if (!set.Contains(snapshot[i])) return false;
+        return true;
+    }
+
+    static bool ListMatches(IReadOnlyList<ushort> list, ushort[] snapshot)
+    {
+        if (list.Count != snapshot.Length) return false;
+        for (int i = 0; i < snapshot.Length; i++)
+            if (list[i] != snapshot[i]) return false;
+        return true;
+    }
+
+    static IReadOnlyList<ushort> AllocatedClusterNotableGraphIds(Player player)
+    {
+        var clusterPassives = player.Character.ClusterPassives;
+        if (clusterPassives.Count == 0) return [];
+        var items = ItemsOf(player);
+        long itemChanges = items.Changes;
+        long alsoGrantRev = ClusterJewelStats.AlsoGrantHookRevision;
+        long specialSkillsRev = ClusterJewelStats.SpecialSkillsRevision;
+        long itemExtraModsRev = GameEvents.ItemExtraMods.Revision;
+        long itemModsRev = Program.Items.Mods.Revision;
+        long markerStatRev = AtlasClusterPassives.MarkerStatRevision;
+        bool hardMode = LeagueFor(player).HardMode;
+        long dataRev = GameData.Current.Revision;
+        long overlayRev = GameData.OverlayRevision;
+        var cache = ClusterNotableCaches.GetOrCreateValue(player);
+        lock (cache)
+        {
+            if (ReferenceEquals(cache.Items, items) && cache.ItemChanges == itemChanges
+                && cache.AlsoGrantRevision == alsoGrantRev
+                && cache.SpecialSkillsRevision == specialSkillsRev
+                && cache.ItemExtraModsRevision == itemExtraModsRev
+                && cache.ItemModsRevision == itemModsRev
+                && cache.MarkerStatRevision == markerStatRev
+                && cache.HardMode == hardMode
+                && cache.DataRevision == dataRev && cache.OverlayRevision == overlayRev
+                && ReferenceEquals(cache.ClusterSet, clusterPassives)
+                && SetMatches(clusterPassives, cache.ClusterSnapshot))
+                return cache.Result;
+        }
+        var result = ClusterJewelStats.AllocatedNotableGraphIds(player,
+            items.Items(PlayerInventories.PassiveJewels));
+        ushort[] snapshot = [.. clusterPassives];
+        lock (cache)
+        {
+            cache.ClusterSet = clusterPassives;
+            cache.ClusterSnapshot = snapshot;
+            cache.Items = items;
+            cache.ItemChanges = itemChanges;
+            cache.AlsoGrantRevision = alsoGrantRev;
+            cache.SpecialSkillsRevision = specialSkillsRev;
+            cache.ItemExtraModsRevision = itemExtraModsRev;
+            cache.ItemModsRevision = itemModsRev;
+            cache.MarkerStatRevision = markerStatRev;
+            cache.HardMode = hardMode;
+            cache.DataRevision = dataRev;
+            cache.OverlayRevision = overlayRev;
+            cache.Result = result;
+        }
+        return result;
+    }
 
     /// <summary>Zero-allocation fast-out: true only when the character has a passive/ascendancy/descendancy node
     /// with a <c>PassiveSkillBuffs</c> row or any allocated Cluster Jewel passives.</summary>
@@ -265,14 +361,47 @@ public static partial class Game
         bool hardMode = LeagueFor(player).HardMode;
         var clusterNodes = AllocatedClusterNotableGraphIds(player);
         var jewelNodes = Game.JewelAllocatedNodes(player);
-        IReadOnlyList<ushort> ascendancy = (ForbiddenPassives.GrantedFor(player), jewelNodes.Count > 0) switch
+        ushort? forbidden = ForbiddenPassives.GrantedFor(player);
+        long dataRev = GameData.Current.Revision;
+        long overlayRev = GameData.OverlayRevision;
+        var cache = PassiveBuffAuraCaches.GetOrCreateValue(player);
+        lock (cache)
+        {
+            if (cache.HardMode == hardMode && cache.Forbidden == forbidden
+                && cache.DataRevision == dataRev && cache.OverlayRevision == overlayRev
+                && ReferenceEquals(cache.ClusterNodes, clusterNodes)
+                && ListMatches(c.Passives, cache.Passives)
+                && ListMatches(c.MainAscendancy.Allocated, cache.Ascendancy)
+                && SetMatches(c.DescendancyNodes, cache.Descendancy)
+                && ListMatches(jewelNodes, cache.JewelNodes))
+                return cache.Result;
+        }
+        IReadOnlyList<ushort> ascendancy = (forbidden, jewelNodes.Count > 0) switch
         {
             (ushort fg, true) => [.. c.MainAscendancy.Allocated, fg, .. jewelNodes],
             (ushort fg, false) => [.. c.MainAscendancy.Allocated, fg],
             (null, true) => [.. c.MainAscendancy.Allocated, .. jewelNodes],
             (null, false) => c.MainAscendancy.Allocated,
         };
-        return PassiveBuffAuras.For(c.Passives, ascendancy, c.DescendancyNodes, clusterNodes, hardMode);
+        var result = PassiveBuffAuras.For(c.Passives, ascendancy, c.DescendancyNodes, clusterNodes, hardMode);
+        ushort[] passivesSnap = [.. c.Passives];
+        ushort[] ascSnap = [.. c.MainAscendancy.Allocated];
+        ushort[] descSnap = [.. c.DescendancyNodes];
+        ushort[] jewelSnap = jewelNodes.Count == 0 ? [] : [.. jewelNodes];
+        lock (cache)
+        {
+            cache.Passives = passivesSnap;
+            cache.Ascendancy = ascSnap;
+            cache.Descendancy = descSnap;
+            cache.ClusterNodes = clusterNodes;
+            cache.JewelNodes = jewelSnap;
+            cache.Forbidden = forbidden;
+            cache.HardMode = hardMode;
+            cache.DataRevision = dataRev;
+            cache.OverlayRevision = overlayRev;
+            cache.Result = result;
+        }
+        return result;
     }
 
     static bool IsSharedAllyAura(PassiveBuffAuras.Aura aura) =>

@@ -35,7 +35,8 @@ public static partial class Game
         var hit = BossKits.AttackFor(player, variety, m.Level, ExpeditionOrbBurst, attack.SkillId);
         int chaos = GolemData.Skill(SkillsFor(player), ExpeditionOrbBurst, m.Level).Stats
             .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToChaos);
-        var damage = hit.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos, chaos));
+        var damage = MonsterModEffects.ConvertHit(hit.Damage, new DamageConversion()
+            .AddSkill(DamageType.Physical, DamageType.Chaos, chaos));
         return (profile with
         {
             Count = 1, Range = Math.Max(.5, flight), StopOnEnemy = true, Pierce = 0, Chain = 0, HideVisual = false,

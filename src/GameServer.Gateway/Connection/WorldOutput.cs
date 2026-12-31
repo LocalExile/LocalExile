@@ -212,7 +212,7 @@ public sealed class WorldOutput
     int preparedCount;
     long number;
     public bool Started => started;
-    public bool Closed { get { lock (sync) return closed; } }
+    public bool Closed => closed;
     public Task ClosedTask => closedSignal.Task;
 
     public WorldObject NewObject(uint id)

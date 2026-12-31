@@ -94,7 +94,7 @@ public static partial class Game
                     IsHerald: IsHeraldAura(effectId),
                     ArtVariation: artVariation, HideVisual: hideVisual, SourceVisual: sourceVisual, BuffVisual: buffVisual)
                     { FixedManaReservation = reservation.FixedMana, FixedLifeReservation = reservation.FixedLife };
-                candidate = WithCasterAuraStamps(player, candidate, CharacterStatSources(player).Stats);
+                candidate = WithCasterAuraStamps(player, candidate, RawStatSourceValues(player));
                 candidates.Add(stanceSource ? candidate with { StanceOwner = new object() } : candidate);
             }
         }
@@ -102,7 +102,7 @@ public static partial class Game
             ? StanceCatalog.RuntimeEffectId(id, restoredStance) : id).ToArray();
         var admitted = AuraCatalog.Restore(savedAdmissions, candidates, player.Pools, InTown(player));
         var restored = new List<AuraCatalog.Aura>();
-        bool heraldOfDoom = CharacterStatSources(player).Stats.GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0;
+        bool heraldOfDoom = RawStatSourceValues(player).GetValueOrDefault(Stat.KeystoneHeraldOfDoom) != 0;
         foreach (var aura in admitted.OrderByDescending(EternalBlessingAura))
         {
             if (EternalBlessingDisables(player, aura.SkillId)
@@ -1819,7 +1819,7 @@ public static partial class Game
         int masteryRecoveryDivisor = 0;
         double periodicLifePerSecond = 0, periodicEsPerSecond = 0, periodicShieldRegenPerEvasion = 0, piousScaledFactor = 0, piousWardBreakFactor = 0;
         double defenceRegenLifeFactor = 0, defenceRegenEsFactor = 0;
-        Dictionary<uint, int> recoveryStats = [];
+        IReadOnlyDictionary<uint, int> recoveryStats = System.Collections.Frozen.FrozenDictionary<uint, int>.Empty;
         Func<uint, int> RecoveryStat = key => recoveryStats.GetValueOrDefault(key);
         (long Flat, long Percent) timedLifeRegeneration = default;
         int MasteryBaselineStat(uint key) => key switch
@@ -1896,7 +1896,8 @@ public static partial class Game
                 {
                     using var statScope = new PlayerStatScope(player);
                     rates.Stale = false; ratesRead = true;
-                    recoveryStats = CachedPlayerStats(player, out lifeRate, out esFromLifeRate, out timedLifeRegeneration);
+                    recoveryStats = CachedPlayerStatsReadOnly(player, out lifeRate, out esFromLifeRate,
+                        out timedLifeRegeneration);
                     recoverySampleMoving = player.Walk.Moving(AreaTime(player));
                     manaRate = PanelStats.ManaPerMinute(
                         PanelStats.WhileMoving(RecoveryStat, recoverySampleMoving), player.Pools.Mana) / 60;
@@ -2730,6 +2731,7 @@ public static partial class Game
         if (DamageStats.ProhibitedOverTime(DamageType.Fire, Own)) return 0;
         double increased = Combined(Stat.DamagePlusPct) + Combined(Stat.OnWeaponGlobalDamagePlusPct) + Combined(Stat.FireDamagePlusPct) + Combined(Stat.ElementalDamagePlusPct)
             + Combined(Stat.DamageOverTimePlusPct) + Combined(Stat.FireDamageOverTimePlusPct) + Combined(Stat.BurnDamagePlusPct)
+            + Combined(Stat.DamageOverTimePlusPctWithSpells)
             + Combined(Stat.AreaDamagePlusPct) + Combined(Stat.RighteousFireDamagePlusPct);
         double spellMore = 1;
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
@@ -2746,7 +2748,8 @@ public static partial class Game
             dps = Quantities.OfDouble("righteous_fire_burn_dps", dps, RighteousFireBurnDpsInputs,
                 [basis, increased, spellMore]);
         foreach (uint stat in RighteousFireSupportMore) dps *= Math.Max(0, 1 + Own(stat) / 100d);
-        double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus);
+        double dotMultiplier = Combined(Stat.DotMultiplierPlus) + Combined(Stat.FireDotMultiplierPlus)
+            + Combined(Stat.DamageOverTimeMultiplierPlusWithSpells);
         dps = dps * Math.Max(0, 100 + dotMultiplier) / 100;
         return dps
             * DamageStats.ElementalMore(playerStats.GetValueOrDefault(Stat.CombinedElementalDamagePlusPctFinal))

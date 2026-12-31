@@ -14,7 +14,8 @@ public static partial class Game
         if (!m.Hostile || m.Variety?.Id == MapEssences.HorrorMaelstromVariety) return null;
         var own = GolemData.Skill(SkillsFor(player), effect, m.Level).Stats;
         int Get(uint key) => own.GetValueOrDefault(key);
-        int Taken(int perMinute, DamageType type) => (int)Math.Clamp(Math.Round(m.Mods.Effects.OverTime(perMinute, type)
+        int Taken(int perMinute, DamageType type) => (int)Math.Clamp(Math.Round(m.Mods.Effects.OverTime(perMinute, type,
+            m.Effects[MonsterModEffects.FightDamagePlusPct])
             * SigilEnemyDamageFactor(player, m, AreaTime(player))), 0, int.MaxValue);
         (string Type, uint Variation, uint Stat, int Value, uint Radius) ground;
         if (Get(Stat.CyclonePlacesGroundFireDamagePerMinute) is > 0 and var fire)

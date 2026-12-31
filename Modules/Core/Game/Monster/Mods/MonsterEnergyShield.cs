@@ -501,6 +501,7 @@ public static partial class Game
     public static void CleanupDeadMonsterLocked(GameArea area, uint id, SpawnedMonster m, Player? reapHitOwner = null,
         double? reapDamageEnd = null)
     {
+        MonsterSoulEaterDeathLocked(area, id, m, area.Time);
         // A dead body owns no action or pending pull slide: release the executor entry so a later body with the same identity is free.
         m.SlidePending = null;
         // A Predictive walker has no stop frame. Corpse skills can sample the body before
@@ -509,6 +510,8 @@ public static partial class Game
             && ReferenceEquals(m.ActiveArea, area))
             InterruptMonsterWalk(m, area.Time);
         ForgetMonsterAction(area, m);
+        // First: what reads a slain monster from here on takes its whole growth.
+        GrowSlainMonsterBerserking(area, id, m);
         if (m.Variety?.Row == 7783) SanctusShatterShield.Retire(m);
         SettleReapMarksOnDeathLocked(area, m, reapHitOwner, reapDamageEnd);
         UnionOfSoulsDeathLocked(area, id, m);

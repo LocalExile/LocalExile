@@ -399,7 +399,7 @@ public static partial class Game
         CompanionIncomingList(player).Add(incoming);
         // A transient NPC can disappear with the ordering connection before the
         // client sees the swing. Its hold is the attack's own time, not the hit's.
-        if (comp.Companion is null) enemy.BusyUntil = now + attack.Seconds;
+        if (comp.Companion is null) enemy.BusyUntil = now + MonsterBuffedSkillSeconds(enemy, attack, attack.Seconds);
         else HoldForCompanionSwing(player, incoming);
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
         return true;
@@ -433,8 +433,9 @@ public static partial class Game
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
         hit.Sequence = hit.Monster.NextSequence();
-        hit.ContactAt = now + hit.Attack.Seconds * (hit.Attack.Release?.Fraction ?? 0.5);
-        hit.Monster.BusyUntil = now + hit.Attack.Seconds;
+        double seconds = MonsterBuffedSkillSeconds(hit.Monster, hit.Attack, hit.Attack.Seconds);
+        hit.ContactAt = now + seconds * (hit.Attack.Release?.Fraction ?? 0.5);
+        hit.Monster.BusyUntil = now + seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
         if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
@@ -473,18 +474,23 @@ public static partial class Game
                 continue;
             if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
                 hit.Target.Monster.Walk.Position(now), now)) continue;
+            var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack,
+                hit.Target.Monster.Walk.Position(now),
+                hit.Target.EntityId, hit.Sequence);
             if (hit.Target.Companion is { } companion)
             {
                 bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
-                    sequence: hit.Sequence);
+                    sequence: hit.Sequence, onBlocked: splash is null ? null : splash.MarkBlocked);
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, companion.EntityId, hit.Target.Monster.Walk.Position(now), now, hit.Sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+                if (landed && splash is { Blocked: false }) QueueMonsterMeleeSplash(player, splash);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
             {
                 ally.Hit(hit.Enemy, now);
                 GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+                QueueMonsterMeleeSplash(player, splash);
             }
         }
     }
@@ -708,12 +714,19 @@ public static partial class Game
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true,
         bool projectileContact = false, ushort sequence = MonsterActionSequence) =>
         CompanionTakeEnemyHitLocked(player, comp, attacker, source, attack, now, area, actorSource, projectileContact,
-            sequence, out _);
+            sequence, out _, null);
+
+    // A caller that needs to know a blocked hit takes the callback as a required parameter.
+    internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
+        SpawnedMonster source, MonsterAttack attack, double now, Action? onBlocked, bool area = false,
+        bool actorSource = true, bool projectileContact = false, ushort sequence = MonsterActionSequence) =>
+        CompanionTakeEnemyHitLocked(player, comp, attacker, source, attack, now, area, actorSource, projectileContact,
+            sequence, out _, onBlocked);
 
     // hitRolled: the companion passed every refusal that comes before its avoidance and hit rolls.
     static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area, bool actorSource, bool projectileContact,
-        ushort sequence, out bool hitRolled)
+        ushort sequence, out bool hitRolled, Action? onBlocked = null)
     {
         hitRolled = false;
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
@@ -852,6 +865,7 @@ public static partial class Game
         }
         if (blocked)
         {
+            onBlocked?.Invoke();
             CompanionDefences.TryGetValue(comp, out var defence);
             var equipment = defence?.Equipment() ?? default;
             int evasionAtImpact = Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock) > 0 ? CompanionEvasionAt(comp, now) : 0;
@@ -941,7 +955,8 @@ public static partial class Game
         {
             var conversions = new Dictionary<uint, int>();
             AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
-            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+            rolled = MonsterModEffects.ConvertHit(rolled,
+                DamageStats.Conversion(conversions, Stats, attack: true));
         }
         rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         double suppressionFactor = 1;

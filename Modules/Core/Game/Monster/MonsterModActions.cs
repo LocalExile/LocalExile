@@ -193,7 +193,8 @@ public static partial class Game
         if (!TryGetMonsterSkillId(monster, effect, out _))
             return false;
 
-        double duration = durationSeconds ?? ResolveKitDuration(monster, effect) ?? monster.Attack?.Seconds ?? 1.0;
+        double duration = durationSeconds ?? ((ResolveKitAttack(monster, effect) ?? monster.Attack) is { } native
+            ? MonsterBuffedSkillSeconds(monster, native, native.Seconds) : 1.0);
         if (!double.IsFinite(duration) || duration <= 0) duration = 1.0;
         duration = Math.Clamp(duration, 0.1, 30.0);
 
@@ -466,12 +467,12 @@ public static partial class Game
         return true;
     }
 
-    static double? ResolveKitDuration(SpawnedMonster monster, int effect)
+    static MonsterAttack? ResolveKitAttack(SpawnedMonster monster, int effect)
     {
         var kit = monster.Kit;
         for (int i = 0; i < kit.Count; i++)
             if (kit[i].Effect == effect)
-                return kit[i].Attack.Seconds;
+                return kit[i].Attack;
         return null;
     }
 }

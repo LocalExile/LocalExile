@@ -442,7 +442,8 @@ public sealed class HeistCacheEncounter
             var at = player.Layout.Near((box.Cell.X + rng.Next(-4, 5), box.Cell.Y + rng.Next(-4, 5)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player, shared: drop.Type.Quest is null);
-            placed.Add((id, ground, $"Smuggler's Cache drops {drop.Type.Name}"));
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            placed.Add((id, ground, $"Smuggler's Cache drops {name}"));
         }
         return placed;
     }

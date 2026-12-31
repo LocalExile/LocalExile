@@ -135,7 +135,9 @@ public static partial class MapEssences
     static IEnumerable<Player> Members(Player player) => player.Instance.PlayersExcept(player.Id)
         .Prepend(player)
         .Where(c => !c.Closed && !c.LeavingArea && c.Instance == player.Instance).Distinct();
-    static void Keep(Player player, Area area) => player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Monoliths);
+    // Callers hold area.Gate.
+    static void Keep(Player player, Area area) =>
+        player.Instance.ContentState[SaveKey] = JsonSerializer.Serialize(area.Monoliths);
 
     /// <summary>The level the encounter's monsters and spells are built at: the map's own, else the area's.</summary>
     static int AreaLevel(Player conn) =>
@@ -283,14 +285,15 @@ public static partial class MapEssences
     static async Task<bool> ReleaseBoss(Player player, Area area, Monolith monolith)
     {
         if (monolith.Stage >= 4 || monolith.Monster != 0 || Monsters.Find(monolith.Variety) is not { Supported: true } variety) return false;
-        byte level = (byte)AreaLevel(player);
+        byte level = UniqueMapFloors.LevelAt(player, (byte)AreaLevel(player), monolith.X);
         var mods = MapEssenceCatalog.Mods(player, variety, level, monolith.Essences);
         var essenceKit = EssenceKit(player, variety, level, monolith.Essences, mods);
         RemoveEncasedPreviews(player, monolith);
         uint monster = await SpawnMonster(player, variety, level, MonsterRarity.Unique,
             monolith.X, monolith.Y, mods: mods, unrisen: false, alone: false, extraKit: essenceKit,
-            placement: MonsterPlacement.Established, owned: (id, _) =>
+            placement: MonsterPlacement.Established, owned: (id, released) =>
             {
+                released.ReleasedFromMonolith = monolith.Index;
                 area.Monoliths![monolith.Index] = monolith with { Stage = 4, Monster = id, ForcedRelease = false };
                 ApplyReleaseEffects(player, area, monolith.Index);
                 Keep(player, area);
@@ -310,6 +313,54 @@ public static partial class MapEssences
         Keep(player, area);
         foreach (var member in Members(player)) await Present(member, area.Monoliths![monolith.Index], true);
         return true;
+    }
+
+    // The area's monoliths as they are now; after a module reload they are only in the instance's state until Enter.
+    static async Task<List<Monolith>?> MonolithsOf(InstanceState instance, Area area)
+    {
+        await area.Gate.WaitAsync();
+        try
+        {
+            return area.Monoliths ??= instance.ContentState.TryGetValue(SaveKey, out string? saved)
+                ? JsonSerializer.Deserialize<List<Monolith>>(saved) : null;
+        }
+        finally { area.Gate.Release(); }
+    }
+
+    /// <summary>The essence spells of a saved released monster, for its re-creation. Mark sets the monolith
+    /// index on the re-created monster as it is admitted; RestoreMonster calls Link with the new id after the
+    /// spawn call is over, also when a later send throws; the link is written under the area gate and only
+    /// while the game rules are current. The essence casts, buffs and drops find the monster by that id.
+    /// <c>default</c> for any other monster.</summary>
+    internal static async Task<(IReadOnlyList<MonsterKitSkill>? Kit, Action<SpawnedMonster>? Mark,
+        Func<uint, Task>? Link)>
+        Restored(Player player, MonsterCatalog.Variety variety, SavedMonster saved)
+    {
+        if (player.Instance is not { } instance || saved.ReleasedFromMonolith is not { } index) return default;
+        var area = Areas.GetValue(instance, _ => new());
+        if (await MonolithsOf(instance, area) is not { } monoliths || index < 0 || index >= monoliths.Count)
+            return default;
+        var kit = EssenceKit(player, variety, saved.Level, monoliths[index].Essences, saved.Mods);
+        return (kit, monster => monster.ReleasedFromMonolith = index, id => LinkRestored(instance, area, index, id));
+    }
+
+    static async Task LinkRestored(InstanceState instance, Area area, int index, uint id)
+    {
+        await area.Gate.WaitAsync();
+        try
+        {
+            // A module reload replaces the rules; a link the old rules write lands after the reload's own write.
+            if (!CurrentGameRules) return;
+            var monoliths = area.Monoliths;
+            if (monoliths is null || index < 0 || index >= monoliths.Count) return;
+            // A copy, not an in-place index write: the essence ticks enumerate area.Monoliths without the
+            // gate, and a List<T> index assignment bumps its version mid-enumeration.
+            var linked = new List<Monolith>(monoliths);
+            linked[index] = linked[index] with { Monster = id };
+            area.Monoliths = linked;
+            instance.ContentState[SaveKey] = JsonSerializer.Serialize(linked);
+        }
+        finally { area.Gate.Release(); }
     }
 
     public readonly record struct MonolithRequest(int X, int Y, string VarietyId, int Level, MapMods Mods);

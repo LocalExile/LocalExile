@@ -22,6 +22,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Death clears timed charges and a volley consumes its arrows once, even during party stat updates.
 - Charge spends respect raised minimums and record the loss before callbacks can grant another charge.
+- Charge gains, spends and expiry update stats at rest. See [skills](../docs/protocol/11-skills.md) §15.
 - Charge bonuses and displayed counts use the same stat inputs during overlapping party stat updates.
 
 - Party members can rebuild their charge stats concurrently during a Game module reload.
@@ -352,11 +353,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Server checks cover shared cooldowns, skill modifiers, target conditions and leech (see the combat roadmap).
 
 - Minion damage per five Dexterity uses final Dexterity before the owner receives the 100% or 150% share.
+- Projectile hits from converted monsters, ally NPCs and Akoya spirits stun with the shooter
+  monster's stun stats (not checked live).
 
 - Recent Mana payments scale damage, costs, Surge and curses. Indigon caps its spell bonus at 2000%.
 
 - Map charge limits, Snakepit chains and timed combat effects have offline coverage. Live checks are pending.
 - Ailment prevention stops reapplication while the first chill or shock still affects speed or damage taken.
+- Shock Reflection returns shocks from the Minotaur's arc walls and
+  Astral-touched boss spells; a shock an ally's redirect takes is not reflected to the boss (not checked in the client).
 - Combat parity (offline verified): stun thresholds, ES 50% avoid, block recovery, and boss freeze action floor.
   Dex evasion ceiling, RT/PT crit bans, dual-wield crit/reach, post-hit Melee Splash, and 33 ms cooldowns apply.
   Weapon swaps guard 250 ms cooldown, keep Vaal souls/min charges, and clear curses; MoM bleed and EB align.
@@ -539,6 +544,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The popup uses trap and Spell Totem damage rules and refreshes when timed support bonuses change.
   Fire Trap includes the Hazardous belt bonus while a mine detonation is recent.
   Righteous Fire estimates a new totem's life and shield at the caster's position.
+  Spell DoT skills and spell-inflicted damaging ailments apply Damage over Time with Spells and its multiplier.
 - Unpaid channels end cleanly through the shared release path, and Scorching Ray starts its beam at cast time.
 - Bow arrow skills publish and simulate projectile speed through `arrow_speed_+%` without double-counting base bonuses.
 - Righteous Fire's enemy burn with linked supports, plus spell damage scaling and maximum-Mana > 0 gate for Arcane
@@ -879,6 +885,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Spells disabled (Devout of Gruthkul). Docs: [11](../docs/protocol/11-skills.md) Â§10j.
 - Passive blind aura. Docs: [11](../docs/protocol/11-skills.md) Â§12.
 - Passive-granted footstep skill (Abberath's Fury). Docs: [11](../docs/protocol/11-skills.md) Â§12.
+- Resonating Shrine from gear or a timed buff raises the limits used by Ralakesh's Impatience and per-charge effects.
 - Charge gains on stun, skill use and target state, supports' own chances, Ralakesh's Impatience counts-as-max
   Current*Charges/Elusive, Malachai's Loop max-Power self-shock, loss triggers, cannot-gain and maximum-replacing
   mods (not checked live). Docs: [11](../docs/protocol/11-skills.md) §15.

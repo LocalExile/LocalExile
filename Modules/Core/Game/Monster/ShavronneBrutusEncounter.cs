@@ -558,7 +558,7 @@ internal sealed partial class ShavronneBrutusEncounter : IEncounter
                 var stats = Game.GolemData.Skill(Game.SkillsFor(runner), effect, brutus.Level).Stats;
                 var gain = stats.GetValueOrDefault(Stat.PhysicalDamagePctToAddAsLightning);
                 var conversion = new DamageConversion().AddGain(DamageType.Physical, DamageType.Lightning, gain);
-                attack = attack with { Damage = attack.Damage.Convert(conversion) };
+                attack = attack with { Damage = MonsterModEffects.ConvertHit(attack.Damage, conversion) };
             }
             return attack;
         }

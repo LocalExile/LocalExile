@@ -459,11 +459,20 @@ public static class DaressoKaomEncounters
                     if (!ReferenceEquals(p.Instance, instance) || p.Closed || p.LeavingArea
                         || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
                     var exp = GroundExposures.GetValue(p, _ => new());
-                    await Isolate($"lava burn on {p.Id}", () => ArenaHazards.Ground(p, exp, now, (at, _) =>
-                        lava.Any(z => Distance(at, z.At) <= z.Radius)
-                            ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)
-                            : DamagePacket.Empty,
-                        () => !stopped && Alive(boss)));
+                    // Isolate's handling, inline: this runs for every player on every tick.
+                    try
+                    {
+                        await ArenaHazards.Ground(p, exp, now, (at, _) =>
+                            lava.Any(z => Distance(at, z.At) <= z.Radius)
+                                ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)
+                                : DamagePacket.Empty,
+                            () => !stopped && Alive(boss));
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"[gateway] Kaom lava burn on {p.Id} failed: {ex}");
+                    }
                 }
             }
             else
@@ -1705,7 +1714,8 @@ public static class DaressoKaomEncounters
                 atk = atk with
                 {
                     Effect = reaveEffect,
-                    Damage = atk.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, physicalToCold)),
+                    Damage = MonsterModEffects.ConvertHit(atk.Damage, new DamageConversion()
+                        .AddSkill(DamageType.Physical, DamageType.Cold, physicalToCold)),
                 };
                 foreach (var p in players)
                     await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, aim) <= 14, () => !stopped && Alive(boss));

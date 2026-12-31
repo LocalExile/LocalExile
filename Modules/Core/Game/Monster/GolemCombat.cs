@@ -3229,10 +3229,13 @@ public static partial class Game
         double seconds = SkillDurationModifiers.Seconds((int)Math.Round(ground.Seconds * 1000), Effect, Own);
         var (_, unitDps, increase) = MinionHazardDamage(player, fighter, now,
             perMinute / 60d, area: true);
+        bool spell = ability.Attack.Spell;
         double damageIncrease = (double)increase + Effect(Stat.DamageOverTimePlusPct) + Effect(Stat.FireDamagePlusPct)
-            + Effect(Stat.BurnDamagePlusPct) + Effect(Stat.FireDamageOverTimePlusPct);
+            + Effect(Stat.BurnDamagePlusPct) + Effect(Stat.FireDamageOverTimePlusPct)
+            + (spell ? Effect(Stat.DamageOverTimePlusPctWithSpells) : 0);
         double dps = unitDps * Math.Max(0, 1 + damageIncrease / 100d)
-            * Math.Max(0, 1 + (Effect(Stat.DotMultiplierPlus) + Effect(Stat.FireDotMultiplierPlus)) / 100d)
+            * Math.Max(0, 1 + ((double)Effect(Stat.DotMultiplierPlus) + Effect(Stat.FireDotMultiplierPlus)
+                + (spell ? Effect(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)) / 100d)
             * Math.Max(0, 1 + Effect(Stat.SupportBurningDamagePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Effect(Stat.SupportEfficacyDamageOverTimePlusPctFinal) / 100d)
             * Math.Max(0, 1 + Effect(Stat.SupportRapidDecayDamageOverTimePlusPctFinal) / 100d)

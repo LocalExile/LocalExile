@@ -252,24 +252,68 @@ public static partial class Game
     static bool InFlaskGround(Player player, FlaskGrounds.Kind kind, uint id) =>
         player.FlaskGrounds.Grounds.Any(g => g.Kind == kind && InZone(player, player.Id, FlaskGroundZones, g.Id, id));
 
-    static IEnumerable<FlaskGrounds.Ground> EnemyConsecratedGrounds(Player player, uint id, Player? excluding = null)
+    static bool EnemyOnConsecratedGround(Player player, uint id)
     {
-        if (!player.Area.Monsters.ContainsKey(id)) yield break;
-        foreach (var owner in AreaPlayers(player))
+        if (!player.Area.Monsters.ContainsKey(id)) return false;
+        if (HasEnemyConsecratedGround(player, id)) return true;
+        if (player.Instance is { } instance)
         {
-            if (owner == excluding || owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) continue;
-            double now = AreaTime(owner);
-            foreach (var ground in owner.FlaskGrounds.Grounds)
-                if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
-                    && (ground.SourceAlive?.Invoke(now) ?? true) && InZone(owner, owner.Id, FlaskGroundZones, ground.Id, id))
-                    yield return ground;
+            var players = instance.PlayersSnapshot;
+            for (int i = 0; i < players.Length; i++)
+            {
+                var peer = players[i];
+                if (ReferenceEquals(peer, player) || !ReferenceEquals(peer.Area, player.Area)
+                    || !peer.Connection.PlayerSent)
+                    continue;
+                if (HasEnemyConsecratedGround(peer, id)) return true;
+            }
         }
+        return false;
     }
 
-    static bool EnemyOnConsecratedGround(Player player, uint id) => EnemyConsecratedGrounds(player, id).Any();
+    static bool HasEnemyConsecratedGround(Player owner, uint id)
+    {
+        if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) return false;
+        double now = AreaTime(owner);
+        foreach (var ground in owner.FlaskGrounds.Grounds)
+            if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
+                && (ground.SourceAlive?.Invoke(now) ?? true)
+                && InZone(owner, owner.Id, FlaskGroundZones, ground.Id, id))
+                return true;
+        return false;
+    }
 
-    static int ConsecratedEnemyDamageTaken(Player player, uint id, Player? excluding = null) =>
-        EnemyConsecratedGrounds(player, id, excluding).Select(g => Math.Max(0, g.EnemyDamageTakenPct)).DefaultIfEmpty(0).Max();
+    static int ConsecratedEnemyDamageTaken(Player player, uint id, Player? excluding = null)
+    {
+        if (!player.Area.Monsters.ContainsKey(id)) return 0;
+        int best = player == excluding ? 0 : MaxEnemyConsecratedDamageTaken(player, id);
+        if (player.Instance is { } instance)
+        {
+            var players = instance.PlayersSnapshot;
+            for (int i = 0; i < players.Length; i++)
+            {
+                var peer = players[i];
+                if (ReferenceEquals(peer, player) || peer == excluding
+                    || !ReferenceEquals(peer.Area, player.Area) || !peer.Connection.PlayerSent)
+                    continue;
+                best = Math.Max(best, MaxEnemyConsecratedDamageTaken(peer, id));
+            }
+        }
+        return best;
+    }
+
+    static int MaxEnemyConsecratedDamageTaken(Player owner, uint id)
+    {
+        if (owner.Closed || owner.LeavingArea || !owner.FlaskGrounds.Any) return 0;
+        double now = AreaTime(owner);
+        int best = 0;
+        foreach (var ground in owner.FlaskGrounds.Grounds)
+            if (ground.Kind == FlaskGrounds.Kind.ConsecratedGround && now < ground.Ends
+                && (ground.SourceAlive?.Invoke(now) ?? true)
+                && InZone(owner, owner.Id, FlaskGroundZones, ground.Id, id))
+                best = Math.Max(best, Math.Max(0, ground.EnemyDamageTakenPct));
+        return best;
+    }
 
     internal static bool OnConsecratedGround(FlaskGrounds.State state, bool alive,
         IEnumerable<FlaskGrounds.Ground> covering, double now)

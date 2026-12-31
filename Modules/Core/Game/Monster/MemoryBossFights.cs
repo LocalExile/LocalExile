@@ -1576,7 +1576,7 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
             .AddSkill(DamageType.Physical, DamageType.Cold, 33).AddSkill(DamageType.Physical, DamageType.Lightning, 33);
         hit = hit with
         {
-            Damage = hit.Damage.Convert(elemental),
+            Damage = MonsterModEffects.ConvertHit(hit.Damage, elemental),
             Ailments = new(100, 0, 100, 0, 0, 0) { SourceStats = k => k == Stat.ChanceToInflictScorchBrittleSapPct ? 100 : 0 },
             HitDebuffs = [.. hit.HitDebuffs.Where(d => d != AtlasBosses.HinderOnHit), AtlasBosses.HinderOnHit],
         };
@@ -2070,7 +2070,8 @@ sealed class DreadFight(uint id, SpawnedMonster boss, Player player) : MemoryBos
         var novaArt = Attack(player, AtlasBosses.DreadShrinkingNovaEffect);
         var nova = novaArt with
         {
-            Damage = novaArt.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Fire, 100)),
+            Damage = MonsterModEffects.ConvertHit(novaArt.Damage, new DamageConversion()
+                .AddSkill(DamageType.Physical, DamageType.Fire, 100)),
             CannotBeBlockedDodgedOrSuppressed = true,
         };
         var end = Beyond(pos, playerAt, 50);

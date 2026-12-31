@@ -5874,9 +5874,11 @@ public sealed partial class MercenaryModule
         if (DamageStats.Prohibited(DamageType.Physical, Get)) return default;
         double duration = SkillDurationModifiers.Seconds(Own(durationStat), Caster, Own, durationKind);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
-            + (area ? Get(Stat.AreaDamagePlusPct) : 0) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
+            + (area ? Get(Stat.AreaDamagePlusPct) : 0) + Get(Stat.DamageOverTimePlusPct)
+            + Get(Stat.PhysicalDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
-        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100;
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100;
         double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, multiplier) * DamageStats.SkillDotMore(DamageType.Physical, Get);
         return (dps, duration, Own(Stat.GroundBloodArtVariation));
@@ -8127,7 +8129,8 @@ public sealed partial class MercenaryModule
             && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse);
         if (!Current()) return;
         byte level = comp.Monster.Level;
-        var mods = MonsterModRolls.Create(corpse.Mods.Affixes.ToArray(), corpse.Mods.NameWords, corpse.Rarity, level);
+        var mods = MonsterModRolls.CreateWithHeld(corpse.Mods.Affixes.ToArray(), corpse.Mods.NameWords,
+            corpse.Rarity, level);
         var spot = player.Layout.Near(at);
         uint spawned = await SpawnMonster(player, variety, level, corpse.Rarity, spot.X, spot.Y,
             friendly: true, instanceOwned: true, mods: mods,

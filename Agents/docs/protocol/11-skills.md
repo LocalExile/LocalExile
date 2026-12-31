@@ -1209,6 +1209,11 @@ Its other effects are not cast (the Bestiary Kiweth minion's geyser).
 Unique boss, summoned and spectre kits do not hold it, except Droolmaw's pillar above.
 The pairing of the two stats is inferred; no AI script was read.
 
+**Necromancer Revive (2189-2191):** raises a corpse that has `undead_description` (`MonsterNecromancerRaisable`), up to
+`necromancer_additional_rarity_levels_can_be_raised` rarity levels above normal, never a unique one.
+The least time between casts (3 s; 2 s for a unique caster, the floor its kit gives every corpse skill), full life and
+once a body are the server's choice.
+
 ## 7. The death screen
 
 The client's `death_screen` panel (constructor `0x140290210`, setup `0x140290db0`) does not open by itself when the
@@ -3451,7 +3456,8 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   have the bool ([20](20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)); the buff's shown value is increased
   by +0x82 percent. The client reads the BuffDefinitions row in memory as the
   .dat row (BuffVisualsKey at +0x55). **S→C 0x1c2** (class `0x1435e8418`): object header, u16 buff instance: removes it.
-  The Buffs component has no 0x2bc update reader; its creation blob holds the same entries ([04](04-player-entity.md)).
+  The Buffs component has no 0x2bc update reader; its creation blob holds the same buffs, every field present and no
+  flags byte ([04](04-player-entity.md) §4.3).
   Guard backends also require additional-data element 0: the remaining absorption capacity (or Immortal Call's
   consumed charge count). Getter `0x141f84000` dereferences Buff `+0x80` without a null check; an empty list
   crashes the HUD. Guard definitions are not `IsRecovery`, so no inline stat values precede that list.

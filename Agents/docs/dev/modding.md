@@ -347,6 +347,17 @@ unloads, sets null if the property still holds it:
 | `GatewayProjectileSkillProfiles.ResolvedHook` | a skill's projectile profile (count, speed, hit rules, what its areas do); a player's release scales the areas' radii and placement from the skill's stats after it, and one that cannot be fired or is outside `ProjectileLimits` (256 projectiles, 10,000 cells, an hour, no slowing down...) gives way to the game's. Mercenaries and monsters that use the skill ask too (some take just part of the answer). Skills with a launch of their own do not ask: rains of arrows, Kinetic Rain and Fusillade, Scourge Arrow, Winter Orb, Eye of Winter, Spectral Shield Throw, the ballistas, the concoctions, Wild Strike, Windburst, Somatic Shell... |
 | `MonsterIgnites.ProliferatedCopiesSpread`, `MonsterElementalAilments.ProliferatedCopiesSpread` | `true`: a proliferated ignite, chill, freeze or shock spreads on in turn. The copies follow the ailment of the monster it came from: they end with it, but while that monster is afflicted again and again, a group it left behind keeps them too. Turning it off ends those kept on corpses. A plain switch: set it back to `false` when the mod unloads |
 
+`GameEvents.PlayerModifiers` (`Action<Player, Dictionary<uint, int>>`) adds modifiers that count like an allocated
+passive's, while the equipment and passive stats are summed. It cannot change attributes, attribute requirements
+or equipment slots: those do not read what it adds. Worn items' conditional and per-Devotion stats do read it. The sum
+is cached: when a subscriber's answer changes, call `SourceRevisionClock.Bump()` and
+`Game.InvalidatePlayerStatSources(player)`.
+`GameEvents.AddPlayerModifiers(player, sum)` runs the subscribers on a sum being built; one that throws is reported
+and skipped.
+
+`ItemDrops.CardIdsAllowedIn(areaId, mapTier, secondaryArea)` returns the ids of the unscoped card pool and of the cards
+that area lists, without boss-only cards. It does not check drop levels; the caller does.
+
 Switches are plain Gateway members, held under the owner's id until it unloads:
 
 | Call | Does |

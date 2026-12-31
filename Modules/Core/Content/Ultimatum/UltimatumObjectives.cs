@@ -611,7 +611,7 @@ public sealed partial class UltimatumModule
             int generation = ++m.ActionGeneration;
             BossKits.Consume(m, attack, now);
             m.Walk.StopAt(now); m.LastTarget = null;
-            double seconds = attack.Seconds / MonsterActionFactor(m, now);
+            double seconds = MonsterBuffedSkillSeconds(m, attack, attack.Seconds) / MonsterActionFactor(m, now);
             m.BusyUntil = now + seconds;
             if (playerTarget) { _ = MonsterSwing(target!, id, m, generation, use: attack); continue; }
             live.Contacts[id] = new(m, attack, generation, now + seconds * (attack.Release?.Fraction ?? .5));

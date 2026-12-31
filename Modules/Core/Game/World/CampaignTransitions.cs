@@ -49,8 +49,10 @@ public static partial class Game
         return fallback;
     }
 
-    // Non-campaign transitions whose .ot uses Transitionable state 1 as visible/open. Keeping their native type keeps the
-    // client's icon, animation and targetable scripts instead of collapsing them to a plain AreaTransition.
+    // Non-campaign transitions kept as their native type so the client's icon, animation and targetable scripts run
+    // instead of collapsing to a plain AreaTransition. Most use Transitionable state 1 as visible/open.
+    // AreaTransitionToggleableReverse is the opposite: create_untransitioned disables targeting, so a usable exit
+    // must be prepared at the transitioned state.
     static readonly HashSet<string> VisibleTransitionableTypes = new(StringComparer.OrdinalIgnoreCase)
     {
         "Metadata/Terrain/Leagues/Harvest/Objects/HarvestPortalToggleableReverseReturn",
@@ -235,11 +237,22 @@ public static partial class Game
         };
     }
 
+    // The Grand Arena's wall doors and arena trapdoors keep this native type. The client creates them untransitioned,
+    // which disables targeting, unless the server sends the transitioned state. They are ordinary in-level exits.
+    const string GrandArenaAreaId = "1_4_5_2";
+    const string ReverseArenaExitType = "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse";
+    const byte ReverseArenaExitOpenState = 2;
+
     static byte InitialCampaignTransitionState(Player player, AreaTransitionObject transition)
     {
         var type = CampaignTransitionType(transition);
         if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { } spec)
+        {
+            if (string.Equals(player.Layout.Id, GrandArenaAreaId, StringComparison.Ordinal)
+                && string.Equals(type, ReverseArenaExitType, StringComparison.OrdinalIgnoreCase))
+                return ReverseArenaExitOpenState;
             return transition.TransitionState is byte existing ? existing : (byte)1;
+        }
         if (spec.Flag is null || !HasQuestObjectsModule(player)) return spec.OpenState;
         if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase))
             return player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) == true

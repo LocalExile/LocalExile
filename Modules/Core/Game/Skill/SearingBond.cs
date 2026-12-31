@@ -59,6 +59,7 @@ public static partial class Game
             ? count : stats.GetValueOrDefault(key);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.TotemDamagePlusPct) + Get(Stat.SearingBondDamagePlusPct);
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
         if (area) increased += Get(Stat.AreaDamagePlusPct);
@@ -81,7 +82,8 @@ public static partial class Game
         foreach (uint modifier in SearingBondDamageMore) more *= Math.Max(0, 1 + Get(modifier) / 100d);
         if (lifetap)
             more *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportLifetapDamagePlusPctFinalWhileBuffed) / 100d);
-        double dot = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
+        double dot = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * dot
             * Game.SupportedDotMore(DamageType.Fire, Get, lifetap: false);

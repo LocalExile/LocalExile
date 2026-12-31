@@ -621,6 +621,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public IReadOnlyList<MonsterKitSkill> Kit { get => kit; init => kit = value; }
     public MonsterKitSource? KitSource { get; init; }
     public IReadOnlyList<int>? OwnedSkillEffects { get => ownedSkillEffects; init => ownedSkillEffects = value; }
+    /// <summary>The index of the area's monolith that released it, kept with the instance (SavedMonster).</summary>
+    public int? ReleasedFromMonolith { get; set; }
     /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
     /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
     public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; set; } = [];
@@ -1756,6 +1758,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double NonAuraHexUntilAtDeath;
     // Shared-instance sync shows these bodies to new viewers and removes each view on consumption or expiry.
     public bool CreatedAsCorpse;
+    /// <summary>Its death has been counted for the souls of Soul Eater carriers, which it gives once.</summary>
+    public bool SoulCounted;
     // The Unhinged hit-kill decision captured at the lethal Life mutation, bound to the client that accepted the hit.
     // Kept on this exact monster instance until the kill publication consumes it.
     public UnhingedHitKillReceipt? UnhingedHitKill;

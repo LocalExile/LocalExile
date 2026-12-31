@@ -675,6 +675,7 @@ public static partial class Game
         insect.NoRewards |= suicideEffect < 0 || suicideStats.GetValueOrDefault(Stat.GrantKillToTargetWhenExplodingSelf) <= 0;
         insect.ActionGeneration++;
         insect.Walk.Teleport(at.X, at.Y, now);
+        MonsterSoulEaterDeathLocked(player.Area, id, insect, AreaTime(player));
         int radius = MapVolatileExplosion(varietyId) is not null
             ? SkillArea.Radius(EssenceInsectBaseRadius, key => insect.Effects[key], spell: true)
             : EssenceInsectRadius(player, insect.Mods.Effects, EssenceInsectEffectFor(insect));

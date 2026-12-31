@@ -869,8 +869,8 @@ public static class BlightChests
             var at = layout.Near((x + (int)Math.Round(Math.Cos(angle) * dist), y + (int)Math.Round(Math.Sin(angle) * dist)));
             var ground = new WorldItemObject(at.X, at.Y, item);
             uint id = instance.Ground.Add(ground, by);
-            string name = catalog.ByHash(item.TypeHash)?.Name ?? "item";
-            placed.Add((id, ground, $"{label} drops {name} x{item.StackSize}"));
+            string name = catalog.ByHash(ground.Item.TypeHash)?.Name ?? "item";
+            placed.Add((id, ground, $"{label} drops {name} x{ground.Item.StackSize}"));
         }
         return placed;
     }

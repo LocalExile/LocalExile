@@ -82,9 +82,11 @@ public static partial class Game
         Program.ProjectileOutputGuard.Value = () => PlayerUpdatesCurrent(player, state);
         AreaUpdateContext.Value = state;
         Program.ActingPlayer.Value = player;
+        GameArea? registeredStatsArea = null;
         try
         {
             if (!PlayerUpdatesCurrent(player, state)) return;
+            if (!player.HasClient) registeredStatsArea = RegisterServerDrivenUpdater(player);
             StartResourceRecovery(player, state);
             StartMonsterAi(player, state);
             StartLivingCollisions(player, state);
@@ -109,6 +111,7 @@ public static partial class Game
         catch (Exception ex) { Console.WriteLine($"[gateway] {player.Connection.Remote} player updates failed: {ServerLog.Describe(ex)}"); throw; }
         finally
         {
+            if (registeredStatsArea is not null) UnregisterServerDrivenUpdater(player, registeredStatsArea);
             AreaUpdateContext.Value = null;
             Program.ProjectileOutputGuard.Value = previous;
             // Admission can displace a posted activation before its content timer exists.

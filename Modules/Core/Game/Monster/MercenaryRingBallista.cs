@@ -43,6 +43,7 @@ public static partial class Game
             {
                 if (!Current()) return null;
                 EndMonsterSummonLocked(null, id, body, AreaTime(player));
+                MonsterSoulEaterDeathLocked(player.Area, id, body, AreaTime(player));
                 return InstanceProtocol.LifeUpdate(id, 0);
             });
         });
