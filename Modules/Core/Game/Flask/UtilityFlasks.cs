@@ -79,7 +79,7 @@ public static partial class Game
         }
         var (stats, seconds, effectPower, selfChaosRate, flatSelfChaosRate) =
             UtilityFlaskUseFor(player, (byte)slot, flask.Item, utility, local, Get, playerLevel);
-        bool gainedSouls = false, gainedOnslaught = false, clearHarbingerCurses = false;
+        bool gainedSouls = false, vaalSoulCostChanged = false, gainedOnslaught = false, clearHarbingerCurses = false;
         if (FlaskGrounds.OnUse(local).Any(g => g.Kind != FlaskGrounds.Kind.Taunt)) _ = FlaskGroundArt;
         // Payment and installation are one admitted transaction. A reload after the inventory send cannot
         // strand paid charges without their accepted snapshot, deadline, Adjacent edge and presentation.
@@ -132,7 +132,11 @@ public static partial class Game
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
             if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
-                RefreshVaalSouls(player);
+            {
+                RefreshVaalSouls(player, onlyWhenChanged: false, freshStats: true);
+                vaalSoulCostChanged = true;
+                MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
+            }
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
                 int spentFrenzy = SpendCharacterChargesOnFlaskUse(player, ChargeType.Frenzy, frenzyCost, now);
@@ -177,7 +181,7 @@ public static partial class Game
         await PublishFlaskChanges(player);
         if (CurrentGameWork && !player.Closed && !player.LeavingArea)
         {
-            if (gainedSouls) await SendVaalSouls(player);
+            if (gainedSouls || vaalSoulCostChanged) await SendVaalSouls(player);
             if (gainedOnslaught) await SendKillOnslaught(player);
             if (clearHarbingerCurses) await MapHarbinger.ClearHarbingerPlayerCursesAsync(player);
             await EnemyDebuffsTick(player, AreaTime(player));
@@ -624,7 +628,11 @@ public static partial class Game
     {
         QueueUtilityFlaskEnd(player, state, effect, why);
         if (effect.LocalStats?.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
-            RefreshVaalSouls(player);
+        {
+            RefreshVaalSouls(player, onlyWhenChanged: false, freshStats: true);
+            FlaskUniqueResources.GetOrCreateValue(player).PendingVaalSoulsPublish = true;
+            MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
+        }
         if (effect.LocalStats is { } local && (local.GetValueOrDefault(Stat.LocalUniqueFlaskShockNearbyEnemiesDuringFlaskEffect) != 0
             || local.GetValueOrDefault(Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXDespairDuringFlaskEffect) != 0
             || local.GetValueOrDefault(Stat.LocalUniqueFlaskNearbyEnemiesCursedWithLevelXVulnerabilityDuringFlaskEffect) != 0))

@@ -92,7 +92,7 @@ public static partial class Game
     // park their stored souls in dormant state (preserving them within the instance without gaining new souls while inactive).
     public static void RefreshVaalSouls(Player player) => RefreshVaalSouls(player, onlyWhenChanged: false);
 
-    static void RefreshVaalSouls(Player player, bool onlyWhenChanged)
+    static void RefreshVaalSouls(Player player, bool onlyWhenChanged, bool freshStats = false)
     {
         if (player.VaalSoulsRetired || player.Closed) return;
         var items = ItemsOf(player);
@@ -114,7 +114,7 @@ public static partial class Game
             && (!cache.HasCandidates && !player.VaalSouls.HasSources
             || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
                 && (!cache.Shepherd || cache.RecentUses == RecentVaalUseCount(player)))) return;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = freshStats ? CharacterPlayerStatsSnapshot(player, out _, out _) : CharacterPlayerStats(player);
         var requirements = CurrentGemRequirements(player);
         var skills = SkillsFor(player);
         var sources = new List<(uint, uint)>();
@@ -147,7 +147,7 @@ public static partial class Game
         cache.Inputs = inputs;
         cache.Inactive = inactive;
         cache.Blade = blade;
-        cache.FrameStats = stats;
+        cache.FrameStats = freshStats ? null : stats;
         cache.HasCandidates = hasCandidates;
         cache.Shepherd = hasCandidates && ShepherdOfSouls(playerStats);
         cache.RecentUses = cache.Shepherd ? RecentVaalUseCount(player) : 0;
