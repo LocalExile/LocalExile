@@ -114,7 +114,9 @@ public static partial class Game
             && (!cache.HasCandidates && !player.VaalSouls.HasSources
             || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
                 && (!cache.Shepherd || cache.RecentUses == RecentVaalUseCount(player)))) return;
-        var playerStats = freshStats ? CharacterPlayerStatsSnapshot(player, out _, out _) : CharacterPlayerStats(player);
+        var playerStats = freshStats
+            ? CharacterPlayerStatsSnapshot(player, out _, out _)
+            : CharacterPlayerStats(player);
         var requirements = CurrentGemRequirements(player);
         var skills = SkillsFor(player);
         var sources = new List<(uint, uint)>();
@@ -147,7 +149,7 @@ public static partial class Game
         cache.Inputs = inputs;
         cache.Inactive = inactive;
         cache.Blade = blade;
-        cache.FrameStats = freshStats ? null : stats;
+        cache.FrameStats = stats;
         cache.HasCandidates = hasCandidates;
         cache.Shepherd = hasCandidates && ShepherdOfSouls(playerStats);
         cache.RecentUses = cache.Shepherd ? RecentVaalUseCount(player) : 0;

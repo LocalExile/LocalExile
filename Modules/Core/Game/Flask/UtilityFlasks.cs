@@ -131,12 +131,6 @@ public static partial class Game
             // Replica Rumi's petrification holds every action from here (SyncFlaskPetrificationLocked in the recompute).
             UtilityFlasks.Start(player, effect, () => RecomputePoolsAndSpeed(player));
             gainedSouls = ApplyUtilityResourceEffectsLocked(player, local, spentCharges, now, effectPower, Get);
-            if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
-            {
-                RefreshVaalSouls(player, onlyWhenChanged: false, freshStats: true);
-                vaalSoulCostChanged = true;
-                MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
-            }
             if (local.GetValueOrDefault(Stat.LocalFlaskConsumesXFrenzyChargesOnUse) is > 0 and var frenzyCost)
             {
                 int spentFrenzy = SpendCharacterChargesOnFlaskUse(player, ChargeType.Frenzy, frenzyCost, now);
@@ -175,6 +169,12 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             MakeFlaskGroundsLocked(player, local, seconds, now, character);
             TryGrantAlchemistsGenius(player);
+            if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
+            {
+                RefreshVaalSouls(player, onlyWhenChanged: false, freshStats: true);
+                vaalSoulCostChanged = true;
+                MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
+            }
             state.StatRevision++;
             state.Enqueue(new(FlaskEnchantments.Trigger.Adjacent, flask.Id, (byte)slot), signal?.Chain);
         }) is null) return false;
@@ -627,10 +627,11 @@ public static partial class Game
         double now, string why, bool triggered)
     {
         QueueUtilityFlaskEnd(player, state, effect, why);
-        if (effect.LocalStats?.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
+        if ((effect.LocalStats?.GetValueOrDefault(
+                Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) ?? 0) != 0)
         {
             RefreshVaalSouls(player, onlyWhenChanged: false, freshStats: true);
-            FlaskUniqueResources.GetOrCreateValue(player).PendingVaalSoulsPublish = true;
+            UniqueFlaskResourcesFor(player).PendingVaalSoulsPublish = true;
             MarkPlayerStats(player, PlayerStatStep.UtilityFlasks);
         }
         if (effect.LocalStats is { } local && (local.GetValueOrDefault(Stat.LocalUniqueFlaskShockNearbyEnemiesDuringFlaskEffect) != 0
