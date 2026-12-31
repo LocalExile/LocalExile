@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -23,12 +24,13 @@ public static class Arakaali
         BridgeType = "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge",
         BridgeTransitionType = "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge_Transition";
     const ushort SilkArakaaliNpcRowFallback = 231, SilkPreBossAudioRowFallback = 1566;
-    const string SilkIdStateKey = "Arakaali/SilkId";
-    const double BridgeLowerSeconds = 1.8, YeenaWalkSeconds = 1.98;
+    const string SilkIdStateKey = "Arakaali/SilkId", BridgeUnlockUtcKey = "Arakaali/BridgeUnlockUtcMs";
+    const double BridgeLowerSeconds = 1.8;
     public static readonly string SecondPhase = Quests.InstanceFlag("ArakaaliSecondPhase");
     public static readonly string YeenaArrivedFlag = Quests.InstanceFlag("ArakaaliYeenaArrived");
     static readonly string SilkSpokeFlag = Quests.InstanceFlag("ArakaaliSilkSpoke");
     static readonly string SilkConsumedFlag = Quests.InstanceFlag("ArakaaliSilkConsumed");
+    static readonly string BridgeLoweringFlag = Quests.InstanceFlag("ArakaaliBridgeLowering");
     static readonly string PostFightRestoredFlag = Quests.InstanceFlag("ArakaaliPostFightRestored");
     // VaalSpiderGod/rig.amd: phase_01_transition_silk_01, index 10, 6333 ms.
     internal const uint SilkClip = 10;
@@ -130,42 +132,82 @@ public static class Arakaali
             5828, c.NextActionSequence(), 0x0800, id);
     }
 
-    static void ReplaceGateCreate(GameArea area, CampaignBossHelpers.ArenaGate gate)
+    static void ReplaceGateCreate(GameArea area, CampaignBossHelpers.ArenaGate gate,
+        byte? stateOverride = null, bool? blockedOverride = null)
     {
-        byte state = gate.Locked ? gate.LockedState : gate.UnlockedState;
+        bool blocked = blockedOverride ?? gate.Locked;
+        byte state = stateOverride ?? (gate.Locked ? gate.LockedState : gate.UnlockedState);
         var blob = LabyrinthTrials.Blob(gate.Components, gate.Model ?? "", gate.X, gate.Y, gate.Rotation, gate.Scale,
-            state, gate.Z, blockage: true, blocked: gate.Locked, states: null, flipped: gate.Flipped);
+            state, gate.Z, blockage: true, blocked: blocked, states: null, flipped: gate.Flipped);
         area.Objects.ReplaceCreate(gate.Id,
             InstanceEntities.CreateObject(gate.Id, InstanceEntities.ObjectTypeHash(gate.Type), blob));
     }
 
+    static void SaveLoweringBridgeSceneObject(InstanceState instance, CampaignBossHelpers.ArenaGate bridgeGate) =>
+        instance.World.SceneObjects[$"ArenaGate/{bridgeGate.Type}:{bridgeGate.X},{bridgeGate.Y}"] =
+            (bridgeGate.Id, bridgeGate.Type, new QuestObject(
+                bridgeGate.X, bridgeGate.Y, bridgeGate.Components, bridgeGate.Rotation, bridgeGate.Z, bridgeGate.Model,
+                TransitionState: bridgeGate.UnlockedState, Blocked: true)
+            {
+                Flipped = bridgeGate.Flipped,
+                Scale = bridgeGate.Scale,
+            });
+
+    static long ReadBridgeUnlockUtcMs(InstanceState instance) =>
+        instance.ContentState.TryGetValue(BridgeUnlockUtcKey, out var text)
+        && long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long ms)
+            ? ms : 0;
+
     static async Task EnsurePostFightScene(Player c)
     {
         var instance = c.Instance;
-        if (!instance.SetState(PostFightRestoredFlag)) return;
+        if (instance.HasState(PostFightRestoredFlag)) return;
+        // Require affirmative instance-local defeat evidence: Tick can run before AreaPopulation spawns Arakaali.
+        bool defeated = instance.RememberedPosition("quest-npc-kill:" + Boss) is not null
+            || instance.HasState(SinEntranceCompletedFlag(SinArakaaliType))
+            || instance.HasState(YeenaArrivedFlag);
+        if (!defeated) return;
+
+        long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        if (instance.HasState(BridgeLoweringFlag))
+        {
+            long unlockMs = ReadBridgeUnlockUtcMs(instance);
+            if (unlockMs > nowUtcMs) return;
+            instance.ClearState(BridgeLoweringFlag);
+            instance.ContentState.TryRemove(BridgeUnlockUtcKey, out _);
+        }
+
         var placed = CampaignBossHelpers.AreaPlacements(c);
+        bool bridgeOk = true;
         if (placed.Of(BridgeType).FirstOrDefault() is { } bp)
         {
             var bridge = await CampaignBossHelpers.CreateOrAdoptGate(c, BridgeType, bp,
                 startLocked: false, lockedState: 1, unlockedState: 2, oneWay: true);
-            if (bridge is not null && !bridge.Locked) ReplaceGateCreate(c.Area, bridge);
+            bridgeOk = bridge is not null && !bridge.Locked;
+            if (bridgeOk) ReplaceGateCreate(c.Area, bridge!);
         }
+        bool archOk = true;
         if (placed.Of(BridgeTransitionType).FirstOrDefault() is { } btp)
         {
             var arch = await CampaignBossHelpers.CreateOrAdoptGate(c, BridgeTransitionType, btp,
                 startLocked: false, lockedState: 2, unlockedState: 1, oneWay: false);
-            if (arch is not null && !arch.Locked) ReplaceGateCreate(c.Area, arch);
+            archOk = arch is not null && !arch.Locked;
+            if (archOk) ReplaceGateCreate(c.Area, arch!);
         }
         var leftoverFoxes = c.Area.Monsters.Where(p => p.Value.Variety?.Id == YeenaFoxVariety).Select(p => p.Key).ToArray();
         if (leftoverFoxes.Length > 0)
             await CampaignBossHelpers.RetireMonsters(c, leftoverFoxes);
-        if (!instance.HasState(YeenaArrivedFlag)
-            && (instance.RememberedPosition("quest-npc-kill:" + Boss) is not null
-                || instance.HasState(SinEntranceCompletedFlag(SinArakaaliType))))
+        bool yeenaReady = instance.HasState(YeenaArrivedFlag);
+        if (!yeenaReady && (instance.HasState(SinEntranceCompletedFlag(SinArakaaliType))
+            || !HasPendingSinEntrance(instance, SinArakaaliType)))
         {
             instance.SetState(YeenaArrivedFlag);
-            await UpdateQuestNpcs(c, "Arakaali post-fight restore");
+            yeenaReady = true;
+            foreach (var p in CampaignBossHelpers.ActivePlayers(c))
+                await UpdateQuestNpcs(p, "Arakaali post-fight restore");
         }
+        if (bridgeOk && archOk && yeenaReady)
+            instance.SetState(PostFightRestoredFlag);
     }
 
     public static async Task Tick(Player c)
@@ -221,12 +263,16 @@ public static class Arakaali
         readonly GlyphQuest.Placement? bridgeTransitionPlacement;
         CampaignBossHelpers.ArenaGate? bridgeGate;
         CampaignBossHelpers.ArenaGate? bridgeTransitionGate;
+        CampaignBossHelpers.ArenaGate[] activeGates = [];
+        readonly HashSet<Player> gatesPresented = [];
+        readonly List<Player> stalePlayers = [];
         uint silkId, yeenaFoxId;
         NpcCatalog.Npc? silkNpcInfo;
-        bool sceneInitialized, silkDevourSent, bridgeTransitionSent, yeenaWalking;
-        double bridgeUnlockAt = double.NaN;
+        bool silkDevourSent, bridgeTransitionSent, yeenaTransitioned, yeenaWalking;
+        long bridgeUnlockUtcMs;
         double yeenaTransformAt = double.NaN;
         double yeenaFinishAt = double.NaN;
+        (int X, int Y) yeenaDest;
         double silkDeadline = double.NaN;
         double hideDeadline = double.NaN;
         (int X, int Y) hideDestination;
@@ -263,41 +309,62 @@ public static class Arakaali
             yeenaMarkerPlacement = placed.Of(YeenaPositionMarkerType).FirstOrDefault();
             bridgePlacement = placed.Of(BridgeType).FirstOrDefault();
             bridgeTransitionPlacement = placed.Of(BridgeTransitionType).FirstOrDefault();
+            bridgeTransitionSent = instance.HasState(BridgeLoweringFlag);
+            bridgeUnlockUtcMs = bridgeTransitionSent ? ReadBridgeUnlockUtcMs(instance) : 0;
         }
 
-        IEnumerable<CampaignBossHelpers.ArenaGate> ActiveGates()
+        void RefreshActiveGates()
         {
-            if (bridgeGate is not null) yield return bridgeGate;
-            if (bridgeTransitionGate is not null) yield return bridgeTransitionGate;
+            activeGates = (bridgeGate, bridgeTransitionGate) switch
+            {
+                ({ } b, { } bt) => [b, bt],
+                ({ } b, null) => [b],
+                (null, { } bt) => [bt],
+                _ => [],
+            };
+            gatesPresented.Clear();
         }
 
         async Task EnsureSceneObjects(Player runner)
         {
-            if (sceneInitialized) return;
-            sceneInitialized = true;
             bool dead = boss.Dead || boss.Life == 0;
-            if (bridgePlacement is { } bp)
+            bool gatesChanged = false;
+            if (bridgeGate is null && bridgePlacement is { } bp)
             {
+                bool bridgeStillLocked = !dead || bridgeTransitionSent;
                 bridgeGate = await CampaignBossHelpers.CreateOrAdoptGate(runner, BridgeType, bp,
-                    startLocked: !dead, lockedState: 1, unlockedState: 2, oneWay: true);
-                if (bridgeGate is not null && !bridgeGate.Locked) ReplaceGateCreate(area, bridgeGate);
+                    startLocked: bridgeStillLocked, lockedState: 1, unlockedState: 2, oneWay: true);
+                if (bridgeGate is not null)
+                {
+                    if (bridgeTransitionSent && bridgeGate.Locked)
+                        SaveLoweringBridgeSceneObject(instance, bridgeGate);
+                    else if (!bridgeGate.Locked)
+                        ReplaceGateCreate(area, bridgeGate);
+                    gatesChanged = true;
+                }
             }
-            if (bridgeTransitionPlacement is { } btp)
+            if (bridgeTransitionGate is null && bridgeTransitionPlacement is { } btp)
             {
                 bridgeTransitionGate = await CampaignBossHelpers.CreateOrAdoptGate(runner, BridgeTransitionType, btp,
                     startLocked: engaged && !dead, lockedState: 2, unlockedState: 1, oneWay: false);
-                if (bridgeTransitionGate is not null && !bridgeTransitionGate.Locked)
-                    ReplaceGateCreate(area, bridgeTransitionGate);
+                if (bridgeTransitionGate is not null)
+                {
+                    if (!bridgeTransitionGate.Locked) ReplaceGateCreate(area, bridgeTransitionGate);
+                    gatesChanged = true;
+                }
             }
-            if (!dead && !instance.HasState(SecondPhase) && !instance.HasState(SilkConsumedFlag))
+            if (gatesChanged) RefreshActiveGates();
+
+            if (silkId == 0 && !dead && !instance.HasState(SecondPhase) && !instance.HasState(SilkConsumedFlag)
+                && silkPlacement is { } sp)
             {
-                silkNpcInfo = Npcs.Find(SilkArakaaliType);
+                silkNpcInfo ??= Npcs.Find(SilkArakaaliType);
                 if (instance.ContentState.TryGetValue(SilkIdStateKey, out var raw)
                     && uint.TryParse(raw, out uint existingSilk) && area.Objects.Has(existingSilk))
                 {
                     silkId = existingSilk;
                 }
-                else if (silkPlacement is { } sp && silkNpcInfo is { Supported: true, Components: not null } silkNpc)
+                else if (silkNpcInfo is { Supported: true, Components: not null } silkNpc)
                 {
                     uint sid = instance.World.TakeObjectId();
                     var obj = new NpcObject(sp.X, sp.Y, silkNpc.Components, sp.Rotation,
@@ -319,7 +386,7 @@ public static class Arakaali
                     }
                 }
             }
-            if (!instance.HasState(YeenaArrivedFlag))
+            if (yeenaFoxId == 0 && !instance.HasState(YeenaArrivedFlag))
             {
                 var existingFox = area.Monsters.FirstOrDefault(p => !p.Value.Dead && p.Value.Variety?.Id == YeenaFoxVariety);
                 if (existingFox.Key != 0 && existingFox.Value is not null)
@@ -363,26 +430,34 @@ public static class Arakaali
 
             if (bridgeGate is { Locked: true })
             {
+                long nowUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 if (!bridgeTransitionSent)
                 {
                     var trBytes = InstanceEntities.TransitionableUpdate(bridgeGate.Id, (byte)bridgeGate.TransitionableIndex, 2);
                     if (await SendWorldRecord(c, bridgeGate.Id, () => trBytes, "[Arakaali] bridge lowers"))
                     {
                         bridgeTransitionSent = true;
-                        bridgeUnlockAt = now + BridgeLowerSeconds;
+                        bridgeUnlockUtcMs = nowUtcMs + (long)Math.Round(BridgeLowerSeconds * 1000);
+                        instance.SetState(BridgeLoweringFlag);
+                        instance.ContentState[BridgeUnlockUtcKey] = bridgeUnlockUtcMs.ToString(CultureInfo.InvariantCulture);
+                        SaveLoweringBridgeSceneObject(instance, bridgeGate);
+                        ReplaceGateCreate(area, bridgeGate, stateOverride: 2, blockedOverride: true);
                     }
                 }
-                else if (!double.IsNaN(bridgeUnlockAt) && now >= bridgeUnlockAt)
+                else if (nowUtcMs >= bridgeUnlockUtcMs)
                 {
                     var blkBytes = InstanceEntities.BlockageUpdate(bridgeGate.Id, false);
                     if (await SendWorldRecord(c, bridgeGate.Id, () => blkBytes, "[Arakaali] bridge blockage open"))
                     {
                         bridgeGate.Locked = false;
-                        bridgeUnlockAt = double.NaN;
+                        bridgeTransitionSent = false;
+                        bridgeUnlockUtcMs = 0;
+                        instance.ClearState(BridgeLoweringFlag);
+                        instance.ContentState.TryRemove(BridgeUnlockUtcKey, out _);
                         if (bridgePlacement is { } bp)
                             CampaignBossHelpers.RestoreGate(instance, bridgeGate.Id, BridgeType, bp, false, 1, 2);
                         ReplaceGateCreate(area, bridgeGate);
-                        foreach (var p in Present.ToArray())
+                        foreach (var p in CampaignBossHelpers.ActivePlayers(c))
                             CampaignBossHelpers.SyncGateForPlayer(p, bridgeGate);
                     }
                 }
@@ -404,29 +479,59 @@ public static class Arakaali
 
             if (!yeenaWalking)
             {
-                yeenaWalking = true;
                 if (yeenaFoxId != 0 && area.Monsters.TryGetValue(yeenaFoxId, out var fox) && CampaignBossHelpers.Alive(fox))
                 {
-                    await CampaignBossHelpers.SetMonsterTransition(c, yeenaFoxId, fox, 2, "[Arakaali] YeenaFox transforms");
+                    if (!yeenaTransitioned)
+                    {
+                        if (!await CampaignBossHelpers.SetMonsterTransition(c, yeenaFoxId, fox, 2, "[Arakaali] YeenaFox transforms"))
+                            return;
+                        yeenaTransitioned = true;
+                    }
                     if (yeenaMarkerPlacement is { } marker)
                     {
-                        var dest = (marker.X, marker.Y);
-                        if (CampaignBossHelpers.Distance(fox.Walk.Position(now), dest) > 4)
+                        var dest = CampaignBossHelpers.WalkableNear(c, (marker.X, marker.Y));
+                        yeenaDest = dest;
+                        var here = fox.Walk.Position(now);
+                        double dist = CampaignBossHelpers.Distance(here, dest);
+                        if (dist > 4)
                         {
-                            await Act6To8Driver.MoveToward(c, yeenaFoxId, fox, dest, now, stopRange: 2);
-                            yeenaFinishAt = now + YeenaWalkSeconds;
+                            double speed = fox.Walk.Speed > 1 ? fox.Walk.Speed : 30.0;
+                            double walkSeconds = Math.Clamp(dist / speed, 0.25, 10.0);
+                            float yaw = MathF.Atan2(dest.X - here.X, here.Y - dest.Y);
+                            var savedWalk = fox.Walk.Save();
+                            fox.Walk.Order(dest.X, dest.Y, now);
+                            bool sent = await SendWorldRecordsResult(c, yeenaFoxId, () =>
+                                !stopped && CurrentGameWork && area.Monsters.TryGetValue(yeenaFoxId, out var liveFox)
+                                && CampaignBossHelpers.Alive(liveFox)
+                                    ? [InstanceProtocol.Orientation(yeenaFoxId, yaw),
+                                       InstanceProtocol.MoveTo(yeenaFoxId, dest.X, dest.Y, (float)walkSeconds, InstanceProtocol.FollowTerrain)]
+                                    : null, "[Arakaali] YeenaFox walks to YeenaPositionMarker");
+                            if (!sent)
+                            {
+                                fox.Walk.Restore(savedWalk);
+                                return;
+                            }
+                            yeenaWalking = true;
+                            yeenaFinishAt = now + walkSeconds + 0.5;
+                            return;
                         }
-                        else yeenaFinishAt = now + 0.5;
+                        yeenaWalking = true;
+                        yeenaFinishAt = now + 0.5;
+                        return;
                     }
-                    else yeenaFinishAt = now + 0.5;
+                    yeenaWalking = true;
+                    yeenaFinishAt = now + 0.5;
+                    return;
                 }
-                else yeenaFinishAt = now;
+                yeenaWalking = true;
+                yeenaFinishAt = now;
                 return;
             }
 
-            bool arrived = yeenaFoxId != 0 && yeenaMarkerPlacement is { } mp
+            bool arrived = yeenaFoxId != 0 && yeenaMarkerPlacement is not null
                 && area.Monsters.TryGetValue(yeenaFoxId, out var walkingFox)
-                && CampaignBossHelpers.Distance(walkingFox.Walk.Position(now), (mp.X, mp.Y)) <= 4;
+                && (CampaignBossHelpers.Distance(walkingFox.Walk.Position(now), yeenaDest) <= 4
+                    || !walkingFox.Walk.Moving(now));
             if (now < yeenaFinishAt && !arrived) return;
 
             if (yeenaFoxId != 0)
@@ -435,20 +540,31 @@ public static class Arakaali
                 yeenaFoxId = 0;
             }
             instance.SetState(YeenaArrivedFlag);
-            foreach (var p in Present.ToArray())
+            foreach (var p in CampaignBossHelpers.ActivePlayers(c))
                 await UpdateQuestNpcs(p, "Yeena transforms after Arakaali");
         }
 
         public async Task Bind(Player c)
         {
-            foreach (var stale in players.Where(p => p.Closed || p.LeavingArea || !ReferenceEquals(p.Instance, instance)).ToArray())
+            stalePlayers.Clear();
+            foreach (var p in players)
+                if (p.Closed || p.LeavingArea || !ReferenceEquals(p.Instance, instance))
+                    stalePlayers.Add(p);
+            if (stalePlayers.Count > 0)
             {
-                players.Remove(stale);
-                CampaignBossHelpers.ReleaseGatesForPlayer(stale, ActiveGates());
+                foreach (var stale in stalePlayers)
+                {
+                    players.Remove(stale);
+                    gatesPresented.Remove(stale);
+                    if (activeGates.Length > 0)
+                        CampaignBossHelpers.ReleaseGatesForPlayer(stale, activeGates);
+                }
+                stalePlayers.Clear();
             }
             players.Add(c);
             await EnsureSceneObjects(c);
-            await CampaignBossHelpers.PresentGatesForPlayer(c, ActiveGates());
+            if (activeGates.Length > 0 && gatesPresented.Add(c))
+                await CampaignBossHelpers.PresentGatesForPlayer(c, activeGates);
             if (markers.Count > 0 && MonsterShown(c, id) && !MonsterAsleep(c, id))
                 await CampaignBossHelpers.BindSceneMarkers(c, markers, "[Arakaali] arena teleport marker");
         }
@@ -906,7 +1022,9 @@ public static class Arakaali
                 ClearHeldPlayerDebuffOnUnload(p, webHolder);
             void Retire(GameArea current)
             {
-                CampaignBossHelpers.ReleaseGatesForArea(current, ActiveGates());
+                if (activeGates.Length > 0)
+                    CampaignBossHelpers.ReleaseGatesForArea(current, activeGates);
+                gatesPresented.Clear();
                 CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, boss);
                 hits.Clear(); webs.Clear();
                 var retiring = eggs.Select(e => e.Id).Concat(spiders).ToList();
