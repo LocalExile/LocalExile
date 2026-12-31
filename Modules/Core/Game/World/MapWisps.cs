@@ -123,9 +123,10 @@ public static class MapWisps
             var baseMods = StripWisps(monster.Mods);
             monster.Mods = ApplyAmounts(baseMods, combined, WildwoodSource);
             monster.RebuildStats();
-            double walkSpeed = monster.Effects.MovementSpeed(variety.MovementSpeed)
+            double modsSpeed = monster.Mods.Effects.MovementSpeed(variety.MovementSpeed)
                 * MonsterSpeedRoll.Factor(monster.SpeedRoll) * monster.Movement.SpeedFactor;
-            monster.Walk.SetSpeed(walkSpeed, now);
+            if (monster.Ailments.WalkFactor <= 0) monster.WalkSpeedAtZeroFactor = modsSpeed;
+            else monster.Walk.SetSpeed(modsSpeed * monster.Ailments.WalkFactor, now);
             Show(player, id, monster);
             PublishLivingMonsterStats(player, id, monster, variety, monster.Mods);
             empowered++;
