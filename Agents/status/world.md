@@ -188,7 +188,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Shrines use their separate radii and ground counts. The Gull triggers lesser shrines with an initial cooldown and
   recovery paused while the object is active; their buffs accept shrine effect and duration modifiers.
   Allflame encounter areas place shrines only where a room has its own shrine lines: a Brine King's Domain room's
-  three, their types rolled from the area seed, unguarded (not checked live).
+  three, their types rolled from the area seed, unguarded (seen live: the three made, one clicked giving its buff;
+  the other two not clicked).
   Special shrine rooms share the generated room budget and guard plan; Conqueror buffs can roll influenced rare gear.
   Retained shrines bind to each joining connection without granting spent buffs again.
   Evolution and Apparition Scarabs open their encounters.
