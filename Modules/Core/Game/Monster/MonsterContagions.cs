@@ -625,7 +625,8 @@ static partial class Game
                     else CollectPartyVaalSoulsAtDeathLocked(player, m, caster);
                     TryProliferateIgniteOnDotKillLocked(player, owner, m, now, damageEnd);
                 }
-                ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now);
+                ReportMonsterDotLocked(owner ?? player, id, m, type, damage, lifeBefore, shieldBefore, now,
+                    new DamageSource("dot", "Contagion"));
                 hits.Add((id, m, m.Life, damage, owner, effect));
                 if (stageStarts) CommitBossStage(player, id, m, now);
             }

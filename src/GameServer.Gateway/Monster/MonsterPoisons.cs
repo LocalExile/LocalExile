@@ -1,3 +1,4 @@
+using GameServer.Modding;
 using GameServer.Core.World;
 
 /// <summary>
@@ -246,14 +247,45 @@ public sealed class MonsterPoisons
     public static double SelfDuration(Func<uint, int> target) =>
         IncomingDamagingAilments.SelfDuration(target, bleed: false);
 
+    // Skill: the skill that applied the stack (the ambient damage source's), for damage reports.
     readonly record struct Poison(double From, EffectDeadline Expiry, double DamagePerSecond, KillLootSupport Loot,
-        Player? Owner, bool SourceIsPlayer = true, bool Inflicted = true)
+        Player? Owner, bool SourceIsPlayer = true, bool Inflicted = true, string? Skill = null)
     {
         // A cleanse stops accrual without shortening the duration left at an earlier death.
         public double Until { get; init; } = Expiry.Until;
     }
     List<double>? cleanses;
     readonly List<Poison> active = [];
+
+    /// <summary>Whether ticks record which skills' stacks dealt them (<see cref="TakeShares"/>); set by a caller with a
+    /// damage-over-time subscriber, so an unobserved set pays nothing.</summary>
+    public bool TrackSkills
+    {
+        get => trackSkills;
+        // Turning it off forgets what was recorded, so a later observed tick never reports a stale share.
+        set { if (!value) shares?.Clear(); trackSkills = value; }
+    }
+    bool trackSkills;
+    // Allocated the first time an observed tick records a share: a monster nobody watches never pays for it.
+    DamageShares? shares;
+
+    /// <summary>Splits <paramref name="total"/>, the damage the advances since the last take returned, among the skills
+    /// whose live stacks dealt it.</summary>
+    public void TakeShares(int total, List<(string? Skill, int Damage)> parts)
+    {
+        if (shares is null) { parts.Clear(); if (total > 0) parts.Add((null, total)); return; }
+        shares.Take(total, parts);
+    }
+
+    /// <summary>The same split, each part keeping the player whose stacks dealt it (null for a stack with no player
+    /// owner):
+    /// two players' stacks of a skill with the same name stay apart.</summary>
+    public void TakeShares(int total, List<(Player? Owner, string? Skill, int Damage)> parts)
+    {
+        if (shares is null) { parts.Clear(); if (total > 0) parts.Add((null, null, total)); return; }
+        shares.Take(total, parts);
+    }
+
     // A later degeneration pass can sample a cut already retired by the poison pass.
     // Keep the loot modifiers and source ID without retaining the player.
     readonly record struct PastPoison(double From, double Until, uint? Source, KillLootSupport Loot,
@@ -290,8 +322,14 @@ public sealed class MonsterPoisons
         for (int i = active.Count - 1; i >= 0; i--)
             if (active[i].From >= now) active.RemoveAt(i);
             else if (active[i].Until > now) active[i] = active[i] with { Until = now };
-        if (active.Count == 0 || now <= last) carry = 0;
+        if (active.Count == 0 || now <= last)
+        {
+            // The carried fraction is dropped, and so are the weights that described it.
+            shares?.Truncate(0, carry);
+            carry = 0;
+        }
         else (cleanses ??= []).Add(now);
+        if (active.Count == 0) shares?.DiscardFraction();
         if (lifeRegenerationBlocks is { } blocks)
             for (int i = blocks.Count - 1; i >= 0; i--)
                 if (blocks[i].From >= now) blocks.RemoveAt(i);
@@ -327,6 +365,7 @@ public sealed class MonsterPoisons
         target.DiedPoisoned = DiedPoisoned;
         target.BuffSource = BuffSource;
         target.Buff = null;
+        if (shares is not null) shares.MoveTo(target.shares ??= new());
 
         active.Clear();
         last = 0;
@@ -423,8 +462,9 @@ public sealed class MonsterPoisons
             until = Quantities.OfDouble("poison_effective_until", until, EffectiveUntilInputs, [now, seconds, expiryRate]);
         if (!double.IsFinite(until) || until <= now) return false;
         cleared = advancedDeath = null; dotDeath = DiedPoisoned = false;
-        if (active.Count == 0) { last = now; carry = 0; }
-        active.Add(new(now, new(until, expiryRate), perSecond, loot, owner, sourceIsPlayer, inflicted));
+        if (active.Count == 0) { last = now; carry = 0; shares?.DiscardFraction(); }
+        active.Add(new(now, new(until, expiryRate), perSecond, loot, owner, sourceIsPlayer, inflicted,
+            DamageSourceScope.Current?.Skill));
         if (preventsLifeRegeneration)
             (lifeRegenerationBlocks ??= []).Add((now, until));
         return true;
@@ -487,7 +527,15 @@ public sealed class MonsterPoisons
             if (Quantities.HasOverrides && sumDps > 0)
                 mitigated = Math.Max(0, Quantities.OfDouble("poison_segment_mitigated", mitigated, SegmentMitigatedInputs,
                     [sumDps, segFactor]));
-            if (mitigated > 0 && seconds > 0) lastDamageAt = cuts[k];
+            if (mitigated > 0 && seconds > 0)
+            {
+                lastDamageAt = cuts[k];
+                if (TrackSkills)
+                    foreach (var poison in active)
+                        if (poison.From <= mid && mid < poison.Until)
+                            (shares ??= new()).Add(poison.Owner, poison.Skill,
+                                poison.DamagePerSecond * segFactor * seconds);
+            }
 
             double stepDamage = mitigated * seconds;
             // Preserve the stacks at the lethal contact, even when this advance also expires them. Death callbacks
@@ -500,8 +548,13 @@ public sealed class MonsterPoisons
             damage += stepDamage;
             // A new set after a cleanse cannot inherit the old set's fractional point.
             // Whole damage and any lethal snapshot still belong to this payment.
+            // The weights of the dropped fraction go with it.
             if (round && cleanses?.Contains(cuts[k]) == true)
-                damage = Math.Floor(RecoveryPool.SnapWholePoint(damage));
+            {
+                double kept = Math.Floor(RecoveryPool.SnapWholePoint(damage));
+                shares?.Truncate(kept, damage);
+                damage = kept;
+            }
         }
         if (cleanses is not null)
         {
@@ -528,6 +581,12 @@ public sealed class MonsterPoisons
         }
         int whole = (int)Math.Clamp(RecoveryPool.SnapWholePoint(damage), 0, int.MaxValue);
         carry = active.Count == 0 ? 0 : damage - whole;
+        if (shares is not null)
+        {
+            shares.Owe(whole);
+            // The last stack ended: its fraction is dropped with the carry, and so are the weights only it described.
+            if (active.Count == 0) shares.DiscardFraction();
+        }
         return whole;
     }
 
@@ -536,6 +595,7 @@ public sealed class MonsterPoisons
         elapsed?.Clear();
         latestEnd = double.NegativeInfinity;
         active.Clear(); lifeRegenerationBlocks = null; cleanses = null; carry = 0;
+        shares?.Clear();
         cleared = advancedDeath = null; dotDeath = DiedPoisoned = false;
     }
 
@@ -543,6 +603,7 @@ public sealed class MonsterPoisons
     {
         if (!dotDeath) cleared = (poisonDeath ? advancedDeath : null) ?? cleared ?? CaptureDeath(now, now);
         DiedPoisoned = cleared is not null; active.Clear(); lifeRegenerationBlocks = null; cleanses = null; carry = 0;
+        shares?.Clear();
     }
 
     /// <summary>Freeze the poison on an accepted death before asynchronous kill presentation can outlive it.</summary>

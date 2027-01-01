@@ -261,7 +261,8 @@ public static partial class Game
                 TriggerElementalRelicLocked(player, target, hit: false, killed: true, origin);
             }
             else if (target.Life == 1) OwnedKillLocked(target, 1);
-            ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now);
+            ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now,
+                new DamageSource("dot", "Sentinel of Radiance"));
             if (stageStarts) CommitBossStage(player, id, target, now);
             CommitAcceptedHitLocked(player, id, target, new(target.Life, false), damage, now,
                 "Sentinel of Radiance burning aura", playerKill: false, damageOverTime: true, killerId: sentinel.Id);

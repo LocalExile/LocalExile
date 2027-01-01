@@ -173,8 +173,93 @@ public static partial class Game
 
     static int? RecoverOnKill(Player player, SpawnedMonster m, TinctureKillBonus? tincture)
     {
+        using var recoverySource = RecoverySourceScope.Enter("onKill");
         var session = LeechOf(player);
         if (player.PlayerLife == 0) return null;
+        uint life = player.PlayerLife, mana = player.PlayerMana;
+        // Raised once every pool is written, so a listener's spend (of any pool) is kept; what is sent and whether the
+        // player died follow what the listeners left.
+        var reports = RecoveryReport.Defer();
+        int? deathEpoch;
+        try { deathEpoch = ApplyKillRecovery(player, m, tincture, session); }
+        finally { reports.Detach().Publish(); }
+        // Sent with the next vitals update, as instant leech is.
+        session.InstantLifeChanged |= life != player.PlayerLife;
+        session.InstantManaChanged |= mana != player.PlayerMana;
+        if (deathEpoch is not null || player.PlayerLife != 0) return deathEpoch;
+        return RecoveryListenerDeath(player);
+    }
+
+    // A recovery listener (PlayerRecovered) left no Life once the work's own pool writes were done: the player dies as
+    // that work's own lethal loss would kill them, once. The epoch to notify (PlayerDiedAtEpoch), or null when the
+    // listener also processed the death (PlayerDied already notified it at the current epoch: a new epoch would let the
+    // same death be processed again), or when the work's output guard has ended (PlayerDiedAtEpoch would refuse the
+    // notification: nothing is applied, and the posted check below, which runs outside that guard, kills them).
+    static int? RecoveryListenerDeath(Player player) =>
+        player.DeathNotificationEpoch == player.IncomingHitEpoch
+            || Program.ProjectileOutputGuard.Value is { } guard && !guard() ? null : KillRecoveryDeath(player);
+
+    static async Task ListenerDeathCheck(Player player)
+    {
+        int? epoch;
+        using (ProjectileMutation(player, advance: false))
+            epoch = CurrentGameWork && player.PlayerLife == 0 && !player.Closed && !player.LeavingArea
+                ? RecoveryListenerDeath(player) : null;
+        if (epoch is int e) await PlayerDiedAtEpoch(player, "death from a recovery listener", e);
+    }
+
+    // The posted check: a frame later, so it must not inherit the async-local state of the work that raised the report
+    // (its output guard, acting player, update context, view, recovery and damage source: they may have ended by then,
+    // a peer's player updates, a projectile). It starts with none, as the area's other posted work does.
+    static Task PostListenerDeathCheck(Player player)
+    {
+        if (ExecutionContext.IsFlowSuppressed()) return player.Frames.Run(() => ListenerDeathCheck(player));
+        using (ExecutionContext.SuppressFlow()) return player.Frames.Run(() => ListenerDeathCheck(player));
+    }
+
+    // Raises the recovery a flask use or tincture activation held (RecoveryReport.Defer) once its flask-bar gate is
+    // released. A listener that left no Life of a living player kills them, as a lethal use does: inline in the area's
+    // frame (the use's own check), else posted. A use whose guard has already ended would be refused inline, so its
+    // check is posted too.
+    static async Task PublishFlaskRecovery(Player player, RecoveryReport.PendingRecoveries recovered)
+    {
+        uint life = player.PlayerLife;
+        recovered.Publish();
+        if (life == 0 || player.PlayerLife != 0) return;
+        if (player.Area.Owned && (Program.ProjectileOutputGuard.Value is not { } guard || guard()))
+            await ListenerDeathCheck(player);
+        else await PostListenerDeathCheck(player);
+    }
+
+    // Every other recovery report (RecoveryReport.ListenerLeftNoLife): a listener left no Life of a living player. The
+    // check runs in the area's frame once the work that raised the report is done (and its combat lock released), so a
+    // later write of that work, or its own death check, comes first; the player then dies once, as above.
+    static readonly Action<Player> ListenerLeftNoLife = player => _ = PostListenerDeathCheck(player);
+
+    /// <summary>Lets a recovery listener that leaves no Life kill the player on every recovery path (installed with the
+    /// module's joining hooks).</summary>
+    public static IDisposable InstallRecoveryListenerDeath()
+    {
+        Volatile.Write(ref RecoveryReport.ListenerLeftNoLife, ListenerLeftNoLife);
+        return new RecoveryListenerDeathRelease();
+    }
+
+    sealed class RecoveryListenerDeathRelease : IDisposable
+    {
+        public void Dispose() => Interlocked.CompareExchange(ref RecoveryReport.ListenerLeftNoLife, null,
+            ListenerLeftNoLife);
+    }
+
+    static int KillRecoveryDeath(Player player)
+    {
+        player.InvalidateIncomingHits();
+        ClearWardBreakOnDeath(player);
+        RecordHardcoreDeath(player);
+        return player.IncomingHitEpoch;
+    }
+
+    static int? ApplyKillRecovery(Player player, SpawnedMonster m, TinctureKillBonus? tincture, LeechSession session)
+    {
         double now = ProjectileWorldTime(player);
         var k = ResolveKillRecovery(session.OnKill, m, now, session.RecoversLife && !session.LifeGainOnHitBlocked,
             tincture, AreaRng(player), out int poisonStacks);
@@ -193,22 +278,18 @@ public static partial class Game
             double carry = 0;
             player.EnergyShield.Lose(player.EnergyShield.Maximum * (long)k.EnergyShieldLossPct / 100, ref carry);
         }
-        // Sent with the next vitals update, as instant leech is.
-        session.InstantLifeChanged |= life != player.PlayerLife;
-        if (player.PlayerLife == 0)
-        {
-            player.InvalidateIncomingHits();
-            ClearWardBreakOnDeath(player);
-            RecordHardcoreDeath(player);
-            return player.IncomingHitEpoch;
-        }
+        if (player.PlayerLife == 0) return KillRecoveryDeath(player);
         if (!ManaRecoveryBlocked(player, ProjectileWorldTime(player)))
-            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana)),
+        {
+            double manaGain = Math.Max(0, Amount(k.Mana, k.ManaPct, player.Pools.Mana));
+            player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), manaGain,
                 ref session.ManaInstantCarry);
+            RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain,
+                (uint)UnreservedMana(player));
+        }
         double shieldGain = Amount(k.EnergyShield, k.EnergyShieldPct, player.EnergyShield.Maximum);
         if (shieldGain > 0) player.EnergyShield.Gain(shieldGain, EnergyShieldGainCeiling(player));
         if (life != player.PlayerLife || mana != player.PlayerMana || shieldGain > 0 || k.EnergyShieldLossPct > 0) TrimLeechLocked(player);
-        session.InstantManaChanged |= mana != player.PlayerMana;
         return null;
     }
 
@@ -275,7 +356,13 @@ public static partial class Game
                 uint mana = player.PlayerMana;
                 if (lose) player.PlayerMana = (uint)Math.Max(0, mana - Math.Min(mana, Amount(player.Pools.Mana)));
                 else if (!ManaRecoveryBlocked(player, now))
-                    player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), Amount(player.Pools.Mana), ref session.ManaInstantCarry);
+                {
+                    double manaGain = Amount(player.Pools.Mana);
+                    player.PlayerMana = RecoveryPool.Advance(mana, (uint)UnreservedMana(player), manaGain,
+                        ref session.ManaInstantCarry);
+                    RecoveryReport.Pool(player, "mana", RecoverySourceScope.Current, mana, player.PlayerMana, manaGain,
+                        (uint)UnreservedMana(player));
+                }
                 if (lose && mana != player.PlayerMana)
                 {
                     uint maximum = player.Pools.Mana;

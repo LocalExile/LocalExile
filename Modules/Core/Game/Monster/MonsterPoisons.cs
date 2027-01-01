@@ -415,6 +415,8 @@ public static partial class Game
         var active = leechReflection ? player.Area.ActiveLeechReflectionMonsters : player.Area.ActivePoisonMonsters;
         if (active.Count == 0) return;
         var hits = new List<(uint Id, SpawnedMonster M, uint Life, Player? PoisonOwner)>();
+        bool observed = GameEvents.MonsterDamageOverTime.Any;
+        List<(Player? Owner, string? Skill, int Damage)>? parts = observed ? [] : null;
         using (ProjectileMutation(player))
         {
             if (player.Closed || player.LeavingArea || active.Count == 0) return;
@@ -432,6 +434,7 @@ public static partial class Game
                 }
                 else dots = m.Poisons;
                 if (dots.Idle) { (done ??= []).Add(id); continue; }
+                dots.TrackSkills = observed;
                 if (m.NonTargetable)
                 {
                     dots.Advance(now, 0);
@@ -452,6 +455,8 @@ public static partial class Game
                 }
                 if (damage > 0)
                 {
+                    parts?.Clear();
+                    if (parts is not null) dots.TakeShares(damage, parts);
                     uint lifeBefore = m.Life;
                     uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, m);
                     int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, m, damage, chaos: true, AreaTime(player));
@@ -472,7 +477,9 @@ public static partial class Game
                         dots.ClearAtDeath(now, poisonDeath: !leechReflection);
                         TryProliferateIgniteOnDotKillLocked(player, credited, m, now, damageEnd);
                     }
-                    ReportMonsterDotLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
+                    ReportMonsterDotPartsLocked(credited ?? player, id, m, DamageType.Chaos, damage, lifeBefore,
+                        shieldBefore, now,
+                        "poison", parts ?? NoDotParts);
                     hits.Add((id, m, m.Life, source));
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }

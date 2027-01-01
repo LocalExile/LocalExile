@@ -114,6 +114,9 @@ public static partial class Game
         bool retainOutput = false)
     {
         await player.FlaskBarGate.WaitAsync();
+        // Recovery the change makes (a flask use) is reported once the gate is released: a listener may change the
+        // flask bar.
+        RecoveryReport.PendingRecoveries recovered = default;
         try
         {
             byte[] packet;
@@ -124,7 +127,11 @@ public static partial class Game
             var packets = Automation(player).Packets;
             FlaskOutput? previous;
             lock (packets) previous = packets.LastOrDefault();
-            if (change(items) is not { } done || done.Changed.Count == 0) return;
+            (uint[] Removed, List<InventoryItem> Changed)? result;
+            var reports = RecoveryReport.Defer();
+            try { result = change(items); }
+            finally { recovered = reports.Detach(); }
+            if (result is not { } done || done.Changed.Count == 0) return;
             foreach (var changed in done.Changed)
                 if (before.TryGetValue(changed.Id, out var prevItem) && changed.Item.Charges > prevItem.Item.Charges
                     && ItemsFor(player).ByHash(changed.Item.TypeHash) is { } flaskType
@@ -173,6 +180,7 @@ public static partial class Game
         finally
         {
             player.FlaskBarGate.Release();
+            await PublishFlaskRecovery(player, recovered);
         }
     }
 

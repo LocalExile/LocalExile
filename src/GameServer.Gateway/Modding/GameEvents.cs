@@ -2080,6 +2080,19 @@ public static class GameEvents
     /// <summary>Fired under the combat lock after a monster hit is applied to a player, with its damage per type: what landed
     /// (after conversion, before avoidance and mitigation), what was taken after mitigation, and the final total.</summary>
     public static readonly GameEvent<Action<MonsterHitTaken>> MonsterHitTaken = new();
+    /// <summary>A monster attack the player avoided or partly prevented, under the combat lock. <paramref name="How"/>
+    /// is "evaded" or "dodged" (the attack or spell never lands; <paramref name="Incoming"/> is empty, as no damage is
+    /// rolled), "suppressed" (spell suppression prevents part of the hit; <paramref name="Incoming"/> is the damage
+    /// prevented and <see cref="MonsterHitTaken"/> still fires for the rest) or "blocked" (<paramref name="Incoming"/>
+    /// is the hit as it would have landed: per type after resistances and damage taken modifiers (and suppression),
+    /// before the block's reduction; <see cref="MonsterHitTaken"/> fires too with Blocked).</summary>
+    public static readonly GameEvent<Action<PlayerHitAvoided>> PlayerHitAvoided = new();
+    /// <summary>A player's Life, Mana or Energy Shield is recovered (gained or clamped off at the maximum): (pool,
+    /// source, amount, wasted, now). Reports with nothing gained and nothing wasted are skipped. Raised once the
+    /// recovering work's pool writes are done: after the gate is released for the resource step and a flask use; an
+    /// on-kill recovery's may still run under its caller's combat lock (the player's projectile gate), so a listener
+    /// must not wait on work that takes it. </summary>
+    public static readonly GameEvent<Action<PlayerRecovered>> PlayerRecovered = new();
     /// <summary>Fired under the combat lock after a hit that is not a monster's own is applied to a player: reflected
     /// and thorns damage, a released impale, or self-damage. A player already dead does not raise it.</summary>
     public static readonly GameEvent<Action<SelfHitTaken>> SelfHitTaken = new();
@@ -2184,6 +2197,35 @@ public static class GameEvents
             if (!subscriber.AppliesTo(league, hit.Player)) continue;
             try { subscriber.Run(hit); }
             catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(MonsterHitTaken), ex); }
+        }
+    }
+
+    public static void RunPlayerRecovered(Player player, string pool, string source, int amount, int wasted, double now)
+    {
+        var snapshot = PlayerRecovered.Snapshot;
+        if (snapshot.IsEmpty || amount == 0 && wasted == 0) return;
+        var hit = new PlayerRecovered(player, pool, source, amount, wasted, now);
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerRecovered), ex); }
+        }
+    }
+
+    public static void RunPlayerHitAvoided(Player player, uint attackerId, SpawnedMonster attacker, string how,
+        GameServer.Core.World.DamagePacket incoming, double now)
+    {
+        var snapshot = PlayerHitAvoided.Snapshot;
+        if (snapshot.IsEmpty) return;
+        var hit = new PlayerHitAvoided(player, attackerId, attacker, how, incoming, now);
+        var league = Program.LeagueFor(player);
+        foreach (var subscriber in snapshot)
+        {
+            if (!subscriber.AppliesTo(league, player)) continue;
+            try { subscriber.Run(hit); }
+            catch (Exception ex) { GameEventOwners.Failed(subscriber.Owner, nameof(PlayerHitAvoided), ex); }
         }
     }
 

@@ -402,6 +402,8 @@ public static partial class Game
             SetBleedingExpiryRate(target, now);
             return;
         }
+        // As the tick does: what is accrued here is reported later, with the skills of the bleeds that dealt it.
+        target.Bleeds.TrackSkills = GameEvents.MonsterDamageOverTime.Any;
         bool movementRate = target.Effects[Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving] != 0;
         if (movementRate) SetBleedingExpiryRate(target, target.Bleeds.AccruedThrough);
         if (MonsterDotTakenBoundaries(target, target.Bleeds.AccruedThrough, now) is { } cuts)
@@ -465,5 +467,6 @@ public static partial class Game
     // One tick of the bleeding monsters (the area's monster damage over time), as BurnIgnited: only the strongest bleed deals damage (Crimson
     // Dance: the 8 strongest).
     public static Task BleedMonsters(Player player) =>
-        TickStrongestDots(player, player.Area.ActiveBleedMonsters, m => m.Bleeds, BleedTaken, "bled to death", DamageType.Physical, AggravatedExtra, SettleBleeding);
+        TickStrongestDots(player, player.Area.ActiveBleedMonsters, m => m.Bleeds, BleedTaken, "bled to death",
+            DamageType.Physical, AggravatedExtra, SettleBleeding, kind: "bleed");
 }

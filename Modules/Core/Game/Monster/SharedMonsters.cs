@@ -344,12 +344,12 @@ public static partial class Game
         Volatile.Write(ref PetrifiedBlood.CeilingPctOf, RecoveryCeilingPctOf);
         Volatile.Write(ref AreaStats.Written, RelayWalk);
         // The module's own id (Modules/Core/Game/module.json), so the host's release of the module takes this too.
-        return new JoiningRelease(GameEvents.TransferResolved.Add("Game", Returning));
+        return new JoiningRelease(GameEvents.TransferResolved.Add("Game", Returning), InstallRecoveryListenerDeath());
     }
     static readonly Func<Player, uint> ReservedManaOf = p => (uint)ReservedMana(p);
     static readonly Func<Player, int> RecoveryCeilingPctOf = p => PetrifiedBlood.RecoveryCeilingPct(CharacterPlayerStats(p));
     static readonly Action<GameArea, uint, IReadOnlyList<(uint Key, int Value)>> RelayWalk = RelayWalkForStats;
-    sealed class JoiningRelease(IDisposable returning) : IDisposable
+    sealed class JoiningRelease(IDisposable returning, IDisposable recoveryDeath) : IDisposable
     {
         public void Dispose()
         {
@@ -361,6 +361,7 @@ public static partial class Game
             Interlocked.CompareExchange(ref PetrifiedBlood.CeilingPctOf, null, RecoveryCeilingPctOf);
             Interlocked.CompareExchange(ref AreaStats.Written, null, RelayWalk);
             returning.Dispose();
+            recoveryDeath.Dispose();
         }
     }
 

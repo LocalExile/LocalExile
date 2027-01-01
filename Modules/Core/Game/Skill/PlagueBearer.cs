@@ -330,7 +330,8 @@ public static partial class Game
                         state.AuraCarry.Remove(id);
                         kills.Add((id, m));
                     }
-                    ReportMonsterDotLocked(player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now);
+                    ReportMonsterDotLocked(player, id, m, DamageType.Chaos, damage, lifeBefore, shieldBefore, now,
+                        new DamageSource("dot", "Plague Bearer"));
                     if (stageStarts) CommitBossStage(player, id, m, now);
                 }
             }

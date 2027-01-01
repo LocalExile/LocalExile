@@ -385,6 +385,7 @@ internal static class CampaignBossHelpers
             if (!area.Monsters.TryGetValue(id, out var m)) continue;
             m.NoRewards = true;
             m.Dead = true;
+            m.CannotDie = false;   // else the Life setter keeps 1 and a dead monster never reports its life state
             m.Life = 0;
             m.Aggro = false;
             m.ActionGeneration++;
