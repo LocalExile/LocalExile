@@ -1,3 +1,4 @@
+using GameServer.Core.Accounts;
 using GameServer.Core.Protocol.Instance;
 
 namespace GameServer.Core.Chat;
@@ -21,7 +22,7 @@ public sealed class ChatHub(TimeProvider? time = null)
 
     readonly TimeProvider _time = time ?? TimeProvider.System;
     readonly Lock _gate = new();
-    readonly Dictionary<string, ChatMember> _members = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, ChatMember> _members = new(SaveNameComparer.Instance);
     readonly Dictionary<(ChatChannelKind, ushort, byte), HashSet<ChatMember>> _channels = [];
 
     /// <summary>The new member, or null when the name is invalid. Characters of separate Gateways can share a name: the later
