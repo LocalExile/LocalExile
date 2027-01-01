@@ -31,7 +31,7 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         if (password is null || password.Length < 4) return Result<Account>.Fail(AuthError.WeakPassword);
         lock (_gate)
         {
-            if (store.FindAccount(name) is not null) return Result<Account>.Fail(AuthError.NameTaken);
+            if (store.AccountNameTaken(name)) return Result<Account>.Fail(AuthError.NameTaken);
             var salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
             var acc = new Account(Guid.NewGuid(), name, Hash(password, salt), salt, _clock.GetUtcNow(),
                 DigestHash(ClientPasswordDigest(password), salt));
@@ -209,7 +209,7 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         {
             if (store.GetAccount(accountId) is null) return Result<Character>.Fail(AuthError.NotFound);
             if (store.CharactersOf(accountId).Count >= maxCharacters) return Result<Character>.Fail(AuthError.LimitReached);
-            if (store.FindCharacter(name) is not null) return Result<Character>.Fail(AuthError.CharacterNameTaken);
+            if (store.CharacterNameTaken(name)) return Result<Character>.Fail(AuthError.CharacterNameTaken);
             var now = _clock.GetUtcNow();
             var c = new Character(Guid.NewGuid(), accountId, name, cls, level, inLeague ?? league, StartingArea, now, now);
             store.AddCharacter(c);
@@ -224,8 +224,7 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         {
             var c = store.GetCharacter(characterId);
             if (c is null || c.AccountId != accountId) return Result<Character>.Fail(AuthError.NotFound);
-            if (store.FindCharacter(newName) is { } existing && existing.Id != c.Id)
-                return Result<Character>.Fail(AuthError.CharacterNameTaken);
+            if (store.CharacterNameTaken(newName, except: c.Id)) return Result<Character>.Fail(AuthError.CharacterNameTaken);
             if (!store.RenameCharacter(c.Id, newName))
                 return Result<Character>.Fail(AuthError.CharacterNameTaken);
             return Result<Character>.Success(c with { Name = newName });

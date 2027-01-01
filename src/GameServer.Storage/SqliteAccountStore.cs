@@ -46,6 +46,23 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
     public Character? FindCharacter(string name) => Characters($"SELECT {CharacterColumns} FROM account_characters WHERE name = $v", name).FirstOrDefault();
     public Character? GetCharacter(Guid id) => Characters($"SELECT {CharacterColumns} FROM account_characters WHERE id = $v", id.ToString()).FirstOrDefault();
 
+    public bool AccountNameTaken(string name) => NameTaken("accounts", name, null);
+    public bool CharacterNameTaken(string name, Guid? except = null) => NameTaken("account_characters", name, except);
+
+    // NOCASE folds only ASCII A-Z. No other letter folds to one of those, so an ASCII name needs only the index; any other
+    // is compared with every name.
+    bool NameTaken(string table, string name, Guid? except) => db.Read(() =>
+    {
+        string sql = $"SELECT name FROM {table} WHERE id <> $except";
+        using var c = System.Text.Ascii.IsValid(name)
+            ? db.Command(sql + " AND name = $name", ("$except", except?.ToString() ?? ""), ("$name", name))
+            : db.Command(sql, ("$except", except?.ToString() ?? ""));
+        using var r = c.ExecuteReader();
+        while (r.Read())
+            if (name.Equals(r.GetString(0), StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    });
+
     /// <summary>Every account, by name (the dev protocol's "accounts").</summary>
     public IReadOnlyList<Account> Accounts() => db.Read(() =>
     {

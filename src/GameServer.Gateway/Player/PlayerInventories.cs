@@ -100,7 +100,7 @@ public sealed partial class PlayerInventories
         return null;
     }
 
-    private static readonly ConcurrentDictionary<string, PlayerInventories> ByCharacter = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, PlayerInventories> ByCharacter = new(Saves.SaveNames);
 
     // Persistent gem edits replace immutable records without replacing the physical socketed gem.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, object> GemIdentities = new();
@@ -2260,8 +2260,8 @@ public sealed partial class PlayerInventories
     /// <summary>An inventory's contents changed (a new revision was taken for the client).</summary>
     public Action? Changed;
 
-    private static readonly ConcurrentDictionary<string, int> ClassRows = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentDictionary<string, Guid> CharacterIds = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, int> ClassRows = new(Saves.SaveNames);
+    private static readonly ConcurrentDictionary<string, Guid> CharacterIds = new(Saves.SaveNames);
 
     /// <summary>The character's class (Characters.dat row) and immutable id, set when it connects before its items are
     /// first used. Cached per-name state belonging to a deleted or renamed character of the same name (missing save or a

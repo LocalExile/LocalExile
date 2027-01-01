@@ -12,7 +12,7 @@ public sealed class GemSkillIds
     public enum SourceKind { SocketedGem, PassiveGrant, WornGrant }
 
     // Neutral identity state must outlive a Game module replacement: a live actor holds these skill ids.
-    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, GemSkillIds> ByCharacter = new(StringComparer.OrdinalIgnoreCase);
+    public static readonly System.Collections.Concurrent.ConcurrentDictionary<string, GemSkillIds> ByCharacter = new(Saves.SaveNames);
 
     /// <summary>
     /// One source that may grant a skill: its source kind, host, source-local socket and GrantedEffects row. Socketed

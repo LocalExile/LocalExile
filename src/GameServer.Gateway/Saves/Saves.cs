@@ -15,14 +15,13 @@ public static class Saves
 {
     static SaveDatabase? _db;
 
-    // The name columns use SQLite NOCASE, which folds only ASCII A-Z.
     sealed class SaveNameComparer : IEqualityComparer<string>
     {
         static char Fold(char c) => c is >= 'A' and <= 'Z' ? (char)(c + ('a' - 'A')) : c;
 
         public bool Equals(string? x, string? y)
         {
-            if (ReferenceEquals(x, y)) return true;
+            if (string.Equals(x, y)) return true;
             if (x is null || y is null || x.Length != y.Length) return false;
             for (int i = 0; i < x.Length; i++)
                 if (Fold(x[i]) != Fold(y[i])) return false;
@@ -33,7 +32,9 @@ public static class Saves
         public int GetHashCode(string name) => StringComparer.OrdinalIgnoreCase.GetHashCode(name);
     }
 
-    static readonly SaveNameComparer SaveNames = new();
+    /// <summary>Character and account names as the save tables compare them: SQLite NOCASE folds only ASCII A-Z. What is
+    /// kept by name and written back to a save uses it: OrdinalIgnoreCase would take two rows ("Éva", "éva") for one.</summary>
+    public static readonly IEqualityComparer<string> SaveNames = new SaveNameComparer();
 
     // Active area sessions keep their character save and stash in memory (ref-counted per key, guarded by Db's lock)
     // and flush dirty entries atomically to SQLite when leaving the area, exiting, disconnecting, shutting down, or

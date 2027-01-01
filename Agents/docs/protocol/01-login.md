@@ -213,7 +213,7 @@ short, 24 too long, 25 invalid class, 26 no such league, 49 no slots). On 0 the 
 new character up by name in the character list and sends **Play (0x0e) with its index**, so the server sends the new
 0x15 **before** 0x13. Sent after it, the client stayed on "Contacting Server...".
 
-**Delete (C→S 0x0c)**: the server removes the character (name matched case-insensitively) and answers with the new
+**Delete (C→S 0x0c)**: the server removes the character (the exact name, else ignoring case) and answers with the new
 0x15 list, then 0x0d result 0; an unknown name gets 0x0d 16 (BackendErrors row 15 + 1, CharacterDoesNotExist). Auth
 sets the character's save aside in `data/characters.db` (`character_saves.deleted_utc`, [saves](../saves.md)), so a new character
 with the same name starts with its class's kit, and the Gateway drops items it still holds in memory for a name that

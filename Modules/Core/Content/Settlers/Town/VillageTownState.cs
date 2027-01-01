@@ -414,11 +414,16 @@ public static class VillageData
     ];
 }
 
-/// <summary>Normalized case-insensitive league+account scope key matching SQLite <c>COLLATE NOCASE</c>.</summary>
+/// <summary>League+account scope key, compared as the village tables do (<see cref="Saves.SaveNames"/>).</summary>
 public readonly record struct TownScope(string Account, string League)
 {
-    public static TownScope Of(string account, string league) =>
-        new(account.Trim().ToLowerInvariant(), league.Trim().ToLowerInvariant());
+    public static TownScope Of(string account, string league) => new(account.Trim(), league.Trim());
+
+    public bool Equals(TownScope other) =>
+        Saves.SaveNames.Equals(Account, other.Account) && Saves.SaveNames.Equals(League, other.League);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Saves.SaveNames.GetHashCode(Account), Saves.SaveNames.GetHashCode(League));
 }
 
 /// <summary>One hired Kingsmarch townsfolk worker in the authoritative state.</summary>
