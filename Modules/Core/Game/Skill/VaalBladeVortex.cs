@@ -16,6 +16,43 @@ public static partial class Game
     internal const double VaalBladeVortexSeekRange = 55;
     internal const double VaalBladeVortexSeekSpeed = 23;
 
+    internal static ProjectileVector? TryStepVaalBladeVortex(Player player, ProjectileSession session,
+        ProjectileVector position, ProjectileVector unit, double move)
+    {
+        var fromCell = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
+        if (WalkableStep(position + unit * move, requireMoved: false) is { } direct) return direct;
+        bool xFirst = Math.Abs(unit.X) >= Math.Abs(unit.Y);
+        ProjectileVector first = xFirst
+            ? new(position.X + unit.X * move, position.Y)
+            : new(position.X, position.Y + unit.Y * move);
+        ProjectileVector second = xFirst
+            ? new(position.X, position.Y + unit.Y * move)
+            : new(position.X + unit.X * move, position.Y);
+        if (WalkableStep(first, requireMoved: true) is { } slideFirst) return slideFirst;
+        if (WalkableStep(second, requireMoved: true) is { } slideSecond) return slideSecond;
+        return null;
+
+        ProjectileVector? WalkableStep(ProjectileVector candidate, bool requireMoved)
+        {
+            var cell = ((int)Math.Round(candidate.X), (int)Math.Round(candidate.Y));
+            if (requireMoved && cell == fromCell) return null;
+            if (!player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) || player.Barrier.Contains(cell))
+                return null;
+            if (cell != fromCell && session.TraceTerrain(position, candidate) is not null) return null;
+            int steps = Math.Max(Math.Abs(cell.Item1 - fromCell.Item1), Math.Abs(cell.Item2 - fromCell.Item2));
+            for (int i = 1; i < steps; i++)
+            {
+                double t = i / (double)steps;
+                var mid = (
+                    (int)Math.Round(position.X + (candidate.X - position.X) * t),
+                    (int)Math.Round(position.Y + (candidate.Y - position.Y) * t));
+                if (!player.Layout.WalkableFor(mid.Item1, mid.Item2, 0) || player.Barrier.Contains(mid))
+                    return null;
+            }
+            return candidate;
+        }
+    }
+
     public sealed partial class ProjectileSession
     {
         internal void ReleaseVaalBladeVortex(SupportedGem source, IReadOnlyDictionary<uint, int> caster,
@@ -85,49 +122,15 @@ public static partial class Game
                 if (length > distance || length == distance && nearest != 0 && id > nearest
                     || TraceTerrain(position, aim) is not null) continue;
                 double move = Math.Min(length, VaalBladeVortexSeekSpeed * seconds);
-                var step = length == 0 ? position : TryStepVaalBladeVortex(position, direction.Unit, move);
+                var step = length == 0
+                    ? position
+                    : TryStepVaalBladeVortex(Player, this, position, direction.Unit, move);
                 if (step is not { } chosen) continue;
                 distance = length;
                 nearest = id;
                 next = chosen;
             }
             return next;
-        }
-
-        ProjectileVector? TryStepVaalBladeVortex(ProjectileVector position, ProjectileVector unit, double move)
-        {
-            var fromCell = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
-            if (WalkableStep(position + unit * move, requireMoved: false) is { } direct) return direct;
-            bool xFirst = Math.Abs(unit.X) >= Math.Abs(unit.Y);
-            ProjectileVector first = xFirst
-                ? new(position.X + unit.X * move, position.Y)
-                : new(position.X, position.Y + unit.Y * move);
-            ProjectileVector second = xFirst
-                ? new(position.X, position.Y + unit.Y * move)
-                : new(position.X + unit.X * move, position.Y);
-            if (WalkableStep(first, requireMoved: true) is { } slideFirst) return slideFirst;
-            if (WalkableStep(second, requireMoved: true) is { } slideSecond) return slideSecond;
-            return null;
-
-            ProjectileVector? WalkableStep(ProjectileVector candidate, bool requireMoved)
-            {
-                var cell = ((int)Math.Round(candidate.X), (int)Math.Round(candidate.Y));
-                if (requireMoved && cell == fromCell) return null;
-                if (!Player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) || Player.Barrier.Contains(cell))
-                    return null;
-                if (cell != fromCell && TraceTerrain(position, candidate) is not null) return null;
-                int steps = Math.Max(Math.Abs(cell.Item1 - fromCell.Item1), Math.Abs(cell.Item2 - fromCell.Item2));
-                for (int i = 1; i < steps; i++)
-                {
-                    double t = i / (double)steps;
-                    var mid = (
-                        (int)Math.Round(position.X + (candidate.X - position.X) * t),
-                        (int)Math.Round(position.Y + (candidate.Y - position.Y) * t));
-                    if (!Player.Layout.WalkableFor(mid.Item1, mid.Item2, 0) || Player.Barrier.Contains(mid))
-                        return null;
-                }
-                return candidate;
-            }
         }
     }
 }

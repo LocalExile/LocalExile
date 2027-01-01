@@ -1446,6 +1446,7 @@ public static partial class MapStrongboxes
     {
         double bestDist = double.MaxValue;
         var next = pos;
+        var session = ProjectilesFor(source);
         foreach (var p in Members(source).Where(c => c.Connection.PlayerSent && c.PlayerLife > 0
             && c.PendingTransfer is null && !c.Paused && !InGracePeriod(c)))
         {
@@ -1454,12 +1455,12 @@ public static partial class MapStrongboxes
             var direction = aim - pos;
             double length = direction.Length;
             if (length > seekRange || length >= bestDist) continue;
-            if (ProjectilesFor(source).TraceTerrain(pos, aim) is not null) continue;
-            var step = length == 0 ? pos : pos + direction.Unit * Math.Min(length, seekSpeed * stepSeconds);
-            var cell = Cell(step);
-            if (!source.Layout.WalkableFor(cell.X, cell.Y, 0) || source.Barrier.Contains(cell)) continue;
+            if (session.TraceTerrain(pos, aim) is not null) continue;
+            double move = Math.Min(length, seekSpeed * stepSeconds);
+            var step = length == 0 ? pos : TryStepVaalBladeVortex(source, session, pos, direction.Unit, move);
+            if (step is not { } chosen) continue;
             bestDist = length;
-            next = step;
+            next = chosen;
         }
         return next;
     }
