@@ -189,7 +189,8 @@ public static partial class Game
                     wake: true, awaitBirth: false))
                 return;
         }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+        catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException
+            or OperationCanceledException)
         {
             Console.WriteLine(
                 $"[gateway] {player.Connection.Remote} corpse art 0x{effect:x} not delivered: {ex.Message}");
