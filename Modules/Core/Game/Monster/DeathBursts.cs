@@ -36,9 +36,9 @@ public static partial class Game
         if (m.Variety is not { } variety || !DeathBursts.Bursts(variety.Id)) return;
         var area = player.Area;
         var instance = player.Instance;
-        SendAfter(player, DeathBursts.Seconds, async () =>
+        // Not under the killer's output guard: those still here take the burst after the killer leaves.
+        StagedAttack.After(player, DeathBursts.Seconds, async () =>
         {
-            if (!CurrentGameWork) return;
             // shortcut: if everyone leaves the area within the 1.166 s, the corpse stays upright there on re-entry;
             // upgrade by bursting without a player when retained areas need it.
             bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
@@ -68,8 +68,11 @@ public static partial class Game
         }
         if (!removed) return;
         instance?.World.MonsterOrigins.TryRemove(id, out _);
-        if (!Here(actor)) return;
-        await SendDestroyedCorpseArt(actor, at);
-        await SendWorldRemoval(actor, id, $"0x02bd corpse 0x{id:x} ({m.Label}) bursts");
+        // re-select the corpse-burst actor before every send: the one holding the queue may have left
+        // the area in between, or mid art/removal send, and the art plus 0x02bd removal must reach a player still here.
+        // The removal also passes on from a player whose output fails.
+        if (DeathBursts.Actor(actor, instance?.PlayersExcept(actor.Id) ?? [], Here) is { } artActor)
+            await SendDestroyedCorpseArt(artActor, at);
+        await RemoveThroughPlayersHere(actor, area, instance, id, $"0x02bd corpse 0x{id:x} ({m.Label}) bursts");
     }
 }

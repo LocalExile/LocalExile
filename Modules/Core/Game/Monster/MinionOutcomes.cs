@@ -369,11 +369,20 @@ public static partial class Game
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         bool corpseDestroyed = destroyCorpse && !monster.Ailments.Shattered && DestroyHitKillCorpseLocked(player, victimId, monster);
         if (corpseDestroyed)
-            ProjectilesFor(player).EnqueueLater(async () =>
+        {
+            // Same as the projectile site: re-select a viewer still in the area (#2771).
+            var corpseArea = player.Area;
+            var corpseInstance = player.Instance;
+            StartPastDeparture(async () =>
             {
-                await SendDestroyedCorpseArt(player, at);
-                await SendWorldRemoval(player, victimId, $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
+                if (!CurrentGameRules) return;
+                bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
+                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
+                    await SendDestroyedCorpseArt(artActor, at);
+                await RemoveThroughPlayersHere(player, corpseArea, corpseInstance, victimId,
+                    $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
             });
+        }
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
@@ -394,7 +403,7 @@ public static partial class Game
         if (ShatterCorpseLocked(player, victimId, monster))
         {
             var (area, instance, epoch) = (player.Area, player.Instance, player.ProjectileEpoch);
-            ProjectilesFor(player).EnqueueLater(() => SendShatter(player, victimId, monster, at, area, instance, epoch));
+            StartPastDeparture(() => SendShatter(player, victimId, monster, at, area, instance, epoch));
         }
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
@@ -982,21 +991,45 @@ public static partial class Game
                 int Get(uint key) => playerStats.GetValueOrDefault(key);
                 int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + reward.KillGainIncrease);
                 var changed = new List<InventoryItem>();
-                foreach (var flask in items.Items(PlayerInventories.Flask))
+                List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
+                var flasks = Flasks.OrderedBar(items);
+                for (int i = 0; i < flasks.Count; i++)
                 {
+                    var flask = flasks[i];
                     if (ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type
                         || ItemsFor(player).FlaskChargesOf(type) is not { } basis) continue;
                     var local = FlaskLocalStats(player, flask.Item);
                     var charges = FlaskCharges.Of(basis, local);
-                    if (flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, playerStats)) continue;
+                    if (flask.Item.Charges >= charges.MaxCharges)
+                    {
+                        if (FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X,
+                            active: false) && CanGainFlaskCharges(player, flask, local, playerStats))
+                        {
+                            double fullGain = reward.CritGains is { } cg ? cg.GetValueOrDefault(flask.Id)
+                                : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats,
+                                    reward.SpeciesPct);
+                            double fullScaled = fullGain * FlaskGainMultiplier(
+                                player, flask.Id, local, Get, areaIncrease);
+                            if (double.IsFinite(fullScaled) && fullScaled > 0)
+                                (fullCandidates ??= []).Add((flask, local));
+                        }
+                        continue;
+                    }
+                    if (!CanGainFlaskCharges(player, flask, local, playerStats)) continue;
                     double gain = reward.CritGains is { } gains ? gains.GetValueOrDefault(flask.Id)
                         : ScaledKillFlaskCharges(player, reward.Rarity, reward.KillChargesPct, playerStats,
                             reward.SpeciesPct);
-                    int whole = player.FlaskChargeCarry.Take(flask.Id,
-                        gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
-                    if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done) changed.Add(done);
+                    double scaled = gain * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
+                    if (!double.IsFinite(scaled) || scaled <= 0) continue;
+                    int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
+                    if (whole > 0 && items.ChangeUnsaved(
+                        PlayerInventories.Flask, flask.Id, item => Flasks.Gain(item, charges, whole)) is { } done)
+                        changed.Add(done);
                 }
-                return ([.. changed.Select(i => i.Id)], changed);
+                return changed.Count == 0 && fullCandidates is null
+                    ? null
+                    : new FlaskBarChange(changed.Count == 0 ? [] : [.. changed.Select(i => i.Id)],
+                        changed, fullCandidates, playerStats);
             }, _ => "0x00c6 flask charges (accepted minion kill)", retainOutput: true);
             if (!Current() || state.FlaskRewards.Count > 0 && ReferenceEquals(state.FlaskRewards[0], reward)) return;
         }

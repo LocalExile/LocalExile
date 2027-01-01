@@ -54,6 +54,11 @@ public sealed class BestiaryModule : IModule
     {
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
+        if (GameEvents.IsMenagerieDisabled(player))
+        {
+            await PlayerOf(player).Tell("The Menagerie is not available in this league.");
+            return;
+        }
         if (!Unlocked(player))
         {
             await PlayerOf(player).Tell("You must complete Einhar's quests to unlock the Menagerie.");

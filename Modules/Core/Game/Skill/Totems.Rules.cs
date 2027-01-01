@@ -1710,8 +1710,8 @@ public static partial class Game
             {
                 TotemDevourOnKillLocked(m, skill.Stats);
                 if (ConsumeDevouredCorpseLocked(player, id, m, now, playerConsumes: false))
-                    session.Enqueue(() => SendWorldRemoval(player, id,
-                        $"0x02bd corpse 0x{id:x} ({m.Label}) devoured by the supported skill"));
+                    RemoveCorpsePastDeparture(player, id,
+                        $"0x02bd corpse 0x{id:x} ({m.Label}) devoured by the supported skill");
                 else if (m.Hostile)
                     ReleasePlacedAnnihilationLocked(player, id, m, skill.Effect, skill.Stats, caster, now);
             }

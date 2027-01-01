@@ -22,6 +22,37 @@ internal sealed class CaptureWire : IDisposable
         reader = accepting.GetAwaiter().GetResult();
     }
 
+    /// <summary>The same socket, with <paramref name="beforeWrite"/> run ahead of every write.</summary>
+    public NetworkStream Hooked(Func<Task> beforeWrite) => new HookedStream(writer.Client, beforeWrite);
+
+    sealed class HookedStream(Socket socket, Func<Task> beforeWrite) : NetworkStream(socket)
+    {
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            beforeWrite().GetAwaiter().GetResult();
+            base.Write(buffer, offset, count);
+        }
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            beforeWrite().GetAwaiter().GetResult();
+            base.Write(buffer);
+        }
+
+        public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancel) =>
+            WriteAsync(buffer.AsMemory(offset, count), cancel).AsTask();
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancel = default)
+        {
+            await beforeWrite();
+            await base.WriteAsync(buffer, cancel);
+        }
+    }
+
+    /// <summary>Reads and drops what is sent from here on, for a test that sends more than the socket holds.</summary>
+    public void Drain() => _ = reader.GetStream().CopyToAsync(System.IO.Stream.Null)
+        .ContinueWith(copy => copy.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
     public byte[] FinishAndDecrypt()
     {
         writer.Client.Shutdown(SocketShutdown.Send);

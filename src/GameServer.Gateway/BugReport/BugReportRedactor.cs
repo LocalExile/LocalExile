@@ -113,7 +113,7 @@ public static partial class BugReportRedactor
         @"|::(?:[0-9a-fA-F]{1,4}:){0,5}" + Ipv4CorePattern + @")(?::\d{1,5})?" +
         @"|(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}" +
         @"|(?:[0-9a-fA-F]{1,4}:){1,7}:(?:[0-9a-fA-F]{1,4}(?::[0-9a-fA-F]{1,4}){0,5})?" +
-        @"|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4})(?![A-Za-z0-9_:.]))",
+        @"|::(?:[0-9a-fA-F]{1,4}:){0,6}[0-9a-fA-F]{1,4})(?![A-Za-z0-9_:]|\.[A-Za-z0-9]))",
         RegexOptions.CultureInvariant,
         matchTimeoutMilliseconds: RegexTimeoutMs)]
     private static partial Regex Ipv6Regex();

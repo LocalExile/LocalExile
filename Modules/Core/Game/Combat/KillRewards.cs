@@ -485,7 +485,8 @@ public static partial class Game
                     if (original.Type.Class == ItemDrops.GoldClass) continue;
                     var converted = conversion switch
                     {
-                        1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext),
+                        1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext,
+                            secondaryArea: map?.Area.SecondaryDivinationCardArea),
                         2 => pool.MapAtTier(mapTier, m.Level, m.Rarity, rng, iir, corruptEightMods: false),
                         _ => null,
                     };
@@ -538,7 +539,8 @@ public static partial class Game
             // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
             // exiles, league uniques).
             if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
-                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights, equity));
+                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights,
+                    killContext, equity));
             // A map's own boss and Synthesised drops: only in a map, so other kills build no iterator for them.
             if (mapMods is not null)
             {
@@ -551,7 +553,8 @@ public static partial class Game
                         var reward = rng.Next(4) switch
                         {
                             0 => pool.Scarab(rng, m.Level, mapMods, modded?.Weights, killContext),
-                            1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext),
+                            1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext,
+                                secondaryArea: map?.Area.SecondaryDivinationCardArea),
                             2 => pool.GemDrop(m.Level, rng, context: killContext),
                             _ => null,
                         };

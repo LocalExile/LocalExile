@@ -640,7 +640,7 @@ public static partial class Game
             totem.Ailments.ChillFromHit(resisted.Scale(.2 * channelFactor), critical, totem.MaxLife, clock,
                 key => MonsterHitAilmentStat(attacker.Effects, key), _ => 0, area: 1, coldTakenFromChill: false);
         if (totem.Life > 0 && damage > 0 && attacker.Hostile && !attack.Secondary
-            && attacker.Effects[Stat.CannotStun] == 0
+            && !attack.CannotStun && attacker.Effects[Stat.CannotStun] == 0
             && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
             StunTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
         if (totem.MercenaryOwner is null) RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);

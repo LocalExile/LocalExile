@@ -4647,7 +4647,8 @@ public sealed partial class MercenaryModule
                 if (!m.Dead && !comp.Closed)
                     ApplyCompanionAreaDamageLocked(player, comp, effect, impact, landAt, radius, now, pending.UseOffHand,
                         sequence: pending.Sequence, lineOfSight: effect == 1251 || pending.Charge is not null,
-                        intimidatingExert: pending.IntimidatingExert);
+                        intimidatingExert: pending.IntimidatingExert,
+                        chargedFrom: pending.Charge is null ? null : pending.From);
             }
             if (!m.Dead && !comp.Closed && pending.TravelLanding is { } consecratedAt && effect == 9627
                 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } path)
@@ -7126,7 +7127,7 @@ public sealed partial class MercenaryModule
         uint excludeTarget = 0, ushort sequence = 0xffff, bool intimidatingExert = false, bool lineOfSight = false,
         double ailmentScale = 1, bool immolationExplosion = false, bool unavoidable = false,
         List<(int X, int Y)>? struck = null, Func<uint, (int X, int Y), bool>? contactFilter = null, DamageType? strikeElement = null,
-        Action<uint>? onHit = null)
+        Action<uint>? onHit = null, (int X, int Y)? chargedFrom = null)
     {
         if (attack.Damage.IsZero || radius <= 0) return false;
         bool landed = false;
@@ -7142,6 +7143,9 @@ public sealed partial class MercenaryModule
                 more *= Math.Max(0, 1 + attack.DamageMoreAtAreaCentre / 100d);
             off = ScaleCompanionOffence(off, more, more * ailmentScale);
             if (unavoidable) off = off with { IgnoreEvasion = true };
+            if (chargedFrom is { } start)
+                off = off with { Attack = off.Attack with {
+                    StunThresholdReductionPct = MonsterSkills.ChargeStunReduction(off.SkillStats, start, center) } };
             if (CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence,
                 intimidatingExert: intimidatingExert, ailmentScale: ailmentScale, immolationExplosion: immolationExplosion))
             {
@@ -9116,6 +9120,8 @@ public sealed partial class MercenaryModule
             if (offset.Length > radius + body || !MeleeArcSight(player, here, at)) continue;
             charge.PathTargets.Add(id);
             var hit = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, pending.UseOffHand);
+            hit = hit with { Attack = hit.Attack with {
+                StunThresholdReductionPct = MonsterSkills.ChargeStunReduction(hit.SkillStats, pending.From, here) } };
             if (!CommitCompanionSingleHitLocked(player, comp, id, enemy, hit, now, isProjectile: false,
                 sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert) || !KnockbackAllowed(enemy, now)) continue;
             var behind = ((int)Math.Round(at.X - movement.Unit.X * 4), (int)Math.Round(at.Y - movement.Unit.Y * 4));

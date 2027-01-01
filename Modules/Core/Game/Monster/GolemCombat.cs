@@ -1247,6 +1247,7 @@ public static partial class Game
             bool arrived = now >= m.Walk.ArrivesAt;
             int maxMore = GolemStat(charge.Ability.Stats, Stat.ShieldChargeDamagePlusPctMaximum);
             double more = Math.Max(0, 1 + maxMore * Math.Min(1, Dist(charge.Start, at) / MonsterSkills.ChargeDistance) / 100d);
+            int stunReduction = MonsterSkills.ChargeStunReduction(charge.Ability.Stats, charge.Start, at);
             foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, length.Length + endRadius, now))
             {
                 if (!target.Hostile || target.Dead || target.Invulnerable) continue;
@@ -1255,9 +1256,11 @@ public static partial class Game
                 var offset = ProjectileSession.Vector(position) - start;
                 var near = offset - length.Unit * Math.Clamp(offset.Dot(length.Unit), 0, length.Length);
                 if (length.Length > 0 && near.Length <= pathRadius + LivingCollision.Size(target) && charge.PathTargets.Add(id))
-                    ResolveGolemHitLocked(player, g, charge.Ability, id, target, now, more, projectile: false);
+                    ResolveGolemHitLocked(player, g, charge.Ability, id, target, now, more, projectile: false,
+                        stunThresholdReduction: stunReduction);
                 if (arrived && Dist(at, position) <= endRadius + LivingCollision.Size(target))
-                    ResolveGolemHitLocked(player, g, charge.Ability, id, target, now, more, projectile: false);
+                    ResolveGolemHitLocked(player, g, charge.Ability, id, target, now, more, projectile: false,
+                        stunThresholdReduction: stunReduction);
             }
             charge.Previous = at;
             if (arrived) EndSpectreShieldCharge(player, g, timing, now, rate);
@@ -2323,15 +2326,18 @@ public static partial class Game
         => ResolveGolemHitLocked(player, g, a, id, target, now, 1, false);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
-        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile, bool fireOnlySplash = false, double consumedCorruptedBlood = 0) =>
+        GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
+        bool fireOnlySplash = false, double consumedCorruptedBlood = 0,
+        int stunThresholdReduction = 0) =>
         ResolveGolemHitLocked(player, g, a, id, target, now, deliveryMore, projectile, fireOnlySplash, out _,
-            consumedCorruptedBlood: consumedCorruptedBlood);
+            consumedCorruptedBlood: consumedCorruptedBlood, stunThresholdReduction: stunThresholdReduction);
 
     static bool ResolveGolemHitLocked(Player player, GolemState.Golem g,
         GolemState.Ability a, uint id, SpawnedMonster target, double now, double deliveryMore, bool projectile,
         bool fireOnlySplash, out bool blocked, double? projectileDistance = null, DamageRange projectileAddedFire = default,
         bool piercedTarget = false, bool committedCast = false, bool fuseBlast = false,
-        DamageType? wildElement = null, bool wildFollowUp = false, double consumedCorruptedBlood = 0)
+        DamageType? wildElement = null, bool wildFollowUp = false, double consumedCorruptedBlood = 0,
+        int stunThresholdReduction = 0)
     {
         blocked = false;
         if (!projectile && !wildFollowUp && !MinionAbilityCanReach(player, target, a)) return false;
@@ -2544,7 +2550,9 @@ public static partial class Game
                 double blockStunning = effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
                     ? 0 : HitReaction.StunningDamage(damage, blockPhysShare, melee);
                 var blockStun = new StunHit(blockStunning,
-                    g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct], g.Monster.Mods.Effects[Stat.BaseStunDurationPlusPct],
+                    ActorScale.Saturate((long)g.Monster.Mods.Effects[Stat.BaseStunThresholdReductionPlusPct]
+                        + stunThresholdReduction),
+                    g.Monster.Mods.Effects[Stat.BaseStunDurationPlusPct],
                     Melee: melee, BaseSeconds: GolemStat(a.Stats, Stat.SupportRuthlessBigHitStunBaseDurationOverrideMs) / 1000d)
                 {
                     MonsterAttacker = true,
@@ -2646,6 +2654,8 @@ public static partial class Game
             MonsterAttacker = true,
             HasEnergyShield = targetHadEs,
         }, effects, a.Stats, targetWasFullLife, critical);
+        stun = stun with { ThresholdReductionPct =
+            ActorScale.Saturate((long)stun.ThresholdReductionPct + stunThresholdReduction) };
         // WithMinionItemStun reads the combined gear, inherited and support chance from
         // GolemModifiers. Keep the separate callback only for support-only actors.
         if (melee && !HasMinionChargeSources(g))

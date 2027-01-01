@@ -392,10 +392,14 @@ public static partial class MapStrongboxes
             bool boxStorm = skill is "ChestFirestorm" or "ChestLightningStorm";
             if (!boxStorm) await Delay(caster, fissure || thrown ? cast / 2 : cast);
             if (Runner() is not { } runner) return;
+            // Read on the box's area clock, while the runner is still in it (a corpse explosion's record needs it).
+            double castEnd = AreaTime(runner);
             if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);
-            // Every step below asks again after an await: the opener can die or leave during it.
-            if (Runner() is not { } ready) return;
-            runner = ready;
+            // Ending the cast can wait on a send, and the opener can die or leave meanwhile: the runner is read again,
+            // and every step below asks again after an await. A shared corpse explosion goes on without one, to
+            // register its record for the box's fight.
+            if (Runner() is { } ready) runner = ready;
+            else if (needsLife || !shared) return;
             // Ends the action at its own time, beside the hits that have begun by then: a send that fails or waits
             // here holds none of them back.
             async Task EndAt(double ends, Func<bool> live)
@@ -573,7 +577,8 @@ public static partial class MapStrongboxes
                         ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
                             MonsterActionSequence);
                         // The daemon stays while its arrows fly: their hits name it. The wavy path is longer than the range.
-                        await Delay(runner, 1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
+                        if (Runner() is { } flying) await Delay(flying,
+                            1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
                             / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
                         break;
                     }
@@ -673,7 +678,7 @@ public static partial class MapStrongboxes
                             MonsterActionSequence, use => use with { Aim = use.Origin + toward * 100 });
                         // The daemon stays while its sparks fly: their hits name it. The longest life one can draw, from
                         // the same inputs as the release (a mod may lengthen it).
-                        await Delay(runner, LongestMonsterSparkLife(runner, body, row));
+                        if (Runner() is { } last) await Delay(last, LongestMonsterSparkLife(runner, body, row));
                         break;
                     }
                 case "ChestVaalBladeVortex":
@@ -775,13 +780,14 @@ public static partial class MapStrongboxes
                         Math.Max(1, seconds));
                     break;
                 case "StrongboxCorpseExplode":
-                    var explosion = new CorpseExplosion(radius, Hit("secondary"), cast, AreaTime(runner) + cast);
+                    var explosion = new CorpseExplosion(radius, Hit("secondary"), cast, castEnd + cast);
                     await area.Gate.WaitAsync(stopping);
                     try
                     {
                         if (area.Boxes?.ElementAtOrDefault(box.Index) is { } active && active.Cycle == box.Cycle)
                         {
                             if (active.Phase == 1) area.Explosions[box.Index] = (box.Cycle, explosion);
+                            // The corpses are the box's area's: not those of wherever an opener went during the wait.
                             if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);
                         }
                     }

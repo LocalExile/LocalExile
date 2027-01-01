@@ -125,25 +125,34 @@ public static partial class Game
     static void CommitAcceptedCritFlasksLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double at)
     {
         if (!player.FlaskChargeCarry.CritReady(at)) return;
-        var bar = CritFlaskBar(player, playerStats);
-        if (bar.All(f => f.Full)) return;
+        IReadOnlyDictionary<uint, int>? stats = playerStats;
+        var bar = CritFlaskBar(player, ref stats);
+        if (bar.TrueForAll(static f => f.Full && !f.TriggerFull)) return;
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, playerStats, precision), player.FlaskChargeCarry, at, AreaRng(player).Next);
         if (gains.Count > 0) player.Minions.FlaskRewards.Add(new(MonsterRarity.Normal, gains));
     }
 
-    static List<(uint Id, int Chance, int Sure, bool Full)> CritFlaskBar(Player player,
-        IReadOnlyDictionary<uint, int>? stats = null)
+    static List<(uint Id, int Chance, int Sure, bool Full, bool TriggerFull)> CritFlaskBar(Player player,
+        ref IReadOnlyDictionary<uint, int>? stats)
     {
+        var flasks = Flasks.OrderedBar(ItemsOf(player));
+        if (flasks.Count == 0) return [];
         var catalog = ItemsFor(player);
-        return ItemsOf(player).Items(PlayerInventories.Flask).Select(flask =>
+        var result = new List<(uint Id, int Chance, int Sure, bool Full, bool TriggerFull)>(flasks.Count);
+        for (int i = 0; i < flasks.Count; i++)
         {
+            var flask = flasks[i];
             var local = FlaskLocalStats(player, flask.Item);
-            int maximum = catalog.ByHash(flask.Item.TypeHash) is { } type && catalog.FlaskChargesOf(type) is { } basis
-                ? FlaskCharges.Of(basis, local).MaxCharges : 0;
-            return (flask.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct),
-                local.GetValueOrDefault(Stat.LocalRechargeOnCrit), flask.Item.Charges >= maximum
-                    || !CanGainFlaskCharges(player, flask, local, stats ??= PlayerStatValues(player)));
-        }).ToList();
+            int? maximum = catalog.ByHash(flask.Item.TypeHash) is { } type && catalog.FlaskChargesOf(type) is { } basis
+                ? FlaskCharges.Of(basis, local).MaxCharges : null;
+            bool atMax = maximum is not int max || flask.Item.Charges >= max;
+            bool triggerFull = maximum.HasValue && atMax && ShouldTriggerFullFlask(player, flask, local, ref stats);
+            bool canGain = (!atMax || triggerFull)
+                && CanGainFlaskCharges(player, flask, local, stats ??= PlayerStatValues(player));
+            result.Add((flask.Id, local.GetValueOrDefault(Stat.LocalRechargeOnCritPct),
+                local.GetValueOrDefault(Stat.LocalRechargeOnCrit), atMax || !canGain, triggerFull && canGain));
+        }
+        return result;
     }
 }

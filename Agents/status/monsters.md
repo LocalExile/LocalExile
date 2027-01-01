@@ -266,6 +266,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - The map's Consuming Phantasm chases, bursts and leaves shocking lightning ground (in-game: only the ground seen).
 - Monsters with `monster_ground_tar_on_death_base_area_of_effect_radius` (and its slow and duration stats) leave
   Tarred Ground on death, even when the killing blow destroys the corpse; no-reward types do not.
+- Shield Charges of monsters, spectres and mercenaries lower the stun threshold by distance; a monster's can also
+  deny the stun (headless checks only: the distance rule, spectre and mercenary charge hits, Lucius's queued charge,
+  and an attack's reduction on hits by and on minions, its denial on hits by minions).
 - Monster skills repeat, leave ground, spring traps at timeout, cast on hits and cyclone contact, and apply Enrage buffs
   (headless checks only).
   Docs: [11](../docs/protocol/11-skills.md) §6, [14](../docs/protocol/14-monster-packs.md).
@@ -310,6 +313,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Soul Eater monsters eat dying allies' souls and summon Shackled Phantasms
   (3.29.3d: grows and shrinks with souls, phantasm seen):
   [14](../docs/protocol/14-monster-packs.md).
+- Ancient Sculptor (the four Bazaar areas) wakes its two large statues at half life; they stand on their spawners until
+  then (3.29.3d: no stone statue left on a pedestal once its monster stands; their walk and attacks not checked).
 - Mods can customize monster kits, queue actions, stagger monsters and apply timed or indefinite stats. Up to 64 mod
   stat sources can coexist per monster. Mod updates and clears preserve direct stat sources. All buff writers snapshot
   mod lists, reject inconsistent counts and respect the visual pool limit, and timed refreshes periodically discard

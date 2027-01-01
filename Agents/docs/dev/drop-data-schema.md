@@ -18,15 +18,17 @@ one immutable in-memory snapshot. No drop roll queries SQLite.
 
 The base schema is `sql/base/world/` (`drop_currency_weights`, `drop_currency_sources`, `drop_bosses`,
 `drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_item_weights`), extended by world updates in
-`sql/updates/pending_world/` (`drop_boss_pools`, `drop_reward_pools`, `unique_drop_levels`); each row keeps its
+`sql/updates/world/` (`drop_boss_pools`, `drop_reward_pools`, `unique_drop_levels`); each row keeps its
 `source`, `confidence` (`verified`, `estimated`, `unknown`) and notes beside the value.
 
 Every loot data row has `source` and `confidence` (`unique_weights`, `unique_weight_overrides`, `valdo_box_outcomes` and
 `drop_bosses` got both, `drop_card_areas`, `drop_reward_pools` and `unique_drop_levels` got `confidence`, in
-`pending_world/7_loot_row_metadata.sql`). `verified` needs a source anyone can check; weights derived from the client's
+`*_loot_row_metadata.sql`). `verified` needs a source anyone can check; weights derived from the client's
 disenchant values or calibrated by tier are `estimated`; a row with no recorded origin is `unknown`.
 
-`drop_reward_pools.entry_kind` (`pending_world/9_u_reward_pool_entry_kind.sql`) says how a pool's `entry_id` resolves: `item` (an item id, the default), `unique` (a unique name) or `opaque` (the reader's own key, such as a category or tier label; the start-up audit skips it).
+`drop_reward_pools.entry_kind` (`*_u_reward_pool_entry_kind.sql`) says how a pool's `entry_id` resolves:
+`item` (an item id, the default), `unique` (a unique name) or `opaque`
+(the reader's own key, such as a category or tier label; the start-up audit skips it).
 
 Retired content stays as `enabled = 0` (`drop_boss_items`, `drop_card_areas`, `drop_card_sources`, `drop_boss_pools`,
 `drop_reward_pools`, the currency and item-weight tables; the loaders skip those rows) and is not deleted, so the row and
@@ -43,12 +45,13 @@ drop_penalty_character_level_cap = 68
 ## Content
 
 The initial rows live in `sql/updates/world/*_drop_tables.sql`, extended by the loot parity updates in
-`sql/updates/world/` and `sql/updates/pending_world/1_drop_pool_placement_fixes.sql` (drop-restricted uniques, card
-sources, Ziggurat Catarina's Nook's Crown boss-pool row, retired Delirium Orbs and a loot constant)
-and by `sql/updates/pending_world/drop_pools_329_audit.sql` (switches off what 3.29 cannot give); this PR's three pending scripts (`1_volatile_vaal_orb_sources.sql`,
-`3_heist_marker_map_drops.sql`, `4_unique_drop_source_audit.sql`) and their stock/opt-in custom-policy split (owner-directed
-legacy drops live in the opt-in LocalExile-Mods `legacydrops` mod, not world.db) are documented in the
-[loot parity checklist](../game/loot-parity-checklist.md#pending-world-sql-scope-and-checks);
+`sql/updates/world/`: `*_drop_pool_placement_fixes.sql` (drop-restricted uniques, card
+sources, Ziggurat Catarina's Nook's Crown boss-pool row, retired Delirium Orbs and a loot constant),
+`*_drop_pools_329_audit.sql` (switches off what 3.29 cannot give), and `*_volatile_vaal_orb_sources.sql`,
+`*_heist_marker_map_drops.sql` and `*_unique_drop_source_audit.sql`. Their stock/opt-in custom-policy split
+(owner-directed
+legacy drops live in the opt-in LocalExile-Mods `legacydrops` mod, not world.db) is documented in the
+[loot parity checklist](../game/loot-parity-checklist.md#world-sql-scope-and-checks);
 nothing is read from the docs.
 The counts below are the rows of a world.db built from `sql/` (base, then the update files, then the pending files):
 
@@ -62,7 +65,7 @@ The counts below are the rows of a world.db built from `sql/` (base, then the up
 | `drop_reward_pools` | 572 rows (432 enabled; the retired Blight Abyss, Breach, Harbinger and Legion chest categories, the Legion Abyss, Breach, fossil and Harbinger icons, 47 Ancestor and Forbidden Tattoos and the whole `abyss_pinnacle_keys`, `atlas_memories_and_idols`, `breach_hive_legacy_breachstones`, `legion_incubators` and `maven_and_eldritch_invitations` pools disabled) across 34 pools: `ruthless_currency_weights` (29), `legion_reward_icons` (16, four retired), `legion_incubators` (33), `ritual_unique_tier_price` (6), `ritual_omens` (16), `ritual_bases` (27), `ritual_favour_currency` (19), `blight_oils` (17), `blight_chest_categories` (18), `blight_chest_categories_hardmode` (8), `blight_chest_types` (52), `delve_resonators` (8), `beyond_tainted_currency` (10), `incursion_vials` (9), `betrayal_allflames` (8), `maven_chisels` (5), `uber_reliquary_keys` (10), `karui_tattoos` (100), `delirium_cluster_jewels` (3), `heist_contracts` (9), `heist_blueprints` (9), `heist_rogue_gear` (57), `sanctum_relics` (10), `expedition_artifacts` (17), `atlas_memories_and_idols` (10), `mirage_astrolabes` (11), `abyss_pinnacle_keys` (4), `maven_and_eldritch_invitations` (7), `mercenary_rucksack` (21), `settlers_admiral_uniques` (1), `settlers_bandit_lord_uniques` (2), `settlers_black_knight_uniques` (1), `settlers_shipping_special_uniques` (4, the port-quota rows Tawhoa's Felling, Kaom's Command, Ynda's Stand and Cadigan's Authority), and `breach_hive_legacy_breachstones` (15, retired and unread) |
 | `retired_items` | 79 item ids the client still holds and nothing gives any more, each with its reason and version: old Quivers, Wands and Talismans, the first experimented bases, Vaal Breach, four Omens and others |
 | `drop_card_areas` | 788 area/card pairs (campaign and Atlas maps, with `Maelström of Chaos` UTF-8 fixed) |
-| `drop_card_sources` | 102 rows (89 enabled) covering area-restricted (`House of Mirrors` in `MapAtziri2` / `The Alluring Abyss`, Hall of Grandmasters, Cortex, Crimson Temple/Township, `Justified Ambition` in Chambers of Impurity T13+), league-exclusive, and boss-only divination card source rows (including Monochrome, Nook's Crown, Perfection, The Strategist and Triskaidekaphobia) |
+| `drop_card_sources` | 102 rows (89 enabled) covering area-restricted (`House of Mirrors` in `MapAtziri2` / `The Alluring Abyss`, The Hall of Grandmasters, Cortex, Crimson Temple/Township, `Justified Ambition` in Chambers of Impurity T13+), league-exclusive, and boss-only divination card source rows (including Monochrome, Nook's Crown, Perfection, The Strategist and Triskaidekaphobia) |
 | `drop_item_weights` | 844 rows (738 enabled; retired cards, Breachstones, Breach Splinters and Blessings, Unrelenting Timeless Emblems, vendor-only and corruption-only Essences, 4 duplicate/retired Delirium Orbs, 8 Delirium Orbs retired in 3.29, and 15 scarabs no longer obtainable in 3.29 (poewiki; Harbinger, Hunted Traitors, ...) marked `enabled = 0`) across all 9 categories |
 | `unique_drop_levels` | 1,379 per-unique minimum drop levels derived from `VillageUniqueDisenchantValues` (`Value = TierCoeff * 1.03^(eff_dl - 1)`), alongside 772 `encounter_only` rows (757 distinct names; `corrupted = 1` uniques excluded from global drops in `ItemDrops.BuildUniqueIndex` so Vaal Orb corrupted jewels remain craftable) and 0 Ruthless inversions across all `unique_weight_overrides` |
 
@@ -95,7 +98,8 @@ is an estimated 25%.
 `confidence` is one of the three values above; a wiki sample is `estimated`
 and the citation stays in `source`/`notes`. The poedata weights are community MLE
 estimates, so they are `estimated`, and `source`/`patch`/`sampled_at` keep the
-provenance. A change to the rows is a world update file (`sql/updates/pending_world/`).
+provenance. A change to the rows is a new world update file in `sql/updates/pending_world/`; merged files are
+renamed into `sql/updates/world/`.
 
 ## Load rules
 
@@ -112,7 +116,12 @@ provenance. A change to the rows is a world update file (`sql/updates/pending_wo
   `drop_currency_weights.drop_level` mirrors the source for boss/league layers.
 - `ItemDrops.Card` excludes disabled cards (`enabled = 0`) and boss-only cards
   (`source_kind = 'boss'`) from both map and unscoped rolls, and filters map and
-  campaign pools by area, map tier and `DropLevel`. `ItemDrops.Scarab` and
+  campaign pools by area, map tier and `DropLevel`. Campaign rows (`min_map_tier = 0`) are keyed by `WorldAreas.Id`;
+  map rows and `area` card sources name a `WorldAreas.Id` or an area name and apply from their `min_map_tier`
+  (tier 1 when absent) up.
+  The base map rows of `drop_card_areas` carry PoEDB area names in `area_id`; the roll turns a map's
+  `WorldAreas.Id` into its name when it looks them up.
+  `ItemDrops.Scarab` and
   `ItemDrops.ScarabByFilter` pick by active MLE `ItemWeights` (115 of the 130
   3.29 scarabs, never retired tiers or retired scarabs), and `ItemDrops.RewardPoolDrop` rolls
   weighted league pools (`ritual_omens`, `beyond_tainted_currency`, `blight_oils`,
@@ -203,8 +212,6 @@ when the drop data revision changes). A missing key returns the fallback and log
 
 ## Future mapping work
 
-- `drop_card_areas.area_id` currently carries the PoEDB area name; map them to
-  `WorldAreas.Id` (`Maps`/`UniqueMaps` names) before the card roll uses them.
 - `drop_boss_items.item_id` uses a unique's name for uniques and a
   BaseItemTypes Id for currency/gems/cards; the loader must resolve both.
 - Two of the 111 poedata scarab weights name scarabs the 3.29 client no longer
