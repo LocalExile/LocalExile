@@ -196,6 +196,14 @@ public static class BossKits
         return !string.IsNullOrEmpty(animKey) && catalog.MonsterContactPool(variety.Id, animKey) is null;
     }
 
+    /// <summary>True when a skill's client handler dereferences the caster's <c>Transitionable</c> component unchecked
+    /// and this variety lacks one. In 3.29.3c, <c>AbberathsFury</c> (ActionType 700) calls <c>0x19e8ed0</c>, which
+    /// looks up <c>Transitionable</c> and reads <c>+0x120</c> without a null check (crash RVA <c>0x19E9172</c>);
+    /// <c>HellionBestiaryClone</c> (row 6541) has <c>BestiaryModAbberathsFury</c> without <c>Transitionable</c>.</summary>
+    internal static bool IsMissingTransitionable(MonsterCatalog.Variety variety, int effect) =>
+        SkillCatalog.ActionTypeId(effect) == "AbberathsFury"
+        && !variety.ComponentsOrBase.Contains("Transitionable", StringComparer.Ordinal);
+
     /// <summary>Whether one granted effect is something the ordinary AI can play as an action (the test <see cref="Effects"/>
     /// applies to each of a variety's effects), for a caller whose effects do not come from the variety's own list: a
     /// mercenary's build skills.</summary>
@@ -240,7 +248,9 @@ public static class BossKits
         if (effect < 0 || Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || IsDamageTakenTrigger(catalog, effect)
             || MonsterSkills.WaitsForCorpseConsume(catalog, effect)
             || MonsterCandidateCues.IsInternalPayload(variety, effect)
-            || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect) && !MonsterSkills.TargetsMonsterAlly(effect)) || IsMissingContactAnimationPool(catalog, variety, effect)
+            || (!groundBlink && !allyBeam && IsUnsafeGenericTarget(effect) && !MonsterSkills.TargetsMonsterAlly(effect))
+            || IsMissingContactAnimationPool(catalog, variety, effect)
+            || IsMissingTransitionable(variety, effect)
             // Suicide explosions self-detonate at melee reach (EssenceDeathEffects / MonsterKits.BuildDeathSkills) and
             // must never be admitted as repeatable ranged spells in a summon or boss kit.
             || SkillCatalog.ActionTypeId(effect) is "SuicideExplosion" or "SuicideExplosionSelf"
@@ -424,6 +434,7 @@ public static class BossKits
                     && !MonsterCandidateCues.IsInternalPayload(variety, effect)
                     && (!IsUnsafeGenericTarget(effect) || MonsterSkills.TargetsMonsterAlly(effect) || (includeCompanionExtras && !trigger && catalog.HasType(effect, "Buff") && !catalog.IsAura(effect)))
                     && !IsMissingContactAnimationPool(catalog, variety, effect)
+                    && !IsMissingTransitionable(variety, effect)
                     && !(MonsterKitHooks.HasEffectFilters && !MonsterKitHooks.AllowEffect(variety, effect, catalog.EffectId(effect)))
                     && IsDamageTakenTrigger(catalog, effect) == trigger
                     && (MonsterSkills.ShapeOf(catalog, effect) is not null

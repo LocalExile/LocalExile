@@ -171,8 +171,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   props (`OutdoorBrazierOff`, `AcolyteMeditateGather01..03`), Expedition Part 2 town doodads and `TownStash`,
   Fellshrine Sanctum entrance blocker/markers, Act 7 Causeway dart traps, Act 8 pus bubbles and Act 6/8 secret
   doors spawn across Acts 6–8 and Epilogue towns (checked live); Act 7+ Breach Hive wave count, Magic campaign
-  Abyss chests, indoor Smuggler's Caches and Bestiary wild beast-mod daemons are wired from 3.29 data (not checked
-  live).
+  Abyss chests, indoor Smuggler's Caches and Bestiary wild beast-mod daemons are wired from 3.29 data (Bestiary
+  daemons skip `AbberathsFury` on `HellionBestiaryClone`, which lacks `Transitionable`, to avoid a client crash;
+  not checked live).
 - HUD mission timers (S→C 0x163) and countdown timers (S→C 0x162): protocol encoders implemented and wired into
   Allflame lantern collapse (`Deepwater`) and Survivors stage countdowns (`Generic`); not yet checked live.
 - Life-0 `0x2bb` dead-pose bytes and `0x2bc` updates for shrines, ground effects and beams (not checked live).
