@@ -733,9 +733,9 @@ public static partial class MapStrongboxes
                         {
                             try
                             {
-                                var clip = InstanceProtocol.AnimationUpdate(effectId, 0, VaalBladeVortexLoopClip, 1);
-                                await SendWorldRecord(current, effectId, clip, null);
-                                looping = true;
+                                looping = await SendWorldRecord(current, effectId,
+                                    () => InstanceProtocol.AnimationUpdate(effectId, 0, VaalBladeVortexLoopClip, 1),
+                                    null, still: SourceLive);
                             }
                             catch (Exception ex) when (ex is not OperationCanceledException
                                 || !stopping.IsCancellationRequested)
