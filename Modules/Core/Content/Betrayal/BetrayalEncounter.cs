@@ -314,9 +314,9 @@ public sealed partial class BetrayalEncounter
         }
         return active ?? idle;
     }
-    static Player? Owner(Player player) => Clients(player).FirstOrDefault(p => string.Equals(CharacterName(p),
-        MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player),
-        StringComparison.OrdinalIgnoreCase));
+    static Player? Owner(Player player) => Clients(player).FirstOrDefault(p => Saves.SaveNames.Equals(CharacterName(p),
+        MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner")
+            ?? CharacterName(player)));
 
     // Relationship-dependent baseline odds are not in the client tables; 40% is server calibration.
     public static bool Reinforcements(int increasedChance, Random rng) =>

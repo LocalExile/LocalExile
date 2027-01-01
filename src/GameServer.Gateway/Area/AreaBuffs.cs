@@ -405,6 +405,35 @@ public sealed class AreaBuffs(GameArea area)
             if (CanPublishHere(player)) Stage(new(player.Id, row, source, auraSource, tag), null);
     }
 
+    /// <summary>Clears a buff row only if it is currently owned by <paramref name="player"/>, even when
+    /// <paramref name="player"/> is temporarily non-publishing (e.g. during an area transfer rollback).</summary>
+    public bool ClearOwned(Player player, ushort row, uint source = 0, bool auraSource = false, ushort tag = 0)
+    {
+        var key = new Key(player.Id, row, source, auraSource, tag);
+        lock (gate)
+        {
+            if (Current(key) is not { Retained: false, PlayerOwner: { } owner } || !owner.BelongsTo(player))
+                return false;
+            return Stage(key, null);
+        }
+    }
+
+    /// <summary>Returns a bitmask for each row in <paramref name="rows"/> (at most 32) currently active and owned by
+    /// <paramref name="player"/> (not retained) under the given <paramref name="source"/>, acquiring the gate lock
+    /// once.</summary>
+    public uint PresentOwnedMask(Player player, ReadOnlySpan<ushort> rows, uint source = 0,
+        bool auraSource = false, ushort tag = 0)
+    {
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(rows.Length, 32);
+        uint mask = 0;
+        lock (gate)
+            for (int i = 0; i < rows.Length; i++)
+                if (Current(new(player.Id, rows[i], source, auraSource, tag))
+                    is { Retained: false, PlayerOwner: { } owner } && owner.BelongsTo(player))
+                    mask |= 1u << i;
+        return mask;
+    }
+
     /// <summary>Stages a buff only if an instance is available for it on this entity.</summary>
     public bool TrySet(uint entity, Buff buff) => StageBuff(entity, buff, keep: false, null);
 

@@ -150,7 +150,7 @@ public sealed partial class DeepwaterModule
         // prompt checks IsDeepwaterLanternController (0x1403fbb40) and ignores mode 1 & mode 2 until mode 3 != 3 sets HUD
         // visibility bit 11 (0x1403fbdb0 / 0x1403fbe20 / 0x1403fbf10).
         bool active = run.Phase != DeepwaterRun.RunPhase.Ended;
-        bool ownsRun = active && modPlayer.Character.Equals(run.Owner, StringComparison.OrdinalIgnoreCase);
+        bool ownsRun = active && Saves.SaveNames.Equals(modPlayer.Character, run.Owner);
         await SetQuestFlags(player, [DeepwaterConstants.LanternController], on: active && run.ControlsLanterns(modPlayer.Character));
         bool firstOwnerEntry = false;
         if (ownsRun)

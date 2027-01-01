@@ -45,11 +45,11 @@ sealed partial class HeistTravel(HeistMissionController missions)
             : GameEvents.ResolvePartyMembers(owner)
                 .Where(m => !m.Character.Ssf && LeagueFor(m).Id == LeagueFor(owner).Id
                     && !Same(m, CharacterName(owner)))
-                .Select(CharacterName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray());
+                .Select(CharacterName).Distinct(Saves.SaveNames).ToArray());
     }
 
     static bool Same(Player player, string name) =>
-        string.Equals(CharacterName(player), name, StringComparison.OrdinalIgnoreCase);
+        Saves.SaveNames.Equals(CharacterName(player), name);
 
     static bool Invited(Player player, Route route)
     {
@@ -57,7 +57,7 @@ sealed partial class HeistTravel(HeistMissionController missions)
         if (Same(player, route.Run.Owner)) return true;
         // The original roster bounds the invitation. Re-check the current party, as numeric
         // party ids can change on reconnect and an invitee may since have left or been kicked.
-        return !player.Character.Ssf && route.Guests.Contains(CharacterName(player), StringComparer.OrdinalIgnoreCase)
+        return !player.Character.Ssf && route.Guests.Contains(CharacterName(player), Saves.SaveNames)
             && GameEvents.ResolvePartyMembers(player).Any(m => Same(m, route.Run.Owner));
     }
 
@@ -94,7 +94,7 @@ sealed partial class HeistTravel(HeistMissionController missions)
         Routes.TryAdd(instance, route);
         // A new contract replaces the owner's earlier one: its Harbour portal closes for good.
         foreach (var (other, old) in Routes)
-            if (other != instance && string.Equals(old.Run.Owner, route.Run.Owner, StringComparison.OrdinalIgnoreCase)
+            if (other != instance && Saves.SaveNames.Equals(old.Run.Owner, route.Run.Owner)
                 && Routes.TryRemove(other, out _))
                 other.ContentState.TryRemove(Number, out _);
     }

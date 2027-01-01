@@ -79,7 +79,7 @@ public static partial class Game
     {
         if (instanceOwner && IsGuildHideoutInstance(player)) return null;
         string character = instanceOwner ? player.InstanceOwner ?? CharacterName(player) : CharacterName(player);
-        if (string.Equals(character, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return player.Character.Account;
+        if (Saves.SaveNames.Equals(character, CharacterName(player))) return player.Character.Account;
         var store = new SqliteAccountStore(Saves.Db);
         return store.FindCharacter(character) is { } owner ? store.GetAccount(owner.AccountId)?.Name : null;
     }
@@ -92,7 +92,7 @@ public static partial class Game
         if (IsGuildHideoutInstance(player) || !Saves.IsOpen) return null;
         string self = CharacterName(player);
         if (player.InstanceOwner is not { Length: > 0 } ownerChar
-            || string.Equals(ownerChar, self, StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(ownerChar, self))
             return player.Character.Account is { Length: > 0 } ownAcc
                 ? (ownAcc, player.Character.League ?? "", self)
                 : null;
@@ -162,7 +162,7 @@ public static partial class Game
             var owner = HideoutOwnerIdentity(player);
             if (owner is { Account: var ownerAcc, League: { Length: > 0 } ownerLeague })
             {
-                sameOwnerLeague = string.Equals(ownerAcc, player.Character.Account, StringComparison.OrdinalIgnoreCase)
+                sameOwnerLeague = Saves.SaveNames.Equals(ownerAcc, player.Character.Account)
                     && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
                 if (!sameOwnerLeague)
                     ownerHasFaustus = AccountStash.For(AccountStash.Key(ownerAcc, ownerLeague),
@@ -341,7 +341,7 @@ public static partial class Game
             string account = player.Character.Account;
             foreach (var peer in InGame.Keys)
                 if (!peer.Closed && !peer.LeavingArea
-                    && string.Equals(peer.Character.Account, account, StringComparison.OrdinalIgnoreCase)
+                    && Saves.SaveNames.Equals(peer.Character.Account, account)
                     && HideoutCatalog.ClaimForSpawnArea(peer.Layout.Id) is { } claimable
                     && string.Equals(claimable.AreaId, areaId, StringComparison.OrdinalIgnoreCase))
                 {
@@ -419,7 +419,7 @@ public static partial class Game
         foreach (var character in store.CharactersOf(identity.Id))
             if (CharacterSaves.Load(character.Name) is { } save && EnteredWorld(save) && save.SelectedHideout != area)
                 CharacterSaves.SetSelectedHideout(character.Name, area);
-        foreach (var player in InGame.Keys.Where(c => string.Equals(c.Character.Account, account, StringComparison.OrdinalIgnoreCase)))
+        foreach (var player in InGame.Keys.Where(c => Saves.SaveNames.Equals(c.Character.Account, account)))
             player.Furniture = null;
     }
 
@@ -440,7 +440,7 @@ public static partial class Game
         if (profile is null || player.Character.Account is not { } account) return;
         AccountStash.For(account, Items ?? ItemsFor(player)).ChangeModuleData(AccountHideoutKey, text =>
             JsonSerializer.Serialize(change(text is null ? profile : JsonSerializer.Deserialize<AccountHideoutProfile>(text)!)));
-        foreach (var peer in InGame.Keys.Where(c => string.Equals(c.Character.Account, account, StringComparison.OrdinalIgnoreCase)))
+        foreach (var peer in InGame.Keys.Where(c => Saves.SaveNames.Equals(c.Character.Account, account)))
             peer.Furniture = null;
     });
 
@@ -792,7 +792,7 @@ public static partial class Game
     {
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         string? account = instanceOwner ? HideoutAccount(player, instanceOwner: true) : player.Character.Account;
-        if (string.Equals(account, player.Character.Account, StringComparison.OrdinalIgnoreCase))
+        if (Saves.SaveNames.Equals(account, player.Character.Account))
         {
             seen.Add(AccountStash.Key(player.Character.Account ?? CharacterName(player), player.Character.League));
             yield return (PersonalStashOf(player), false);

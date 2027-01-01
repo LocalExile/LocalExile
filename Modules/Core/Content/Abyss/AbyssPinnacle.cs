@@ -152,7 +152,7 @@ static class AbyssPinnacle
             "Zorath's skull state");
 
     internal static bool IsOwner(Player player) => MapRunOf(player)?.Owner is not { Length: > 0 } owner
-        || string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        || Saves.SaveNames.Equals(owner, CharacterName(player));
 
     static bool AtSkull(Player player, Skull skull) =>
         PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (skull.X, skull.Y), skull.Reach);

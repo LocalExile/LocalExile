@@ -97,8 +97,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Scrying Orbs carry their source map into the Atlas. Applying one changes the destination map’s divination-card pool. An Orb of Scouring clears the link.
   Scrying Orbs drop only from the final map boss on completing a Tier 14+ normal map with Altered Prophecy
   allocated (4%, none in Ruthless); they are not global drops.
-  Incremental Voidstone deltas (0x1a5),
-  Primordial Altar HUD ruleset 99 (0x1f/0x2c9), and 0x18/0x1d5 Atlas notifications are wired (live check pending).
+  Incremental Voidstone deltas (0x1a5), Primordial Altar HUD ruleset 99 (0x1d header + pre-0x21 0x2c9 sub-id 0
+  snapshot; fresh-entry empty snapshot verified live in 3.29.3d; non-empty altar re-entry pending), and 0x18/0x1d5
+  Atlas notifications (live check pending) are wired.
   Map device activations forward eligible primordial boss options (C→S 0xd8 index) to `map_atlas_primordial_boss_influence`
   and handle Memory Line (C→S 0x297) and Maven Invitation (C→S 0x298) receptacles.
   `/atlas_complete <map | all>` and `/atlas_reset` (dev).
@@ -389,7 +390,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
 - The mirror's living fog monsters leave the area when the encounter ends (robot-checked).
 - Campaign Delirium Mirrors from act 5, not for level 72+ below area level 65; no cluster jewels or Splinters there.
-- Nightmare maps apply their levelled hexes while the player is in the map.
+- Nightmare maps apply their levelled hexes and present active map hexes as HUD buffs while in the map.
 - Some Nightmare-only mods apply ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
 - Monster hits use the player's Marks ([maps](../docs/game/maps.md#monster-hit-modifiers)).
 - Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they
@@ -512,6 +513,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   A released monster left alive returns on re-entry with its essence spells and drops (not checked in the client).
   Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
+- Strongbox, memory petal, vault pile and Beyond demon area cards are rolled from the same sources as monster kills'
+  cards, including a Scrying Orb's source map.
 - A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new
   observers. If a spirit has marked the monster, its saved stat update is refreshed too. Checked with two
   3.29.3d clients joining the same instance after possession and aura removal.

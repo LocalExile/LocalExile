@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 
 public static partial class Game
@@ -41,7 +40,7 @@ public static partial class Game
         }
         if (!CurrentGameWork || LiveViewer() is not { } viewer)
         {
-            area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
+            RemoveFromArea(area, id, player);
             return;
         }
         uint effect = viewer.TakeObjectId();
@@ -49,22 +48,21 @@ public static partial class Game
         // shortcut: the official facing looks random; this spreads it by object id, upgrade if the facing is ever decoded.
         var shatter = new ShatterObject(id, at.X, at.Y, id % 628 / 100f, m.Variety?.ShatterSize ?? 2);
         bool created = false;
+        // Presentation only: a failed burst/removal write must not abort the kill settlement that follows.
         try
         {
             created = await SendWorldCreate(viewer, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(shatter.TypePath),
                     shatter.Blob()),
                 $"0x02bb create {shatter.TypePath} 0x{effect:x} at ({at.X}, {at.Y}) (0x{id:x} {m.Label} shattered)",
                 wake: true, awaitBirth: false);
-            if (CurrentGameWork && LiveViewer() is { } removalViewer)
-                await SendWorldDestroy(removalViewer, id, $"0x01a8+0x02bd monster 0x{id:x} ({m.Label}) shattered");
-            else
-                area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
         }
-        catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException or OperationCanceledException)
-        {
-            // Presentation only: a failed burst/removal write must not abort the kill settlement that follows.
-            area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, player);
-        }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex)) { }
+        // The corpse leaves also when the burst could not be shown.
+        if (CurrentGameWork)
+            await RemoveThroughPlayersHere(player, area, instance, id,
+                $"0x01a8+0x02bd monster 0x{id:x} ({m.Label}) shattered", destroy: true);
+        else
+            RemoveFromArea(area, id, player);
         if (created)
             RemoveSharedEffectAfter(viewer, area, instance, effectEpoch, effect, ShatterArtSeconds);
     }

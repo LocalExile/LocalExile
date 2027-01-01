@@ -314,7 +314,8 @@ public sealed class AtlasModule : IModule
             row == PlayerInventories.AtlasUpgrades
                 ? MapBossFights.VoidstoneItems(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player))
                 : null);
-        GameEvents.EnterMessages.Add(module.Manifest.Id, player => AtlasFeature.PrimordialEnterMessages(player));
+        GameEvents.BeforeEnterMessages.Add(
+            module.Manifest.Id, player => AtlasFeature.PrimordialBeforeEnterMessages(player));
         GameEvents.AreaRuleset.Add(module.Manifest.Id, AtlasFeature.PrimordialAreaRuleset);
         GameEvents.AreaRuleset.Add(module.Manifest.Id, MavenWitnessing.AreaRulesetFor);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, MavenWitnessing.TransientAreaFlags);
@@ -1317,9 +1318,10 @@ public static class AtlasFeature
     internal static (byte Row, byte? PreloadGroup)? PrimordialAreaRuleset(Player player) =>
         IsPrimordialInfluencedArea(player) ? (InstanceRulesets.PrimordialInfluenceRulesetRow, null) : null;
 
-    /// <summary>Sends the initial S→C 0x2c9 sub-id 0 payload when entering an Eldritch-influenced map so the Primordial
-    /// Altar HUD tracker reflects accumulated altar mods.</summary>
-    internal static IReadOnlyList<(string Log, byte[] Message)> PrimordialEnterMessages(Player player)
+    /// <summary>Sends the initial S→C 0x2c9 sub-id 0 payload before <c>0x0021</c>
+    /// (<see cref="GameEvents.BeforeEnterMessages"/>) when entering an Eldritch-influenced map so the Primordial
+    /// Altar HUD tracker initializes with any accumulated altar mods as the client attaches to the area.</summary>
+    internal static IReadOnlyList<(string Log, byte[] Message)> PrimordialBeforeEnterMessages(Player player)
     {
         if (!IsPrimordialInfluencedArea(player))
             return [];
@@ -1963,7 +1965,7 @@ public static class AtlasFeature
         foreach (var peer in InGame.Keys)
         {
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || !sent.Add(peer)) continue;
-            if (!string.Equals(VoidstoneScopeKey(peer), scope, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!Saves.SaveNames.Equals(VoidstoneScopeKey(peer), scope)) continue;
             try { await SendToPeer(peer, isPeer: true); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         }

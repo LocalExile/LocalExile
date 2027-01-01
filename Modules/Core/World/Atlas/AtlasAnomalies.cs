@@ -241,7 +241,7 @@ public static partial class AtlasAnomalies
 
     static bool OwnsAnomalyRun(Player p) =>
         RunAnomalyLqf(p) is int flag && FindByLqf(flag)?.AreaId == p.Layout.Id
-        && string.Equals(MapDevice.ForInstance(p)?.Owner, CharacterName(p), StringComparison.OrdinalIgnoreCase);
+        && Saves.SaveNames.Equals(MapDevice.ForInstance(p)?.Owner, CharacterName(p));
 
     static IReadOnlyList<string> TransientAnomalyFlags(Player player) =>
         OwnsAnomalyRun(player) && (player.Layout.Id != PerandusArea || PerandusOwner(player))
@@ -538,7 +538,7 @@ public static partial class AtlasAnomalies
         // those with a reward still to take (consumed when it is taken).
         if (!state.EntryConsumed && MapDevice.ForInstance(player) is { } run && RunAnomalyLqf(player) is int runLqf)
         {
-            if (string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            if (Saves.SaveNames.Equals(run.Owner, CharacterName(player)))
             {
                 state.EntryConsumed = true;
                 // A reloaded instance must not consume another discovery of the same node.
@@ -714,6 +714,6 @@ public static partial class AtlasAnomalies
     {
         if (MapDevice.ForInstance(player)?.Owner is not { Length: > 0 } name) return null;
         return InGame.Keys.FirstOrDefault(c => !c.Closed && !c.LeavingArea
-            && string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
+            && Saves.SaveNames.Equals(CharacterName(c), name));
     }
 }

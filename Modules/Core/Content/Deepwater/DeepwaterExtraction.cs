@@ -399,7 +399,7 @@ internal static class DeepwaterExtraction
         PlayerInventories.For(character, global::Game.ItemsFor(player));
 
     static InventoryItem[] OtherCapsuleItems(Player player, DeepwaterRun run) => run.CapsuleUsers
-        .Where(name => !StringComparer.OrdinalIgnoreCase.Equals(name, CharacterName(player)))
+        .Where(name => !Saves.SaveNames.Equals(name, CharacterName(player)))
         .SelectMany(name => CapsuleItemsOf(player, name).Items(CapsuleRow))
         .ToArray();
 
@@ -605,7 +605,7 @@ internal static class DeepwaterExtraction
     public static async Task<IReadOnlyList<uint>> SendToSurface(IModuleContext module, Player player, DeepwaterRun run)
     {
         var modPlayer = PlayerOf(player);
-        var members = DeepwaterLoot.Members(player).ToDictionary(CharacterName, StringComparer.OrdinalIgnoreCase);
+        var members = DeepwaterLoot.Members(player).ToDictionary(CharacterName, Saves.SaveNames);
         var deliveries = new List<(string Character, PlayerInventories Items, List<InventoryItem> Moved)>();
         Device? capsule;
         string? why;
@@ -686,7 +686,7 @@ internal static class DeepwaterExtraction
         });
         module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface: capsule 0x{capsule!.Id:x} sent "
             + $"{deliveries.Sum(delivery => delivery.Moved.Count)} items for {deliveries.Count} players");
-        return [.. deliveries.Where(delivery => StringComparer.OrdinalIgnoreCase.Equals(delivery.Character, modPlayer.Character))
+        return [.. deliveries.Where(delivery => Saves.SaveNames.Equals(delivery.Character, modPlayer.Character))
             .SelectMany(delivery => delivery.Moved.Select(item => item.Id))];
     }
 

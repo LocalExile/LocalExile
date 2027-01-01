@@ -137,10 +137,10 @@ static class VendorsFeature
             || HideoutCatalog.ByArea(player.Layout.Hash) is null || IsGuildHideoutInstance(player) || OwnHideout(player))
             return null;
         string? account = HideoutOwnerAccount(player);
-        if (string.IsNullOrEmpty(account) || string.Equals(account, player.Character.Account ?? CharacterName(player),
-            StringComparison.OrdinalIgnoreCase)) return null;
+        if (string.IsNullOrEmpty(account)
+            || Saves.SaveNames.Equals(account, player.Character.Account ?? CharacterName(player))) return null;
         var owner = InGame.Keys.FirstOrDefault(p => p.Listed && !p.Closed && !p.LeavingArea
-            && string.Equals(CharacterName(p), player.InstanceOwner, StringComparison.OrdinalIgnoreCase));
+            && Saves.SaveNames.Equals(CharacterName(p), player.InstanceOwner));
         if (owner is not null && (owner.Character.Ssf || owner.Character.Hardcore != player.Character.Hardcore
             || owner.Character.LeagueForm != player.Character.LeagueForm
             || !string.Equals(owner.Character.League, player.Character.League, StringComparison.OrdinalIgnoreCase)
@@ -153,7 +153,7 @@ static class VendorsFeature
         lock (player.Npcs)
             if (!CurrentShop(player, shop, player.TalkingTo)) return false;
         return merchant.League == (player.Character.League ?? "Standard")
-            && string.Equals(merchant.OwnerAccount, MerchantOwner(player), StringComparison.OrdinalIgnoreCase);
+            && Saves.SaveNames.Equals(merchant.OwnerAccount, MerchantOwner(player));
     }
 
     static string? StripTradePriceNote(string? note)
@@ -175,7 +175,7 @@ static class VendorsFeature
         {
             if (peer.Closed || peer.LeavingArea || peer.Character.Ssf) continue;
             string peerAccount = peer.Character.Account ?? CharacterName(peer);
-            if (!string.Equals(peerAccount, asyncShop.OwnerAccount, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!Saves.SaveNames.Equals(peerAccount, asyncShop.OwnerAccount)) continue;
             if (!string.Equals(peer.Character.League ?? "Standard", asyncShop.League, StringComparison.OrdinalIgnoreCase)) continue;
             try
             {
@@ -1135,7 +1135,7 @@ static class VendorsFeature
         // Local hideout visits carry no search result. Only a sole listing or the buyer's own retry is unambiguous.
         AsyncTradeTargets.Remove(player, out var pending);
         bool matchesPending = pending is not null
-            && string.Equals(pending.OwnerAccount, merchant.OwnerAccount, StringComparison.OrdinalIgnoreCase)
+            && Saves.SaveNames.Equals(pending.OwnerAccount, merchant.OwnerAccount)
             && string.Equals(pending.League, merchant.League, StringComparison.OrdinalIgnoreCase);
         if (!matchesPending && merchant.Listings.Count != 1) return null;
         foreach (var (key, (item, listing)) in merchant.Listings)

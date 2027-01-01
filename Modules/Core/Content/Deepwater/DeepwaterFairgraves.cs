@@ -590,7 +590,7 @@ public static class DeepwaterFairgraves
             var (by, shared) = ground.Origin(id);
             if (shared || ReferenceEquals(by, player)) return true;
             if (by is Player other
-                && string.Equals(CharacterName(other), CharacterName(player), StringComparison.OrdinalIgnoreCase))
+                && Saves.SaveNames.Equals(CharacterName(other), CharacterName(player)))
                 return true;
         }
         return false;

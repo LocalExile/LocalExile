@@ -48,7 +48,7 @@ internal static class DeepwaterEncounters
         public HashSet<uint> Guards { get; } = [];
         public List<AreaPopulation.Spawn> Pending { get; } = [];
         /// <summary>The characters who opened it (one buff grant per instance and character: DeepwaterBuffs).</summary>
-        public HashSet<string> Granted { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Granted { get; } = new(Saves.SaveNames);
         /// <summary>A Coral Nest whose coral has shattered (its chest is created with <c>buff</c> 1, the shatter's end).</summary>
         public bool Shattered { get; set; }
         /// <summary>Who started it: a Coral Nest opens itself when its guards are dead, and the buff is theirs.</summary>
@@ -677,7 +677,7 @@ internal static class DeepwaterEncounters
     {
         if (e.Starter is { } starter)
             foreach (var member in DeepwaterLoot.Members(player))
-                if (string.Equals(CharacterName(member), starter, StringComparison.OrdinalIgnoreCase)) return member;
+                if (Saves.SaveNames.Equals(CharacterName(member), starter)) return member;
         return player;
     }
 
@@ -736,7 +736,7 @@ internal static class DeepwaterEncounters
             && !LeagueFor(player).HardMode
             && CampaignLinkedDrops.TryGetValue(player.Layout.Id, out var guarantee))
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(Saves.SaveNames);
             foreach (var member in DeepwaterLoot.Members(player).Prepend(player))
             {
                 string name = CharacterName(member);

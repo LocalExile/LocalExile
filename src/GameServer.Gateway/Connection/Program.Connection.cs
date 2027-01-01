@@ -23,6 +23,16 @@ public partial class Program
 
     public static string CharacterName(Player player) => string.IsNullOrEmpty(player.Character.Name) ? "Exile" : player.Character.Name;
 
+    /// <summary>The online character (or account) a player means by the name typed: <see cref="Saves.TypedName"/>. Call
+    /// it before taking a lock, since telling a pair apart reads the database.</summary>
+    public static string OnlineName(string typed, bool orAccount = false)
+    {
+        var online = InGame.Select(p => p.Key).Where(c => c.Listed && !c.Closed);
+        var known = online.Select(c => (string?)CharacterName(c));
+        return Saves.TypedName(typed, orAccount ? known.Concat(online.Select(c => c.Character.Account)) : known,
+            orAccount);
+    }
+
     // Set while a projectile's output is sent: false drops it (Send).
     public static readonly AsyncLocal<Func<bool>?> ProjectileOutputGuard = new();
 
@@ -622,7 +632,7 @@ public partial class Program
                     await GameEvents.RunCharacterAtRest(left);
                     string leftName = CharacterName(left);
                     if (!InGame.Keys.Any(other => !ReferenceEquals(other, left) && !other.Closed
-                        && string.Equals(CharacterName(other), leftName, StringComparison.OrdinalIgnoreCase)))
+                        && Saves.SaveNames.Equals(CharacterName(other), leftName)))
                     {
                         PlayerInventories.Invalidate(leftName);
                         CharacterEquipmentState.Replaced(leftName);
@@ -1986,17 +1996,17 @@ public partial class Program
                 || !key.StartsWith("g:", StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(owner, "guild:" + key[2..], StringComparison.OrdinalIgnoreCase);
         }
-        if (string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return false;
+        if (Saves.SaveNames.Equals(owner, CharacterName(player))) return false;
         if (player.Character.Account is { Length: > 0 } account)
         {
-            if (string.Equals(owner, account, StringComparison.OrdinalIgnoreCase)) return false;
+            if (Saves.SaveNames.Equals(owner, account)) return false;
             // InstanceOwner is a character name (InstanceDirectory), so another character on the same account owns
             // the same account hideout (matching HideoutEditing.OwnHideout / AccountHideout.HideoutAccount).
             if (Saves.IsOpen)
             {
                 var store = new SqliteAccountStore(Saves.Db);
                 if (store.FindCharacter(owner) is { } ownerChar
-                    && string.Equals(store.GetAccount(ownerChar.AccountId)?.Name, account, StringComparison.OrdinalIgnoreCase))
+                    && Saves.SaveNames.Equals(store.GetAccount(ownerChar.AccountId)?.Name, account))
                     return false;
             }
         }

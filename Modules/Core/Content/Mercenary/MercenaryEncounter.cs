@@ -25,7 +25,7 @@ public sealed partial class MercenaryModule
     static bool IsEncounterOwner(Player player, Run run)
     {
         if (string.IsNullOrEmpty(run.OwnerName)) return true;
-        return string.Equals(CharacterName(player), run.OwnerName, StringComparison.OrdinalIgnoreCase);
+        return Saves.SaveNames.Equals(CharacterName(player), run.OwnerName);
     }
 
     // ---- The Roll & Campaign / Map Spawning -----------------------------------------------------------------------------------
@@ -63,7 +63,7 @@ public sealed partial class MercenaryModule
     /// <summary>The encounters <see cref="PlanTerrain"/> decided, by character and area, until <see cref="Place"/> takes them.</summary>
     static readonly ConcurrentDictionary<(string Character, ushort Area), Plan> Plans = new();
 
-    static (string, ushort) PlanKey(string character, ushort area) => (character.ToLowerInvariant(), area);
+    static (string, ushort) PlanKey(string character, ushort area) => (Saves.SaveNames.Key(character), area);
 
     /// <summary>Decides whether an instance holds a mercenary encounter, honoring retail 3.29 Act 3+ campaign rules, Warrant
     /// calls, map chances, and <see cref="GameEvents.EncounterSpawn"/> overrides (for Phase 2 mods), and picks its class.</summary>
@@ -127,7 +127,7 @@ public sealed partial class MercenaryModule
         if (MercenaryTables.PluginId is not { } plugin || MercenaryTables.AreaIdOf(request.Area) is not { Length: > 0 } areaId
             || MercenaryTables.IsTownOrHideout(areaId) || !AllowsRandomLeagueEncounters(request.Area, areaId, request.Map)) return null;
         var player = InGame.Keys.FirstOrDefault(p => !p.Closed
-            && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+            && Saves.SaveNames.Equals(CharacterName(p), request.Character));
         if (player is null) return null;
         byte level = request.Map is { Area.Level: > 0 } map ? (byte)Math.Clamp(map.Area.Level, 1, 100)
             : (byte)Math.Clamp(MercenaryTables.AreaOf(areaId)?.AreaLevel ?? 1, 1, 100);
@@ -449,11 +449,21 @@ public sealed partial class MercenaryModule
         Func<bool> still = () => SameOpenArea(player, area, epoch);
         if (!still()) return;
 
-        var dataToken = new object();
-        lock (sentEncounterData)
+        var dataToken = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (true)
         {
-            if (sentEncounterData.TryGetValue(player, out _)) return;
-            sentEncounterData.Add(player, dataToken);
+            TaskCompletionSource<bool> inFlight;
+            lock (sentEncounterData)
+            {
+                if (!sentEncounterData.TryGetValue(player, out var current))
+                {
+                    sentEncounterData.Add(player, dataToken);
+                    break;
+                }
+                inFlight = current;
+            }
+            if (await inFlight.Task) return;
+            if (!still()) return;
         }
         object? encounterToken = null;
         bool encounterSent = false;
@@ -504,6 +514,7 @@ public sealed partial class MercenaryModule
                         sentEncounterData.Remove(player);
                 }
             }
+            dataToken.TrySetResult(completed);
         }
     }
 
@@ -547,7 +558,7 @@ public sealed partial class MercenaryModule
             $"0x02c9 ruleset 0xa1 sub 1 ({build.Name} lvl {run.Level}, wager {run.WagerCost}, warrant={run.IsWarrantCall})");
 
         // 3. Sub 2 only for a player who already opted in (e.g. after re-entering the area); no capture sends sub 2 = false
-        if (run.OptedInPlayers.Contains(CharacterName(player), StringComparer.OrdinalIgnoreCase))
+        if (run.OptedInPlayers.Contains(CharacterName(player), Saves.SaveNames))
             await Send(player, InstanceMercenaries.EncounterOptIn(true), "0x02c9 ruleset 0xa1 sub 2 (optedIn=True)");
     }
 
@@ -595,7 +606,7 @@ public sealed partial class MercenaryModule
             List<string>? duelFlags = null;
             if (!ClientHasQuestFlag(player, FirstMercenarySeenFlag)) (duelFlags ??= []).Add(FirstMercenarySeenFlag);
             if (!ClientHasQuestFlag(player, FirstMercenaryMetFlag)) (duelFlags ??= []).Add(FirstMercenaryMetFlag);
-            if ((IsDuelInitiator(player, run) || run.OptedInPlayers.Contains(CharacterName(player), StringComparer.OrdinalIgnoreCase))
+            if ((IsDuelInitiator(player, run) || run.OptedInPlayers.Contains(CharacterName(player), Saves.SaveNames))
                 && !ClientHasQuestFlag(player, MercenaryCombatStartedFlag)) (duelFlags ??= []).Add(MercenaryCombatStartedFlag);
             if (duelFlags is not null) await SetQuestFlags(player, duelFlags);
         }
@@ -732,7 +743,7 @@ public sealed partial class MercenaryModule
             lock (run)
             {
                 if (run.Stage != Stage.Talk && (run.Stage != Stage.Countdown || run.Steps >= MercenaryWire.CountdownFrames.Length)
-                    || run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase)) return true;
+                    || run.OptedInPlayers.Contains(name, Saves.SaveNames)) return true;
                 if (run.WagerCost > 0)
                 {
                     remaining = PersonalStashOf(player).TrySpendGold(run.WagerCost);
@@ -1039,7 +1050,7 @@ public sealed partial class MercenaryModule
         {
             if (run.Stage != Stage.Countdown) return false;
             id = run.Body;
-            participants = new(run.OptedInPlayers, StringComparer.OrdinalIgnoreCase)
+            participants = new(run.OptedInPlayers, Saves.SaveNames)
             {
                 string.IsNullOrEmpty(run.DuelInitiator) ? CharacterName(player) : run.DuelInitiator,
             };
@@ -1225,7 +1236,7 @@ public sealed partial class MercenaryModule
     }
 
     static bool IsDuelInitiator(Player player, Run run) => string.IsNullOrEmpty(run.DuelInitiator)
-        || string.Equals(run.DuelInitiator, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        || Saves.SaveNames.Equals(run.DuelInitiator, CharacterName(player));
 
     /// <summary>A lost duel (the wiki: "Dying to any of the mercenaries or leaving the area will forfeit the match ... both
     /// the main mercenary and the accompanying wild mercenaries ... leave without dropping any items"). The wager is kept;
@@ -1448,9 +1459,9 @@ public sealed partial class MercenaryModule
             foreach (var member in members)
             {
                 string name = CharacterName(member);
-                uint paid = string.Equals(name, run.DuelInitiator, StringComparison.OrdinalIgnoreCase)
+                uint paid = Saves.SaveNames.Equals(name, run.DuelInitiator)
                     ? run.WagerPaidByInitiator
-                    : run.OptedInPlayers.Contains(name, StringComparer.OrdinalIgnoreCase) ? run.WagerCost : 0;
+                    : run.OptedInPlayers.Contains(name, Saves.SaveNames) ? run.WagerCost : 0;
                 if (paid == 0) continue;
                 uint refund = Refund(paid);
                 uint total = PersonalStashOf(member).AddGold(refund);

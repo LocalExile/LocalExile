@@ -134,7 +134,7 @@ public static partial class MapStrongboxes
     /// action, so the strikes the client draws from it (a storm strike, a meteor) do not hit it; the ground they leave
     /// does.</summary>
     static bool Returned(Player opener, Player member) => member != opener && !string.IsNullOrEmpty(opener.Character.Name)
-        && string.Equals(opener.Character.Name, member.Character.Name, StringComparison.OrdinalIgnoreCase);
+        && Saves.SaveNames.Equals(opener.Character.Name, member.Character.Name);
 
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
     /// <param name="leftOpener">The opener who has left, when the player given is a party member standing in: only the
@@ -392,10 +392,14 @@ public static partial class MapStrongboxes
             bool boxStorm = skill is "ChestFirestorm" or "ChestLightningStorm";
             if (!boxStorm) await Delay(caster, fissure || thrown ? cast / 2 : cast);
             if (Runner() is not { } runner) return;
+            // Read on the box's area clock, while the runner is still in it (a corpse explosion's record needs it).
+            double castEnd = AreaTime(runner);
             if (!fissure && !thrown && !boxStorm) await EndAction(runner, shown);
-            // Every step below asks again after an await: the opener can die or leave during it.
-            if (Runner() is not { } ready) return;
-            runner = ready;
+            // Ending the cast can wait on a send, and the opener can die or leave meanwhile: the runner is read again,
+            // and every step below asks again after an await. A shared corpse explosion goes on without one, to
+            // register its record for the box's fight.
+            if (Runner() is { } ready) runner = ready;
+            else if (needsLife || !shared) return;
             // Ends the action at its own time, beside the hits that have begun by then: a send that fails or waits
             // here holds none of them back.
             async Task EndAt(double ends, Func<bool> live)
@@ -573,7 +577,8 @@ public static partial class MapStrongboxes
                         ReleaseMercenaryProjectiles(runner, [.. Members(runner)], shown, body, attack, shot, null, at, toward,
                             MonsterActionSequence);
                         // The daemon stays while its arrows fly: their hits name it. The wavy path is longer than the range.
-                        await Delay(runner, 1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
+                        if (Runner() is { } flying) await Delay(flying,
+                            1.25 * SystemSettings.Default.ProjectileMaximumRangeCells
                             / Math.Max(1.0, ProjectileSpeed.CellsPerSecond(arrow.Speed, _ => 0, GetKey)));
                         break;
                     }
@@ -673,7 +678,7 @@ public static partial class MapStrongboxes
                             MonsterActionSequence, use => use with { Aim = use.Origin + toward * 100 });
                         // The daemon stays while its sparks fly: their hits name it. The longest life one can draw, from
                         // the same inputs as the release (a mod may lengthen it).
-                        await Delay(runner, LongestMonsterSparkLife(runner, body, row));
+                        if (Runner() is { } last) await Delay(last, LongestMonsterSparkLife(runner, body, row));
                         break;
                     }
                 case "ChestVaalBladeVortex":
@@ -697,7 +702,11 @@ public static partial class MapStrongboxes
                     uint effectId = runner.TakeObjectId();
                     var shownIn = runner.Instance;
                     _ = SendWorldCreate(runner, effectId, () => InstanceEntities.CreateObject(effectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                        new EffectObject(at.X, at.Y, vortexArt) { Scale = artScale }.Blob()), null,
+                        new EffectObject(at.X, at.Y, vortexArt)
+                        {
+                            Scale = artScale, Flags0 = EffectObject.FixedRotation,
+                            AnimatedFlags = 9, AnimationId = VaalBladeVortexStartClip,
+                        }.Blob()), null,
                         afterCreation: () => [InstanceProtocol.EnterWakeZone(effectId)]);
                     // The skill's own increased critical strike chance (+100%), which the player's gem gets from its stats:
                     // the monster hit path reads it off the attack only.
@@ -713,6 +722,7 @@ public static partial class MapStrongboxes
                     // The vortex's spot, with its fraction of a cell; it hits and is drawn at the nearest cell.
                     var pos = new ProjectileVector(at.X, at.Y);
                     double start = AreaTime(runner);
+                    bool looping = false;
                     try
                     {
                     // The first tick is due one interval after the cast, as for the player's own Vaal Blade Vortex.
@@ -724,6 +734,26 @@ public static partial class MapStrongboxes
                         // duration just ends.
                         if (AreaTime(current) >= deadline + stepSeconds) continue;
                         if (!SourceLive()) break;
+                        if (!looping && AreaTime(current) - start >= VaalBladeVortexStartSeconds)
+                        {
+                            try
+                            {
+                                looping = await SendWorldRecord(current, effectId,
+                                    () => InstanceProtocol.AnimationUpdate(effectId, 0, VaalBladeVortexLoopClip, 1),
+                                    null, still: SourceLive);
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException
+                                || !stopping.IsCancellationRequested)
+                            {
+                                Console.WriteLine(
+                                    $"[map-content] strongbox daemon {skill} vortex loop on {current.Id} failed: "
+                                    + $"{ex.GetType().Name}: {ex.Message}");
+                            }
+                            if (Runner() is not { } nextRunner) break;
+                            current = nextRunner;
+                            if (AreaTime(current) >= deadline + stepSeconds) continue;
+                            if (!SourceLive()) break;
+                        }
                         // First the walk to this tick's spot, so the art has arrived there when the tick hits, as the
                         // player's own Vaal Blade Vortex does.
                         var next = SeekVortexSpot(current, pos, stepSeconds, VaalBladeVortexSeekRange, VaalBladeVortexSeekSpeed);
@@ -775,13 +805,14 @@ public static partial class MapStrongboxes
                         Math.Max(1, seconds));
                     break;
                 case "StrongboxCorpseExplode":
-                    var explosion = new CorpseExplosion(radius, Hit("secondary"), cast, AreaTime(runner) + cast);
+                    var explosion = new CorpseExplosion(radius, Hit("secondary"), cast, castEnd + cast);
                     await area.Gate.WaitAsync(stopping);
                     try
                     {
                         if (area.Boxes?.ElementAtOrDefault(box.Index) is { } active && active.Cycle == box.Cycle)
                         {
                             if (active.Phase == 1) area.Explosions[box.Index] = (box.Cycle, explosion);
+                            // The corpses are the box's area's: not those of wherever an opener went during the wait.
                             if (Runner() is { } exploder) await ExplodeCorpses(exploder, at, radius, explosion.Damage);
                         }
                     }
@@ -1421,6 +1452,7 @@ public static partial class MapStrongboxes
     {
         double bestDist = double.MaxValue;
         var next = pos;
+        var session = ProjectilesFor(source);
         foreach (var p in Members(source).Where(c => c.Connection.PlayerSent && c.PlayerLife > 0
             && c.PendingTransfer is null && !c.Paused && !InGracePeriod(c)))
         {
@@ -1429,12 +1461,12 @@ public static partial class MapStrongboxes
             var direction = aim - pos;
             double length = direction.Length;
             if (length > seekRange || length >= bestDist) continue;
-            if (ProjectilesFor(source).TraceTerrain(pos, aim) is not null) continue;
-            var step = length == 0 ? pos : pos + direction.Unit * Math.Min(length, seekSpeed * stepSeconds);
-            var cell = Cell(step);
-            if (!source.Layout.WalkableFor(cell.X, cell.Y, 0) || source.Barrier.Contains(cell)) continue;
+            if (session.TraceTerrain(pos, aim) is not null) continue;
+            double move = Math.Min(length, seekSpeed * stepSeconds);
+            var step = length == 0 ? pos : TryStepVaalBladeVortex(source, session, pos, direction.Unit, move);
+            if (step is not { } chosen) continue;
             bestDist = length;
-            next = step;
+            next = chosen;
         }
         return next;
     }

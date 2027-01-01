@@ -52,11 +52,11 @@ public static partial class Game
             && MapOwnerOf(player) is { Length: > 0 } owner)
         {
             var opener = !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
-                && string.Equals(player.Character.Name, owner, StringComparison.OrdinalIgnoreCase)
+                && Saves.SaveNames.Equals(player.Character.Name, owner)
                 ? player
                 : instance.InGamePlayers().FirstOrDefault(peer =>
                     ReferenceEquals(peer.Instance, instance)
-                    && string.Equals(peer.Character.Name, owner, StringComparison.OrdinalIgnoreCase));
+                    && Saves.SaveNames.Equals(peer.Character.Name, owner));
             if (opener is not null) return new GroundAllocation(opener, long.MaxValue);
         }
 

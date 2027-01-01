@@ -435,14 +435,14 @@ public static class AstrolabesAndVaults
     static AccountStash? OnlineOrOfflineStash(string character)
     {
         var online = InGame.Keys.FirstOrDefault(p => !p.Closed &&
-            string.Equals(CharacterName(p), character, StringComparison.OrdinalIgnoreCase));
+            Saves.SaveNames.Equals(CharacterName(p), character));
         return online is not null ? PersonalStashOf(online) : OfflineStash(character);
     }
 
     static ISavedData? OwnerAccountData(Player player)
     {
         string? owner = global::Game.MapRunOf(player)?.Owner ?? MapDevice.ForInstance(player)?.Owner;
-        if (owner is null || string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return null;
+        if (owner is null || Saves.SaveNames.Equals(owner, CharacterName(player))) return null;
         var stash = OnlineOrOfflineStash(owner);
         return stash is null ? null : new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
     }
@@ -461,8 +461,7 @@ public static class AstrolabesAndVaults
     static async Task AbandonShapedMap(Player observer, MapDevice.OpenMap map)
     {
         if (map.ContentData?.GetValueOrDefault(ShapedNodeKey) is not { } node) return;
-        var player = InGame.Keys.FirstOrDefault(p => !p.Closed &&
-            string.Equals(CharacterName(p), map.Owner, StringComparison.OrdinalIgnoreCase));
+        var player = InGame.Keys.FirstOrDefault(p => !p.Closed && Saves.SaveNames.Equals(CharacterName(p), map.Owner));
         var stash = player is not null ? PersonalStashOf(player) : OfflineStash(map.Owner);
         if (stash is null) return;
         var data = new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
@@ -676,7 +675,7 @@ public static class AstrolabesAndVaults
         // Only the opener's shaped region is identified by the map's Harvest application. A party member's
         // own shaped region covering the same node still progresses with the map's objective.
         && (region.HarvestApplication == objective.Application
-            || !string.Equals(global::Game.MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase));
+            || !Saves.SaveNames.Equals(global::Game.MapRunOf(player)?.Owner, CharacterName(player)));
 
     /// <summary>Handles Shaped Region objectives that use the map's normal completion event.</summary>
     public static Task OnMapCompleted(Player player, AtlasProgress.Node node) =>
@@ -706,7 +705,7 @@ public static class AstrolabesAndVaults
                 var region = regions[i];
                 if (IsHarvestMission(region.MissionTypeRow) != harvest.HasValue) continue;
                 if (harvest is null && (global::Game.MapRunOf(player) is not { ContentData: { } content } active
-                    || !string.Equals(active.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+                    || !Saves.SaveNames.Equals(active.Owner, CharacterName(player))
                     || content.GetValueOrDefault(ShapedNodeKey) != node.Id
                     || content.GetValueOrDefault(ShapedQuadrantKey) != region.QuadrantId.ToString()
                     || region.ActiveRun is Guid expected && expected != active.ActivationId)) continue;

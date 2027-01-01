@@ -152,7 +152,7 @@ public sealed partial class DelveModule : IModule
     }
 
     readonly ConditionalWeakTable<IPlayer, State> _states = new();
-    readonly ConcurrentDictionary<string, (ushort Area, ulong Instance)> _lastWorldArea = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, (ushort Area, ulong Instance)> _lastWorldArea = new(Saves.SaveNames);
 
     /// <summary>Only towns, the player's own hideout, and waypoint campaign areas can be saved as a Delve return
     /// destination — never maps, pinnacle boss recipes, Labyrinth areas, Delve areas, or another player's hideout.</summary>
@@ -278,7 +278,7 @@ public sealed partial class DelveModule : IModule
                 if (store.FindAccount(accountName) is { } owner)
                     foreach (var character in store.CharactersOf(owner.Id))
                         if (string.Equals(character.League, league, StringComparison.OrdinalIgnoreCase)
-                            && !string.Equals(character.Name, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+                            && !Saves.SaveNames.Equals(character.Name, CharacterName(player)))
                             amount += Read(CharacterSaves.ModuleData(character.Name, SulphiteKey));
             }
             return Math.Min(amount, Capacity(world)).ToString(System.Globalization.CultureInfo.InvariantCulture);

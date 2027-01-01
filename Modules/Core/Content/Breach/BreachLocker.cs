@@ -174,7 +174,7 @@ public static class BreachLocker
         foreach (var peer in InGame.Keys)
         {
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || !sent.Add(peer)) continue;
-            if (!string.Equals(ScopeKey(peer), scope, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!Saves.SaveNames.Equals(ScopeKey(peer), scope)) continue;
             try
             {
                 await PlayerOf(peer).Send(

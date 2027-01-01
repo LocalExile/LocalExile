@@ -47,9 +47,38 @@ static class BlightTowerVisuals
     /// <summary>In place of a target: a Flamethrower Tower's flame, which burns on and turns.</summary>
     const uint TowerFlame = uint.MaxValue - 1;
 
-    static readonly Lazy<Dictionary<string, ushort>> Beams = new(() => Blight("MiscBeams", row => (ushort)row.Index));
-    static readonly Lazy<Dictionary<string, string>> Art = new(() => Blight("MiscAnimated",
-        row => row.TextOrNull("AOFile") ?? ""));
+    // The caches follow ClientTables.CacheKey, the same as BreachFlesh.partnerCache and AbyssLich.noPartyScaling:
+    // rebuilt when the tables' generation changes.
+    sealed record KeyedCache<T>(object Key, T Value);
+    static volatile KeyedCache<Dictionary<string, ushort>>? beamsCache;
+    static volatile KeyedCache<Dictionary<string, string>>? artCache;
+    static volatile KeyedCache<ushort?>? petrifiedCache;
+
+    static Dictionary<string, ushort> Beams
+    {
+        get
+        {
+            object key = ClientTables.CacheKey;
+            var current = beamsCache;
+            if (current is not null && ReferenceEquals(current.Key, key)) return current.Value;
+            var built = Blight("MiscBeams", row => (ushort)row.Index);
+            beamsCache = new(key, built);
+            return built;
+        }
+    }
+
+    static Dictionary<string, string> Art
+    {
+        get
+        {
+            object key = ClientTables.CacheKey;
+            var current = artCache;
+            if (current is not null && ReferenceEquals(current.Key, key)) return current.Value;
+            var built = Blight("MiscAnimated", row => row.TextOrNull("AOFile") ?? "");
+            artCache = new(key, built);
+            return built;
+        }
+    }
 
     static Dictionary<string, T> Blight<T>(string table, Func<ClientRow, T> value)
     {
@@ -60,12 +89,20 @@ static class BlightTowerVisuals
         return rows;
     }
 
-    static readonly Lazy<ushort?> Petrified = new(() =>
+    static ushort? Petrified
     {
-        foreach (var row in ClientTables.TableOrEmpty("BuffDefinitions"))
-            if (row.TextOrNull("Id") == "petrified") return (ushort)row.Index;
-        return null;
-    });
+        get
+        {
+            object key = ClientTables.CacheKey;
+            var current = petrifiedCache;
+            if (current is not null && ReferenceEquals(current.Key, key)) return current.Value;
+            ushort? built = null;
+            foreach (var row in ClientTables.TableOrEmpty("BuffDefinitions"))
+                if (row.TextOrNull("Id") == "petrified") { built = (ushort)row.Index; break; }
+            petrifiedCache = new(key, built);
+            return built;
+        }
+    }
 
     /// <summary>The art of a tower gathering power, and the seconds from its start to its release.</summary>
     static (string Art, double Release)? Gathering(string tower) => tower switch
@@ -185,7 +222,7 @@ static class BlightTowerVisuals
     /// <summary>Turns a Stone Gaze Tower's targets to stone on the client, and back.</summary>
     static async Task ShowPetrified(Player player, Defence d, double now)
     {
-        if (Petrified.Value is not { } row) return;
+        if (Petrified is not { } row) return;
         List<(uint Id, ushort Buff)>? added = null, removed = null;
         lock (d)
         {
@@ -240,7 +277,7 @@ static class BlightTowerVisuals
     static Task Beam(Player player, Defence d, Spot spot, string art, uint from, (int X, int Y) start, uint to,
         (int X, int Y) end, double now, double seconds, bool keep)
     {
-        if (!Beams.Value.TryGetValue(art, out ushort row)) return Task.CompletedTask;
+        if (!Beams.TryGetValue(art, out ushort row)) return Task.CompletedTask;
         if (keep && Extend(d, spot.Id, to, now + seconds)) return Task.CompletedTask;
         const float world = BeamEffectObject.WorldPerCell;
         return Create(player, d, spot, to, now, seconds, id => InstanceEntities.CreateObject(id,
@@ -385,7 +422,7 @@ static class BlightTowerVisuals
 
     static Task Effect(Player player, Defence d, uint tower, string art, (int X, int Y) at, float angle, double now,
         double seconds, float scale = 1, uint target = 0) =>
-        !Art.Value.TryGetValue(art, out string? file) || file.Length == 0 ? Task.CompletedTask
+        !Art.TryGetValue(art, out string? file) || file.Length == 0 ? Task.CompletedTask
             : Draw(player, d, tower, file, at, angle, now, seconds, scale, target);
 
     static Task<uint> Draw(Player player, Defence d, uint tower, string file, (int X, int Y) at, float angle,

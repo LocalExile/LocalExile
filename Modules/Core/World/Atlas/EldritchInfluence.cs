@@ -114,8 +114,8 @@ public static class EldritchInfluence
         public bool TrackerStepAdvanced;
         public int TrackerDelta;
         public bool QuestInvitationDropped;
-        public readonly HashSet<string> TrackerAdvancedPeers = new(StringComparer.OrdinalIgnoreCase);
-        public readonly HashSet<string> DeferredMilestonePeers = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> TrackerAdvancedPeers = new(Saves.SaveNames);
+        public readonly HashSet<string> DeferredMilestonePeers = new(Saves.SaveNames);
     }
 
     // Quest / LeagueQuestFlag constants verified against client.db & act11-protocol-spec.md.

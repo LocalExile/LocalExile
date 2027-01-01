@@ -502,7 +502,7 @@ internal static class Investigation
     public static async Task OnMapCompleted(Player player)
     {
         const string completed = "Betrayal.mapCompleted";
-        if (MapRunOf(player) is not { Atlas: true } map || !string.Equals(map.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+        if (MapRunOf(player) is not { Atlas: true } map || !Saves.SaveNames.Equals(map.Owner, CharacterName(player))
             || MapModsOf(player)?.Get(Stat.MapBetrayalGainXIntelligenceForRandomSafehouseOnMapCompletion) is not int amount || amount <= 0
             || player.Instance.HasState(completed)) return;
         if (RecordProgress(player, map.Area.Level, Job.Unassigned, board =>

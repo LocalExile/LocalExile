@@ -48,7 +48,7 @@ public static class GuildFeature
         public string Status = "";
         public ulong CreatedAt;
         public string? HideoutArea;
-        public Dictionary<string, SavedMember> Members { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, SavedMember> Members { get; } = new(Saves.SaveNames);
     }
 
     sealed record PlayerIdentity(string Key, Guid? AccountId, string Account);
@@ -60,13 +60,13 @@ public static class GuildFeature
         public ulong NextGuildId = 1;
         public ushort NextInviteIndex = 1;
         public Dictionary<ulong, GuildState> Guilds { get; } = [];
-        public Dictionary<string, ulong> AccountGuild { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, ulong> AccountGuild { get; } = new(Saves.SaveNames);
         public Dictionary<ushort, PendingInvite> Invites { get; } = [];
         public ConditionalWeakTable<Player, PlayerIdentity> Identities { get; } = new();
     }
 
     static readonly ConditionalWeakTable<SaveDatabase, GuildDbCache> DbCaches = new();
-    static readonly ConcurrentDictionary<string, Player> Online = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, Player> Online = new(Saves.SaveNames);
 
     static GuildDbCache Cache => DbCaches.GetOrCreateValue(Saves.Db);
     static SqliteAccountStore Accounts => new(Saves.Db);
@@ -77,17 +77,13 @@ public static class GuildFeature
     static string OrphanKey(ulong guildId, ulong joinedAt, string account) => $"orphan:{guildId}:{joinedAt}:{account}";
     static bool IsOrphanKey(string key) => key.StartsWith("orphan:", StringComparison.Ordinal);
 
-    static GameServer.Core.Accounts.Account? FindAccountByName(SqliteAccountStore accounts, string name) =>
-        accounts.FindAccount(name)
-        ?? accounts.Accounts().FirstOrDefault(a => string.Equals(a.Name, name, StringComparison.OrdinalIgnoreCase));
-
     static Guid? ResolveAccountId(Player player)
     {
         if (!Saves.IsOpen) return null;
         var accounts = Accounts;
         if (player.Character.Id is { } charId && accounts.GetCharacter(charId) is { } ch)
             return ch.AccountId;
-        if (player.Character.Account is { Length: > 0 } name && FindAccountByName(accounts, name) is { } acc)
+        if (player.Character.Account is { Length: > 0 } name && accounts.FindAccount(name) is { } acc)
             return acc.Id;
         return null;
     }
@@ -124,7 +120,7 @@ public static class GuildFeature
         foreach (var c in InGame.Keys)
         {
             if (c.Listed && !c.Closed && !c.LeavingArea
-                && string.Equals(CachedKeyOf(cache, c), key, StringComparison.OrdinalIgnoreCase))
+                && Saves.SaveNames.Equals(CachedKeyOf(cache, c), key))
                 return c;
         }
         return null;
@@ -132,8 +128,8 @@ public static class GuildFeature
 
     static Player? FindOnlineByNameOrAccount(string name) =>
         InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && (string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(AccountOf(c), name, StringComparison.OrdinalIgnoreCase)))
+            && (Saves.SaveNames.Equals(CharacterName(c), name)
+                || Saves.SaveNames.Equals(AccountOf(c), name)))
         ?? (Online.TryGetValue(NameKey(name), out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
 
     static bool TryFindMemberLocked(GuildState guild, string target, out string key, out SavedMember member)
@@ -148,7 +144,7 @@ public static class GuildFeature
         SavedMember? orphanMember = null;
         foreach (var (k, m) in guild.Members)
         {
-            if (!string.Equals(m.Account, target, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!Saves.SaveNames.Equals(m.Account, target)) continue;
             if (!IsOrphanKey(k))
             {
                 key = k;
@@ -255,7 +251,7 @@ public static class GuildFeature
                                 g.Members[key] = resolved;
                                 cache.AccountGuild[key] = g.Id;
                             }
-                            else if (FindAccountByName(accounts, m.Account) is { } live)
+                            else if (accounts.FindAccount(m.Account) is { } live)
                             {
                                 // Refuse to bind a legacy login-name entry to a newer account created after JoinedAt.
                                 if (m.JoinedAt > 0 && live.CreatedUtc.ToUnixTimeSeconds() > (long)m.JoinedAt)
@@ -387,7 +383,7 @@ public static class GuildFeature
         {
             EnsureLoadedLocked(cache);
             foreach (var inv in cache.Invites.Values
-                .Where(i => string.Equals(i.TargetKey, key, StringComparison.OrdinalIgnoreCase)))
+                .Where(i => Saves.SaveNames.Equals(i.TargetKey, key)))
                 if (cache.Guilds.TryGetValue(inv.GuildId, out var g))
                     pendingInvites.Add((inv.Index, g.Name, g.Tag, g.Status, g.CreatedAt, inv.InviterAccount));
         }
@@ -516,11 +512,11 @@ public static class GuildFeature
         if (!CanAct(player)) return;
         Register(player);
         var (inviterKey, _, inviter) = IdentityOf(player);
-        string targetName = rawTarget.Trim();
+        string targetName = OnlineName(rawTarget.Trim(), orAccount: true);
         var target = FindOnlineByNameOrAccount(targetName);
         if (target is null) { await Reply(player, "Player not found."); return; }
         var (targetKey, _, targetAccount) = IdentityOf(target);
-        if (string.Equals(inviterKey, targetKey, StringComparison.OrdinalIgnoreCase))
+        if (Saves.SaveNames.Equals(inviterKey, targetKey))
         {
             await Reply(player, "You cannot invite yourself to a guild.");
             return;
@@ -547,10 +543,10 @@ public static class GuildFeature
             else if (guild.Members.Count >= MaxMembers)
                 error = "The guild is full and can not have any more members added.";
             else if (cache.Invites.Values.Any(i => i.GuildId == gid
-                && string.Equals(i.TargetKey, targetKey, StringComparison.OrdinalIgnoreCase)))
+                && Saves.SaveNames.Equals(i.TargetKey, targetKey)))
                 error = "That player has already been invited to your guild.";
             else if (cache.Invites.Values.Count(i =>
-                string.Equals(i.TargetKey, targetKey, StringComparison.OrdinalIgnoreCase)) >= MaxInvitesPerTarget)
+                Saves.SaveNames.Equals(i.TargetKey, targetKey)) >= MaxInvitesPerTarget)
                 error = "This character is already invited to too many guilds.";
             else if (cache.Invites.Values.Count(i => i.GuildId == gid) >= MaxInvitesPerGuild)
                 error = "The guild has too many pending invitations.";
@@ -607,7 +603,7 @@ public static class GuildFeature
         {
             EnsureLoadedLocked(cache);
             if (!cache.Invites.TryGetValue(inviteIndex, out var invite)
-                || !string.Equals(invite.TargetKey, key, StringComparison.OrdinalIgnoreCase))
+                || !Saves.SaveNames.Equals(invite.TargetKey, key))
                 error = "The guild invitation is no longer valid.";
             else if (cache.AccountGuild.ContainsKey(key))
                 error = "This account is already in a guild.";
@@ -622,7 +618,7 @@ public static class GuildFeature
             {
                 cache.Invites.Remove(inviteIndex);
                 foreach (var otherInv in cache.Invites.Values
-                    .Where(i => string.Equals(i.TargetKey, key, StringComparison.OrdinalIgnoreCase)).ToList())
+                    .Where(i => Saves.SaveNames.Equals(i.TargetKey, key)).ToList())
                 {
                     cache.Invites.Remove(otherInv.Index);
                     expiredOwnInvites.Add(otherInv.Index);
@@ -668,7 +664,7 @@ public static class GuildFeature
         {
             EnsureLoadedLocked(cache);
             if (cache.Invites.TryGetValue(inviteIndex, out var invite)
-                && string.Equals(invite.TargetKey, key, StringComparison.OrdinalIgnoreCase))
+                && Saves.SaveNames.Equals(invite.TargetKey, key))
             {
                 cache.Invites.Remove(inviteIndex);
                 removed = true;
@@ -709,7 +705,7 @@ public static class GuildFeature
                 error = "Account is not a member of this guild.";
             else if (!TryFindMemberLocked(guild, targetName, out targetKey, out var targetMember))
                 error = "Account is not a member of this guild.";
-            else if (string.Equals(actorKey, targetKey, StringComparison.OrdinalIgnoreCase))
+            else if (Saves.SaveNames.Equals(actorKey, targetKey))
                 error = "You cannot change your own guild rank.";
             else
             {
@@ -765,7 +761,7 @@ public static class GuildFeature
                 Interlocked.MemoryBarrier();
                 foreach (var peer in guildPeers)
                 {
-                    if (string.Equals(CachedKeyOf(cache, peer), targetKey, StringComparison.OrdinalIgnoreCase)
+                    if (Saves.SaveNames.Equals(CachedKeyOf(cache, peer), targetKey)
                         && string.Equals(peer.InstanceOwner, owner, StringComparison.OrdinalIgnoreCase))
                         ClearRecombinatorModuleWindow(peer);
                 }
@@ -791,8 +787,9 @@ public static class GuildFeature
         var (actorKey, _, actor) = IdentityOf(player);
         string targetName = rawTarget.Trim();
         bool isSelf = targetName.Length == 0
-            || string.Equals(targetName, actor, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(targetName, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+            || Saves.SaveNames.Equals(targetName, actor)
+            || Saves.SaveNames.Equals(targetName, actorKey)
+            || Saves.SaveNames.Equals(targetName, CharacterName(player));
 
         Player? kickedOnline = null;
         string removedAccount = "";
@@ -877,9 +874,8 @@ public static class GuildFeature
                     }
                 }
                 else if (cache.Invites.Values.FirstOrDefault(i => i.GuildId == gid
-                    && (string.Equals(i.TargetKey, targetName, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(i.TargetAccount, targetName,
-                            StringComparison.OrdinalIgnoreCase))) is { } pending)
+                    && (Saves.SaveNames.Equals(i.TargetKey, targetName)
+                        || Saves.SaveNames.Equals(i.TargetAccount, targetName))) is { } pending)
                 {
                     cache.Invites.Remove(pending.Index);
                     removedAccount = pending.TargetAccount;

@@ -100,7 +100,7 @@ public static partial class MemoryTears
             return false;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || choice.Choice is not (1 or 2)
             || global::Game.MapRunOf(player) is not { } run
-            || !string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || !Saves.SaveNames.Equals(run.Owner, CharacterName(player)))
             return true;
 
         var chosen = choice.Choice == 1 ? altar.First : altar.Second;

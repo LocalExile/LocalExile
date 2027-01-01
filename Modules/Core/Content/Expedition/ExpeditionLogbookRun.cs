@@ -486,7 +486,7 @@ public static class ExpeditionLogbookRun
     static IEnumerable<Player> HideoutVisitors(Player player) =>
         InGame.Keys.Append(player).Distinct().Where(c => !c.Closed && !c.LeavingArea
             && (c.InstanceNumber == player.InstanceNumber && c.Layout.Hash == player.Layout.Hash
-                || string.Equals(c.MapPortalRun?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)));
+                || Saves.SaveNames.Equals(c.MapPortalRun?.Owner, CharacterName(player))));
 
     static async Task RemoveExistingPortalsAsync(Player player)
     {

@@ -280,7 +280,7 @@ public static class SettlersBosses
         if (!string.IsNullOrEmpty(ownerName))
         {
             foreach (var member in ActivePlayers(fallback))
-                if (CharacterName(member).Equals(ownerName, StringComparison.OrdinalIgnoreCase))
+                if (Saves.SaveNames.Equals(CharacterName(member), ownerName))
                     return member;
         }
         return fallback;

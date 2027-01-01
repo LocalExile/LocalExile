@@ -35,38 +35,49 @@ public static partial class Game
         finally { state.UseGate.Release(); }
     }
 
-    // "Used when Charges reach full" (local_flask_use_on_full_charges) is a condition on the charges a flask HOLDS, not
-    // only on a charge change: the official captures of a Pathfinder with five such flasks enter the area with all five
-    // at their maximum and use all five together shortly after the player's first input - before the first hit on a
-    // monster and before the first kill, so with no charge change at all. A charge change can never carry the entry
-    // case: a flask that is already full never rises to full again. Checked on each drain of the flask triggers, so a
-    // use the town, the grace period, death or an area change held back happens on the first drain that admits it.
-    public static void QueueFullFlasks(Player player)
+    // "Used when Charges reach full" (local_flask_use_on_full_charges) is event-driven on positive charge-gain events
+    // (including clamped gains while already at max charges, e.g. kills or Pathfinder Nature's Boon), never polled.
+    static bool ShouldTriggerFullFlask(Player player, InventoryItem flask, IReadOnlyDictionary<uint, int> local,
+        ref IReadOnlyDictionary<uint, int>? stats)
     {
-        if (HideoutCatalog.ByArea(player.Layout.Hash) is not null) return;
-        IReadOnlyDictionary<uint, int>? character = null;
-        foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(i => i.X))
-        {
-            if (ItemsFor(player).ByHash(flask.Item.TypeHash) is not { } type
-                || ItemsFor(player).UtilityFlaskOf(type) is not { } utility) continue;
-            var stats = character ??= CharacterPlayerStats(player);
-            if (stats.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0) return;
-            var local = FlaskLocalStats(player, flask.Item);
-            if (!FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X, active: false)) continue;
-            var charges = FlaskCharges.Of(utility.Charges, local, key => stats.GetValueOrDefault(key));
-            // A use that took no charges, or one Mageblood refuses, would leave the flask at its maximum, and a
-            // standing condition would then use it on every tick.
-            if (charges.ChargesPerUse <= 0 || charges.ChargesPerUse > flask.Item.Charges || flask.Item.Charges < charges.MaxCharges
-                || MagebloodBlocksFlaskUse(player, flask.Item, key => stats.GetValueOrDefault(key))
-                || IsFlaskSlotBlockedByAffix((uint)flask.X, key => stats.GetValueOrDefault(key))) continue;
-            if (Automation(player).Enqueue(new(FlaskEnchantments.Trigger.Full, flask.Id, flask.X)) && ServerTrace.Combat)
-                ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} flask {flask.X} ({type.Name}) holds {flask.Item.Charges}/{charges.MaxCharges} charges "
-                    + $"with local_flask_use_on_full_charges: automatic use queued (takes {charges.ChargesPerUse})");
-        }
+        if (player.PlayerLife == 0 || InTown(player) || InGracePeriod(player)
+            || HideoutCatalog.ByArea(player.Layout.Hash) is not null) return false;
+        if (!FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X, active: false))
+            return false;
+        var catalog = ItemsFor(player);
+        if (catalog.ByHash(flask.Item.TypeHash) is not { } type
+            || catalog.UtilityFlaskOf(type) is not { } utility) return false;
+        var resolved = stats ??= CharacterPlayerStats(player);
+        if (resolved.GetValueOrDefault(Stat.DisableUtilityFlasks) != 0) return false;
+        Func<uint, int> getStat = key => resolved.GetValueOrDefault(key);
+        var charges = FlaskCharges.Of(utility.Charges, local, getStat);
+        return charges.ChargesPerUse > 0 && charges.ChargesPerUse <= flask.Item.Charges
+            && flask.Item.Charges >= charges.MaxCharges
+            && !MagebloodBlocksFlaskUse(player, flask.Item, getStat)
+            && !IsFlaskSlotBlockedByAffix((uint)flask.X, getStat);
     }
 
-    // Runs as a stat presentation after a trigger was queued (QueueFlaskTrigger), outside combat/inventory locks. Each flask is used at most
-    // once per event chain, preventing adjacent enchanted flasks from recursively emptying one another.
+    static void QueueFullFlaskIfMatching(Player player, InventoryItem flask, IReadOnlyDictionary<uint, int> local,
+        ref IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (ShouldTriggerFullFlask(player, flask, local, ref stats))
+            QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Full, flask.Id, flask.X);
+    }
+
+    // Retained for Game.dll ABI compatibility; delegates to usability-checked full-charge queueing.
+    [Obsolete("Full-charge triggers are now event-driven on charge gain.")]
+    public static void QueueFullFlasks(Player player)
+    {
+        if (player.PlayerLife == 0 || InTown(player) || InGracePeriod(player)
+            || HideoutCatalog.ByArea(player.Layout.Hash) is not null) return;
+        IReadOnlyDictionary<uint, int>? stats = null;
+        var flasks = Flasks.OrderedBar(ItemsOf(player));
+        for (int i = 0; i < flasks.Count; i++)
+            QueueFullFlaskIfMatching(player, flasks[i], FlaskLocalStats(player, flasks[i].Item), ref stats);
+    }
+
+    // Runs as a stat presentation after a trigger was queued (QueueFlaskTrigger), outside combat/inventory locks.
+    // Each flask is used at most once per event chain, preventing adjacent enchanted flasks from emptying one another.
     public static async Task DrainFlaskTriggers(Player player)
     {
         var state = Automation(player);
@@ -74,7 +85,6 @@ public static partial class Game
         if (!CurrentGameWork) return;
         if (player.PlayerLife == 0 || InTown(player) || InGracePeriod(player))
         { state.Discard(); return; }
-        QueueFullFlasks(player);
         while (CurrentGameWork && state.Events.TryPeek(out var signal))
         {
             foreach (var flask in ItemsOf(player).Items(PlayerInventories.Flask).OrderBy(i => i.X))

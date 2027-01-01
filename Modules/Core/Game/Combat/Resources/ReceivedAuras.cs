@@ -200,6 +200,7 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             }
             player.AuraStatsDirty = true;
+            MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
             MarkPlayerStats(player, PlayerStatStep.VaalAura);
             MarkPlayerStats(player, PlayerStatStep.Auras);
             player.Pools = BuildPoolsFor(player, player.Pools.Level);
