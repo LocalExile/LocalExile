@@ -776,9 +776,12 @@ public sealed class PlayerElementalAilments
     // The increased effect of a chill or shock on the player: its own stat plus the non-damaging ailments' one
     // (chill and shock are non-damaging ailments, ReminderTextNonDamagingAilments), which the two add to.
     public static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
-        ActorScale.Saturate((long)get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
-            + get(kind == Kind.Chill ? Stat.ColdAilmentEffectOnSelfPlusPct : Stat.LightningAilmentEffectOnSelfPlusPct)
-            + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf));
+        ActorScale.Saturate(EffectOnSelfPctRaw(kind, get));
+
+    public static long EffectOnSelfPctRaw(Kind kind, Func<uint, int> get) =>
+        (long)get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
+        + get(kind == Kind.Chill ? Stat.ColdAilmentEffectOnSelfPlusPct : Stat.LightningAilmentEffectOnSelfPlusPct)
+        + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
 
     /// <summary>Inflicts a non-hit ailment (e.g. Vessel of Vinktar self-shock or Malachai's Loop) on the player,
     /// respecting immunity, avoidance, and self-ailment duration modifiers.</summary>

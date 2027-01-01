@@ -219,7 +219,7 @@ public static partial class Game
             player.InCausticCloud = false;
             if (wasBurning) SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
             MarkPlayerStats(player, PlayerStatStep.Sources);
-            if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout))
+            if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.GameArea, player.Area))
             {
                 bool hadChill = holders.ContainsKey(ChilledGroundBuff);
                 bool hadShock = holders.ContainsKey(ShockedGroundBuff);
@@ -227,8 +227,9 @@ public static partial class Game
                     player.ElementalAilments.ClearGroundAilmentsSilent(hadChill, hadShock);
                 continue;
             }
-            foreach (var holder in holders.Values)
-                ClearHeldPlayerDebuffOnUnload(player, holder);
+            foreach (var (row, holder) in holders)
+                if (!IsHostileGroundRow(row))
+                    ClearHeldPlayerDebuffOnUnload(player, holder);
         }
     }
 
@@ -835,9 +836,13 @@ public static partial class Game
             ushort iceRow = GroundTypes.GetValueOrDefault("Ice").Buff;
             ushort lightningRow = GroundTypes.GetValueOrDefault("Lightning").Buff;
             ushort iceBuff = unaffected.Chilled || player.ElementalAilments.IsImmune(PlayerElementalAilments.Kind.Chill)
-                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Chill, now) ? iceRow : (ushort)0;
+                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Chill, now)
+                || PlayerStat(player, Stat.AvoidChillPct) >= 100
+                || PlayerStat(player, Stat.AvoidAllElementalStatusPct) >= 100 ? iceRow : (ushort)0;
             ushort lightningBuff = unaffected.Shocked || player.ElementalAilments.IsImmune(PlayerElementalAilments.Kind.Shock)
-                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Shock, now) ? lightningRow : (ushort)0;
+                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Shock, now)
+                || PlayerStat(player, Stat.AvoidShockPct) >= 100
+                || PlayerStat(player, Stat.AvoidAllElementalStatusPct) >= 100 ? lightningRow : (ushort)0;
             ushort desecrationRow = GroundTypes.GetValueOrDefault("Desecration").Buff;
             ushort desecrationBuff = exposed && DynamicScalingStats.UnaffectedByDesecratedGround(player) ? desecrationRow : (ushort)0;
             ushort smokeRow = GroundTypes.GetValueOrDefault("Smoke").Buff;
@@ -1079,7 +1084,7 @@ public static partial class Game
         {
             if (!stats.TryGetValue(Stat.ActionSpeedMinusPctFromChill, out int chill)) return stats;
             long effect = (long)PlayerStat(player, Stat.ChilledGroundEffectOnSelfPlusPct)
-                + PlayerElementalAilments.EffectOnSelfPct(
+                + PlayerElementalAilments.EffectOnSelfPctRaw(
                     PlayerElementalAilments.Kind.Chill, s => PlayerStat(player, s));
             int scaled = ScaleGroundStat(chill, effect, 30);
             if (scaled == 0) return null;
@@ -1090,7 +1095,7 @@ public static partial class Game
         {
             if (!stats.TryGetValue(Stat.BaseDamageTakenPlusPctFromShock, out int shock)) return stats;
             long effect = (long)PlayerStat(player, Stat.ShockedGroundEffectOnSelfPlusPct)
-                + PlayerElementalAilments.EffectOnSelfPct(
+                + PlayerElementalAilments.EffectOnSelfPctRaw(
                     PlayerElementalAilments.Kind.Shock, s => PlayerStat(player, s));
             int cap = PlayerShockCap(player);
             int scaled = ScaleGroundStat(shock, effect, cap);

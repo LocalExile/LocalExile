@@ -67,6 +67,7 @@ public static partial class Game
     {
         public readonly List<PlayerDebuff> Active = [];
         public object? Area;
+        public GameArea? GameArea;
         public uint? BlightShownSource;
         public readonly Dictionary<ushort, PlayerDebuff> ActiveCurses = [];
         public readonly Dictionary<ushort, PlayerDebuff> ActiveExposures = [];
@@ -209,7 +210,7 @@ public static partial class Game
         foreach (var (player, set) in DebuffsOf)
         {
             bool hadGroundAilment = false;
-            if (!player.Closed && ReferenceEquals(set.Area, player.Layout))
+            if (!player.Closed && ReferenceEquals(set.GameArea, player.Area))
             {
                 var active = set.Active;
                 for (int i = 0; i < active.Count; i++)
@@ -607,6 +608,7 @@ public static partial class Game
         {
             set.Active.Clear();
             set.Area = player.Layout;
+            set.GameArea = player.Area;
             set.ActiveCurses.Clear();
             set.ActiveExposures.Clear();
             set.ActiveGrounds.Clear();
@@ -848,6 +850,7 @@ public static partial class Game
         if (areaChanged)
         {
             set.Area = player.Layout;
+            set.GameArea = player.Area;
             set.ActiveCurses.Clear();
             set.ActiveExposures.Clear();
             set.ActiveGrounds.Clear();
