@@ -210,12 +210,12 @@ public sealed partial class DeepwaterModule : IModule
                         {
                             isEnded = existing.Phase == DeepwaterRun.RunPhase.Ended;
                             isController = !isEnded && existing.ControlsLanterns(modPlayer.Character);
-                            isOwner = !isEnded && modPlayer.Character.Equals(existing.Owner, StringComparison.OrdinalIgnoreCase);
+                            isOwner = !isEnded && Saves.SaveNames.Equals(modPlayer.Character, existing.Owner);
                         }
                         else
                         {
                             string expectedOwner = PlanOf(instance.Map)?.Owner ?? modPlayer.Character;
-                            isController = isOwner = modPlayer.Character.Equals(expectedOwner, StringComparison.OrdinalIgnoreCase);
+                            isController = isOwner = Saves.SaveNames.Equals(modPlayer.Character, expectedOwner);
                         }
                     }
                 }

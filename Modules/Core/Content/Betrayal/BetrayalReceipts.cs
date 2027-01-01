@@ -157,8 +157,8 @@ internal static class BetrayalReceipts
         MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner") ?? CharacterName(player);
 
     static Player? OnlineCharacter(Player hint, string name) =>
-        string.Equals(CharacterName(hint), name, StringComparison.OrdinalIgnoreCase) ? hint
-        : InGame.Keys.FirstOrDefault(p => !p.Closed && string.Equals(CharacterName(p), name, StringComparison.OrdinalIgnoreCase));
+        Saves.SaveNames.Equals(CharacterName(hint), name) ? hint
+        : InGame.Keys.FirstOrDefault(p => !p.Closed && Saves.SaveNames.Equals(CharacterName(p), name));
 
     static Job[] CountedIn(Player owner) => [.. Enum.GetValues<Job>()
         .Where(job => owner.Instance.ContentState.ContainsKey($"Betrayal.progress.{job}"))];

@@ -197,7 +197,7 @@ public static class BreachHub
     const int MaxBrazierLineEntries = 1024;
     static readonly object BrazierLineLock = new();
     static readonly Dictionary<string, LinkedListNode<(string Name, int Line)>> BrazierLineNodes =
-        new(StringComparer.OrdinalIgnoreCase);
+        new(Saves.SaveNames);
     static readonly LinkedList<(string Name, int Line)> BrazierLineOrder = new();
 
     static int NextBrazierLine(string character)
@@ -293,7 +293,7 @@ public static class BreachHub
         try
         {
             var online = InGame.Keys.FirstOrDefault(p => !p.Closed
-                && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+                && Saves.SaveNames.Equals(CharacterName(p), request.Character));
             completed = online is not null
                 ? online.Character.HasLeagueQuestFlag(LqfTutorialEncounterComplete)
                 : CharacterSaves.AccountOf(request.Character) is { } account

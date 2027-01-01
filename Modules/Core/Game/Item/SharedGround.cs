@@ -123,8 +123,8 @@ public static partial class Game
         ground.Observe(player);
         if (player.Character.Name is not null)
             ground.Reassign(by => (by is Player earlier
-                && string.Equals(earlier.Character.Name, player.Character.Name, StringComparison.OrdinalIgnoreCase))
-                || (by is string name && string.Equals(name, player.Character.Name, StringComparison.OrdinalIgnoreCase)), player);
+                && Saves.SaveNames.Equals(earlier.Character.Name, player.Character.Name))
+                || (by is string name && Saves.SaveNames.Equals(name, player.Character.Name)), player);
         foreach (var (id, item) in ground.All())
         {
             var (by, shared) = ground.Origin(id);

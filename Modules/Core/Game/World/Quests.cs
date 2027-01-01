@@ -244,14 +244,14 @@ public static partial class Game
         {
             if (ReferenceEquals(peer, owner) || peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent) continue;
             // Same-(account, league) siblings are refreshed once inside PushLeagueFlagsToSiblings.
-            if (string.Equals(peer.Character.Account, ownerAccount, StringComparison.OrdinalIgnoreCase)
+            if (Saves.SaveNames.Equals(peer.Character.Account, ownerAccount)
                 && string.Equals(peer.Character.League, ownerLeague, StringComparison.OrdinalIgnoreCase)) continue;
             if (HideoutCatalog.ByArea(peer.Layout.Hash) is null) continue;
             try
             {
                 if (HideoutOwnerIdentity(peer) is not { Account: var peerOwnerAcc, League: var peerOwnerLeague })
                     continue;
-                if (!string.Equals(peerOwnerAcc, ownerAccount, StringComparison.OrdinalIgnoreCase)
+                if (!Saves.SaveNames.Equals(peerOwnerAcc, ownerAccount)
                     || !string.Equals(peerOwnerLeague, ownerLeague, StringComparison.OrdinalIgnoreCase))
                     continue;
                 RefreshAreaHideoutProjections(peer);
@@ -300,7 +300,7 @@ public static partial class Game
         {
             if (ReferenceEquals(peer, source) || peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent
                 || HardcoreProgressBlocked(peer)) continue;
-            if (!string.Equals(peer.Character.Account, account, StringComparison.OrdinalIgnoreCase)
+            if (!Saves.SaveNames.Equals(peer.Character.Account, account)
                 || !string.Equals(peer.Character.League, league, StringComparison.OrdinalIgnoreCase)) continue;
             try
             {
@@ -349,7 +349,7 @@ public static partial class Game
         {
             if (ReferenceEquals(peer, source) || peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent
                 || HardcoreProgressBlocked(peer)) continue;
-            if (!string.Equals(peer.Character.Account, account, StringComparison.OrdinalIgnoreCase)
+            if (!Saves.SaveNames.Equals(peer.Character.Account, account)
                 || !string.Equals(peer.Character.League, league, StringComparison.OrdinalIgnoreCase)) continue;
             try
             {

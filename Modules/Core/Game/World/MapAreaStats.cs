@@ -132,7 +132,7 @@ public static partial class Game
     {
         if (map.Mods.MapRarity == ItemRarity.Unique || map.Area.Tier < 5) return 0;
         var online = Program.InGame.Keys.FirstOrDefault(p =>
-            !p.Closed && string.Equals(Program.CharacterName(p), map.Owner, StringComparison.OrdinalIgnoreCase));
+            !p.Closed && Saves.SaveNames.Equals(Program.CharacterName(p), map.Owner));
         if (online is not null)
         {
             return ResolveEnvoySpawnStat(map.Area.Tier, map.Mods.MapRarity, online.Character.LeagueQuestFlags,
@@ -221,7 +221,7 @@ public static partial class Game
         IReadOnlyList<IReadOnlyList<ushort>> presets;
         int preset;
         var online = Program.InGame.Keys.FirstOrDefault(p =>
-            !p.Closed && string.Equals(Program.CharacterName(p), owner, StringComparison.OrdinalIgnoreCase));
+            !p.Closed && Saves.SaveNames.Equals(Program.CharacterName(p), owner));
         if (online is not null)
         {
             presets = online.Character.AtlasPassives;

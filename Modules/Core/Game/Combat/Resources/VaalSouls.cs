@@ -485,7 +485,7 @@ public static partial class Game
     // the instance it leaves; entering restores what it kept there, or starts at zero (town, hideout, a new instance).
     static readonly Store<InstanceState, ConcurrentDictionary<string, VaalSoulState.Carried>> InstanceVaalSouls = new();
     static ConcurrentDictionary<string, VaalSoulState.Carried> InstanceVaalSoulsOf(InstanceState instance) =>
-        InstanceVaalSouls.GetValue(instance, _ => new ConcurrentDictionary<string, VaalSoulState.Carried>(StringComparer.OrdinalIgnoreCase));
+        InstanceVaalSouls.GetValue(instance, _ => new(Saves.SaveNames));
     static uint SoulTotal(VaalSoulState.Carried state) =>
         state.Budgets.Aggregate(0u, (n, b) => n + b.Current)
         + (state.Dormant?.Aggregate(0u, (n, d) => n + d.Value) ?? 0u);

@@ -91,7 +91,7 @@ public static partial class Game
         }
 
         static bool Owner(Player player) => MapRunOf(player)?.Owner is { Length: > 0 } name
-            && name.Equals(CharacterName(player), StringComparison.OrdinalIgnoreCase);
+            && Saves.SaveNames.Equals(name, CharacterName(player));
 
         static bool CanAct(Player player) => !player.Closed && !player.LeavingArea && player.Connection.PlayerSent
             && player.PlayerLife > 0 && Owner(player);

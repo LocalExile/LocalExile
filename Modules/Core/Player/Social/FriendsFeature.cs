@@ -21,16 +21,16 @@ static class FriendsFeature
 
     sealed class SocialDbCache
     {
-        public ConcurrentDictionary<string, string> Status { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public ConcurrentDictionary<string, HashSet<string>> Ignores { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public ConcurrentDictionary<string, object> AccountGates { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public ConcurrentDictionary<string, string> Status { get; } = new(Saves.SaveNames);
+        public ConcurrentDictionary<string, HashSet<string>> Ignores { get; } = new(Saves.SaveNames);
+        public ConcurrentDictionary<string, object> AccountGates { get; } = new(Saves.SaveNames);
     }
 
     static readonly ConditionalWeakTable<SaveDatabase, SocialDbCache> DbCaches = new();
     static SocialDbCache Cache => DbCaches.GetOrCreateValue(Saves.Db);
 
-    static readonly ConcurrentDictionary<string, Player> Online = new(StringComparer.OrdinalIgnoreCase);
-    static readonly ConcurrentDictionary<string, long> HideoutInvites = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, Player> Online = new(Saves.SaveNames);
+    static readonly ConcurrentDictionary<string, long> HideoutInvites = new(Saves.SaveNames);
     static SqliteAccountStore Accounts => new(Saves.Db);
     static SqliteFriendStore Store => new(Saves.Db);
 
@@ -54,8 +54,8 @@ static class FriendsFeature
 
     static Player? FindOnline(string name) =>
         InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && (string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c.Character.Account, name, StringComparison.OrdinalIgnoreCase)));
+            && (Saves.SaveNames.Equals(CharacterName(c), name)
+                || Saves.SaveNames.Equals(c.Character.Account, name)));
 
     static void PruneExpiredHideoutInvites(long nowTicks)
     {
@@ -73,8 +73,8 @@ static class FriendsFeature
         {
             int sep = entryKey.IndexOf('\0');
             if (sep <= 0) continue;
-            if (entryKey.AsSpan(0, sep).Equals(key, StringComparison.OrdinalIgnoreCase)
-                || entryKey.AsSpan(sep + 1).Equals(key, StringComparison.OrdinalIgnoreCase))
+            if (Saves.SaveNames.Equals(entryKey.AsSpan(0, sep), key)
+                || Saves.SaveNames.Equals(entryKey.AsSpan(sep + 1), key))
                 HideoutInvites.TryRemove(entryKey, out _);
         }
     }
@@ -87,7 +87,7 @@ static class FriendsFeature
         cache.AccountGates.TryRemove(accountName, out _);
         ClearHideoutInvitesFor(accountName);
         if (!string.IsNullOrWhiteSpace(characterName)
-            && !string.Equals(characterName, accountName, StringComparison.OrdinalIgnoreCase))
+            && !Saves.SaveNames.Equals(characterName, accountName))
             ClearHideoutInvitesFor(characterName);
     }
 
@@ -106,7 +106,7 @@ static class FriendsFeature
     {
         var ignoreCache = Cache.Ignores;
         if (ignoreCache.TryGetValue(account, out var cached)) return cached;
-        var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var loaded = new HashSet<string>(Saves.SaveNames);
         if (AccountStash.For(account, Items).ModuleData(IgnoreDataKey) is { Length: > 0 } json)
         {
             try
@@ -139,8 +139,8 @@ static class FriendsFeature
         foreach (var kv in Moving)
         {
             if (now - kv.Value.Since < MovingGrace
-                && (string.Equals(kv.Key, senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(kv.Value.CharacterName, senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)))
+                && (Saves.SaveNames.Equals(kv.Key, senderAccountOrCharacter)
+                    || Saves.SaveNames.Equals(kv.Value.CharacterName, senderAccountOrCharacter)))
                 lock (ignored) return ignored.Contains(kv.Key);
         }
         return false;
@@ -373,14 +373,14 @@ static class FriendsFeature
     {
         Discover(player);
         string targetName = rawTarget.Trim();
-        var target = FindOnline(targetName);
+        var target = FindOnline(OnlineName(targetName, orAccount: true));
         if (target is null)
         {
             if (player.Commands is { } reply) await reply.Reply("Player not found.");
             return;
         }
         if (ReferenceEquals(target, player)
-            || string.Equals(CharacterName(target), CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(CharacterName(target), CharacterName(player)))
         {
             if (player.Commands is { } reply) await reply.Reply("You cannot invite yourself to your hideout.");
             return;
@@ -439,14 +439,14 @@ static class FriendsFeature
     {
         Discover(player);
         string targetName = rawTarget.Trim();
-        var target = FindOnline(targetName);
+        var target = FindOnline(OnlineName(targetName, orAccount: true));
         if (target is null)
         {
             if (player.Commands is { } reply) await reply.Reply("Player not found.");
             return;
         }
         if (ReferenceEquals(target, player)
-            || string.Equals(CharacterName(target), CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(CharacterName(target), CharacterName(player)))
         {
             if (player.Commands is { } reply) await reply.Reply("You cannot challenge yourself to a duel.");
             return;
@@ -513,7 +513,7 @@ static class FriendsFeature
     readonly record struct MovingSnapshot(DateTime Since, uint Ticket, string CharacterName, ushort AreaHash, byte PackedClass, ushort PortraitFrame, ushort WornPortrait);
 
     // Accounts between two connections of an area change, since when.
-    static readonly ConcurrentDictionary<string, MovingSnapshot> Moving = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, MovingSnapshot> Moving = new(Saves.SaveNames);
     static readonly TimeSpan MovingGrace = TimeSpan.FromSeconds(60);
 
     static async Task OfflineIfNotBack(string name, Account me, string characterName)

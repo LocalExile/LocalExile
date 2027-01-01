@@ -718,7 +718,7 @@ public static partial class Game
     sealed class InstanceCheckpoints
     {
         readonly object gate = new();
-        readonly Dictionary<string, (int X, int Y)> byCharacter = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, (int X, int Y)> byCharacter = new(Saves.SaveNames);
         readonly ConditionalWeakTable<Player, BoxedPoint> byPlayer = new();
         sealed record BoxedPoint((int X, int Y) At);
 
@@ -1254,7 +1254,7 @@ public static partial class Game
         var proj = CachedHideoutProjection(player);
         bool inHideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
         bool inOwnHideout = proj?.InOwnHideout ?? (inHideout && (player.InstanceOwner is null
-            || string.Equals(player.InstanceOwner, CharacterName(player), StringComparison.OrdinalIgnoreCase)));
+            || Saves.SaveNames.Equals(player.InstanceOwner, CharacterName(player))));
         // What a module grants for this area alone (GameEvents.AreaQuestFlags): the client has it while it is here.
         var granted = GameEvents.RunAreaQuestFlags(player);
         // Delve_Main's embedded Hub sub-area (and the legacy Delve_Hub) is the player's own, like a hideout, via
@@ -1281,7 +1281,7 @@ public static partial class Game
         // Blight skip-delay (>>) buttons, regardless of which side encounters spawned in the map.
         if (MapDevices.IsMapArea(player.Layout.Hash)
             && (MapRunOf(player) is not { } run || string.IsNullOrEmpty(run.Owner)
-                || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
+                || Saves.SaveNames.Equals(run.Owner, CharacterName(player))))
             own.Add("IsMapOwner");
         if (granted is not null) own.UnionWith(granted);
         lock (player.Character.Waypoints)
@@ -1420,23 +1420,28 @@ public static partial class Game
             return;
         }
         string targetName = rawTarget.Trim();
-        if (targetName.Length == 0
-            || string.Equals(targetName, CharacterName(player), StringComparison.OrdinalIgnoreCase)
-            || player.Character.Account is not null && string.Equals(targetName, player.Character.Account, StringComparison.OrdinalIgnoreCase))
+        if (targetName.Length == 0)
+        {
+            await WarpToHideout(player, why);
+            return;
+        }
+        targetName = OnlineName(targetName, orAccount: true);
+        if (Saves.SaveNames.Equals(targetName, CharacterName(player))
+            || player.Character.Account is not null && Saves.SaveNames.Equals(targetName, player.Character.Account))
         {
             await WarpToHideout(player, why);
             return;
         }
         var target = InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && (string.Equals(CharacterName(c), targetName, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c.Character.Account, targetName, StringComparison.OrdinalIgnoreCase)));
+            && (Saves.SaveNames.Equals(CharacterName(c), targetName)
+                || Saves.SaveNames.Equals(c.Character.Account, targetName)));
         if (target is null)
         {
             await (player.Commands?.Reply("Player not found.") ?? Task.CompletedTask);
             return;
         }
         if (ReferenceEquals(target, player)
-            || string.Equals(CharacterName(target), CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(CharacterName(target), CharacterName(player)))
         {
             await WarpToHideout(player, why);
             return;
@@ -1469,7 +1474,7 @@ public static partial class Game
                 $"{why}: {ownerName}'s {hideout.Name}");
             return;
         }
-        if (player.Layout.Hash == hideout.AreaHash16 && string.Equals(player.InstanceOwner, ownerName, StringComparison.OrdinalIgnoreCase))
+        if (player.Layout.Hash == hideout.AreaHash16 && Saves.SaveNames.Equals(player.InstanceOwner, ownerName))
             return;
         await ChangeArea(player,
             new PendingTransfer(hideout.AreaHash16, 0, false, AtWaypoint: true)
@@ -1479,7 +1484,8 @@ public static partial class Game
 
     static bool CanVisitHideout(Player visitor, Player owner)
     {
-        if (visitor.Character.Account is not null && string.Equals(visitor.Character.Account, owner.Character.Account, StringComparison.OrdinalIgnoreCase))
+        if (visitor.Character.Account is not null
+            && Saves.SaveNames.Equals(visitor.Character.Account, owner.Character.Account))
             return true;
         return GameEvents.CanVisitHideout(visitor, owner);
     }
@@ -1842,7 +1848,7 @@ public static partial class Game
         string? leagueForm = player.Character.LeagueForm;
         byte allocationMode = player.PartyAllocationMode;
         bool foreignOwner = !string.IsNullOrWhiteSpace(t.InstanceOwner)
-            && !string.Equals(t.InstanceOwner, characterName, StringComparison.OrdinalIgnoreCase);
+            && !Saves.SaveNames.Equals(t.InstanceOwner, characterName);
         // A copy of an instance (InstanceCopy) is a new instance at the source's seed, with the source's composed area.
         var copy = t.New && t.Instance == 0 ? t.CopyOf : null;
         // A new instance that keeps the one the player leaves open (PendingTransfer.HoldsPrevious).

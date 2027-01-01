@@ -453,7 +453,7 @@ public static partial class MemoryTears
     {
         if (MemoryEncounterAreas.Contains(player.Layout.Id, StringComparer.OrdinalIgnoreCase)
             || (MapDevice.ForInstance(player) is { } run
-                && string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
+                && Saves.SaveNames.Equals(run.Owner, CharacterName(player))))
             return FlagMapOwner;
         return FlagNone;
     }
@@ -1046,7 +1046,7 @@ public static partial class MemoryTears
 
     static bool IsMapOwnerForTear(Player player) =>
         MapDevice.ForInstance(player) is not { } run || string.IsNullOrEmpty(run.Owner)
-        || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        || Saves.SaveNames.Equals(run.Owner, CharacterName(player));
 
     static async Task<bool> OnObjectUse(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
@@ -1867,7 +1867,7 @@ public static partial class MemoryTears
     public static async Task OnMapCompleted(Player player, AtlasProgress.Node node, MonsterInfo? boss)
     {
         if (global::Game.MapRunOf(player) is not { ContentData: { } content } run
-            || !string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+            || !Saves.SaveNames.Equals(run.Owner, CharacterName(player))
             || !content.TryGetValue("memory.lineId", out string? lineIdStr) || !uint.TryParse(lineIdStr, out uint lineId)
             || !content.TryGetValue("memory.step", out string? stepStr) || !byte.TryParse(stepStr, out byte step))
             return;

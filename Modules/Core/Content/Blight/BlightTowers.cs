@@ -757,7 +757,7 @@ public static class BlightTowers
 
         bool invigoration = areaStats.GetValueOrDefault(Stat.MapBlightEmpoweringTowersAndUpgradesEnhanceEnemies) > 0;
         var builders = members.ToDictionary(CharacterName,
-            member => members.Count == 1 ? ringStats : CollectRingAnointStats([member]), StringComparer.OrdinalIgnoreCase);
+            member => members.Count == 1 ? ringStats : CollectRingAnointStats([member]), Saves.SaveNames);
         TowerLayout towers;
         lock (d)
         {

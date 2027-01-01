@@ -99,8 +99,7 @@ public static partial class Game
                 && owner is { Account: var ownerAccount, League: { Length: > 0 } ownerLeague,
                     CharacterName: var ownerChar })
             {
-                sameOwnerLeague = string.Equals(
-                        ownerAccount, player.Character.Account, StringComparison.OrdinalIgnoreCase)
+                sameOwnerLeague = Saves.SaveNames.Equals(ownerAccount, player.Character.Account)
                     && string.Equals(
                         ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
                 var ownerStash = sameOwnerLeague

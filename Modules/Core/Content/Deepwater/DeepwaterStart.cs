@@ -473,7 +473,8 @@ public sealed partial class DeepwaterModule
     {
         lock (_runs)
             foreach (var (_, run) in _runs)
-                if (run.Plan is { Voyage: false, Finished: false } p && p.ChartItem == chart && p.Owner.Equals(owner, StringComparison.OrdinalIgnoreCase))
+                if (run.Plan is { Voyage: false, Finished: false } p && p.ChartItem == chart
+                    && Saves.SaveNames.Equals(p.Owner, owner))
                     return true;
         return false;
     }
@@ -484,7 +485,7 @@ public sealed partial class DeepwaterModule
     async Task Finish(IModuleContext module, DeepwaterPlan plan, IReadOnlyList<Player> members, bool success)
     {
         plan.Finished = true;
-        var owner = members.FirstOrDefault(m => CharacterName(m).Equals(plan.Owner, StringComparison.OrdinalIgnoreCase));
+        var owner = members.FirstOrDefault(m => Saves.SaveNames.Equals(CharacterName(m), plan.Owner));
         if (owner is null)
         {
             module.Log($"{plan.Owner}: the {(plan.Voyage ? "Voyage" : "Chart")} ended {(success ? "well" : "badly")} without its owner"

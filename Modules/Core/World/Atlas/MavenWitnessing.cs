@@ -259,7 +259,7 @@ public static class MavenWitnessing
         public volatile bool DeviceCreated;
         public (int X, int Y) LootAt;
         // Who has had the completion's flags or the claim's: locked on itself (the completion and the claim both add).
-        public readonly HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> CompletedPeers = new(Saves.SaveNames);
         public byte AreaLevel = 73;
         // When the last wipe was announced: the last two deaths of a party can both see nobody alive.
         public double WipeAnnouncedAt = double.NegativeInfinity;
@@ -803,7 +803,7 @@ public static class MavenWitnessing
         if (player.Layout.Id == MavenHubAreaId)
         {
             var run = global::Game.MapRunOf(player);
-            bool owner = run is null || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+            bool owner = run is null || Saves.SaveNames.Equals(run.Owner, CharacterName(player));
             // A state whose first entry has not decided the fight yet counts as none.
             bool isVoid = CrucibleStates.TryGetValue(player.Instance, out var st) && st.Initialized
                 ? st.Fight?.IsVoid == true
@@ -1604,7 +1604,7 @@ public static class MavenWitnessing
             await global::Game.SpawnNpc(player, observer, at.X, at.Y, 0f);
         }
 
-        if (!state.Started && (run is null || string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)))
+        if (!state.Started && (run is null || Saves.SaveNames.Equals(run.Owner, CharacterName(player))))
             await PrepareCrucibleBosses(player, state);
         else if (!state.Completed)
             await RestoreStasisPods(player, state);
@@ -1622,7 +1622,7 @@ public static class MavenWitnessing
         if (!state.Completed && state.Started) return true;
 
         var run = global::Game.MapRunOf(player);
-        if (run is not null && !string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+        if (run is not null && !Saves.SaveNames.Equals(run.Owner, CharacterName(player)))
         {
             await PlayerOf(player).Tell(state.Completed
                 ? "Only the map owner can claim the Maven's Crucible rewards."
@@ -2819,7 +2819,7 @@ public static class MavenWitnessing
                 try
                 {
                     string peerName = CharacterName(peer);
-                    if (!string.IsNullOrEmpty(owner) && string.Equals(owner, peerName, StringComparison.OrdinalIgnoreCase))
+                    if (!string.IsNullOrEmpty(owner) && Saves.SaveNames.Equals(owner, peerName))
                         ownerPresent = true;
                     var lqfs = peer.Character.LeagueQuestFlags;
                     bool firstClear = fight is { CompleteLeagueFlag: > 0 } && !lqfs.Contains(fight.CompleteLeagueFlag);

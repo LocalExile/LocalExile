@@ -558,7 +558,7 @@ public sealed class ExpeditionEncounter : IDisposable
     static readonly string[] OwnerFlags = [MapOwnerFlag], NoFlags = [];
 
     static bool IsOwner(Player player, State state) =>
-        string.Equals(state.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        Saves.SaveNames.Equals(state.Owner, CharacterName(player));
 
     /// <summary>ExpeditionRules for the area header (0x1d) where a regular map/campaign encounter is placed; Logbook
     /// runs attach Ruleset 116 once via <see cref="ExpeditionLogbookRun.HeaderRuleset"/> or <c>AtlasAnomalies</c>.

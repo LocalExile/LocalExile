@@ -156,7 +156,7 @@ public sealed class StandaloneOperationsHost : IOperationsHost
         public volatile bool ActiveWork;
     }
 
-    readonly ConcurrentDictionary<string, CachedTown> _cache = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, CachedTown> _cache = new(Saves.SaveNames);
 
     public Func<SettlersSettings>? GetSettings { get; set; }
     public Func<Player, int, Task<bool>>? PirateBossPortalHandler { get; set; }

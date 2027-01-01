@@ -258,7 +258,7 @@ public sealed partial class DelveModule
                 RecordDeepestDepthWithLegacy(WorldOf(modPlayer), trip.Depth, legacyDepth);
                 DelveMine.Change(attempt.Account, m => m.PendingIntroProgressionDepth > 0
                     && (m.PendingIntroProgressionCharacter is null
-                        || string.Equals(m.PendingIntroProgressionCharacter, earningCharacter, StringComparison.OrdinalIgnoreCase))
+                        || Saves.SaveNames.Equals(m.PendingIntroProgressionCharacter, earningCharacter))
                     ? m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null } : null, accountKey);
                 return true;
             });

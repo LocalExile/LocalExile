@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core.Accounts;
 using GameServer.Core.Saves;
 using GameServer.Storage;
 
@@ -15,25 +16,27 @@ public static class Saves
 {
     static SaveDatabase? _db;
 
-    // The name columns use SQLite NOCASE, which folds only ASCII A-Z.
-    sealed class SaveNameComparer : IEqualityComparer<string>
+    /// <inheritdoc cref="SaveNameComparer"/>
+    public static readonly SaveNameComparer SaveNames = SaveNameComparer.Instance;
+
+    /// <summary>Which of the <paramref name="known"/> names a player means by the one typed: that spelling (as
+    /// <see cref="SaveNames"/>), else the one it matches in any case, unless that could be the wrong one of a pair.
+    /// Returns the typed name when it means none of them; compare the result with <see cref="SaveNames"/>.</summary>
+    public static string TypedName(string typed, IEnumerable<string?> known, bool orAccount = false)
     {
-        static char Fold(char c) => c is >= 'A' and <= 'Z' ? (char)(c + ('a' - 'A')) : c;
-
-        public bool Equals(string? x, string? y)
+        if (System.Text.Ascii.IsValid(typed)) return typed;    // no other letter folds to an ASCII one
+        string? other = null;
+        bool several = false;
+        foreach (string? name in known)
         {
-            if (ReferenceEquals(x, y)) return true;
-            if (x is null || y is null || x.Length != y.Length) return false;
-            for (int i = 0; i < x.Length; i++)
-                if (Fold(x[i]) != Fold(y[i])) return false;
-            return true;
+            if (SaveNames.Equals(name, typed)) return typed;
+            if (!string.Equals(name, typed, StringComparison.OrdinalIgnoreCase)) continue;
+            several |= other is not null && !SaveNames.Equals(name, other);
+            other = name;
         }
-
-        // Non-ASCII variants may share a hash; Equals still distinguishes their database rows.
-        public int GetHashCode(string name) => StringComparer.OrdinalIgnoreCase.GetHashCode(name);
+        return other is null || several || IsOpen && new SqliteAccountStore(Db).MatchesAnother(typed, other, orAccount)
+            ? typed : other;
     }
-
-    static readonly SaveNameComparer SaveNames = new();
 
     // Active area sessions keep their character save and stash in memory (ref-counted per key, guarded by Db's lock)
     // and flush dirty entries atomically to SQLite when leaving the area, exiting, disconnecting, shutting down, or

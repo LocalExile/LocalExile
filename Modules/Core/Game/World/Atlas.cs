@@ -179,7 +179,7 @@ public static partial class Game
     {
         string? currentName = CharacterName(player);
         var candidates = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(Saves.SaveNames);
         if (!string.IsNullOrWhiteSpace(currentName) && seen.Add(currentName))
             candidates.Add(currentName);
         if (!string.IsNullOrWhiteSpace(player.Character.Account) && !string.IsNullOrWhiteSpace(player.Character.League))
@@ -189,6 +189,8 @@ public static partial class Game
         }
         if (candidates.Count == 0) return;
 
+        // A name listed in another case counts as migrated: it can be this character's own from before a rename, whose
+        // respec points would be added twice.
         var stash = PersonalStashOf(player);
         var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
         var pending = candidates.Where(c => !migratedAlready.Contains(c)).ToList();

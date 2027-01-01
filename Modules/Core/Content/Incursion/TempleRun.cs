@@ -69,7 +69,7 @@ static class TempleRun
     }
 
     // While a device is opening, reject a second redemption even from a replacement connection.
-    static readonly ConcurrentDictionary<string, byte> Redemption = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, byte> Redemption = new(Saves.SaveNames);
 
     public static async Task Redeem(Player player, bool itemise, Func<Task> playOpening)
     {

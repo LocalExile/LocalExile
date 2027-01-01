@@ -97,8 +97,7 @@ public sealed class GameSession(AccountService accounts, InstanceManager instanc
     private string DeleteCharacter(JsonObject r)
     {
         if (_session is null) return Err("not_logged_in");
-        var chars = accounts.Characters(_session.AccountId);
-        var c = chars.FirstOrDefault(x => x.Name.Equals(Str(r, "name"), StringComparison.OrdinalIgnoreCase));
+        var c = accounts.CharacterOf(_session.AccountId, Str(r, "name"));
         if (c is null) return Err(AuthError.NotFound);
         if (_active?.Id == c.Id) Disconnect();
         var res = accounts.DeleteCharacter(_session.AccountId, c.Id);
@@ -108,11 +107,8 @@ public sealed class GameSession(AccountService accounts, InstanceManager instanc
     private string EnterWorld(JsonObject r)
     {
         if (_session is null) return Err("not_logged_in");
-        var c = accounts.Characters(_session.AccountId)
-            .FirstOrDefault(x => x.Name.Equals(Str(r, "name"), StringComparison.OrdinalIgnoreCase));
+        var c = accounts.CharacterOf(_session.AccountId, Str(r, "name"));
         if (c is null) return Err(AuthError.NotFound);
-        c = accounts.FindCharacter(c.Name);
-        if (c is null || c.AccountId != _session.AccountId) return Err(AuthError.NotFound);
         if (!HardcoreDeathRules.CanEnter(c)) return Err("character_permanently_dead");
         Disconnect();
         _active = c;

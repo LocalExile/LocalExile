@@ -42,7 +42,7 @@ static class HeistTrip
     }
 
     public static bool IsOwner(Player player) =>
-        string.Equals(MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        Saves.SaveNames.Equals(MapRunOf(player)?.Owner, CharacterName(player));
 
     public static HeistContractPlan? Current(Player player) =>
         player.Instance.HasState(Paid) ? Plan(MapRunOf(player)) : null;

@@ -169,7 +169,7 @@ internal sealed partial class BetrayalBoard
         foreach (var other in CharacterSaves.GetLeagueCharacters(account, character.League, includeDead: true)
             .OrderByDescending(c => c.LastPlayedUtc).ThenBy(c => c.CreatedUtc).ThenBy(c => c.Name, StringComparer.Ordinal))
         {
-            if (string.Equals(other.Name, owner, StringComparison.OrdinalIgnoreCase)) continue;
+            if (Saves.SaveNames.Equals(other.Name, owner)) continue;
             if (CharacterSaves.ModuleData(other.Name, key) is { } saved) return saved;
         }
         return null;

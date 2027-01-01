@@ -749,7 +749,7 @@ static partial class HideoutEditingFeature
             return canonicalNpcId == helenaHideoutId;
 
         bool sameCharacter = string.IsNullOrEmpty(player.InstanceOwner)
-            || string.Equals(player.InstanceOwner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+            || Saves.SaveNames.Equals(player.InstanceOwner, CharacterName(player));
         bool sameOwnerLeague = sameCharacter;
         HashSet<string>? invitedSet = null;
         HashSet<int>? ownerLqfs = null;
@@ -757,7 +757,7 @@ static partial class HideoutEditingFeature
         if (Saves.IsOpen && global::Game.HideoutOwnerIdentity(player) is
             { Account: var ownerAccount, League: { Length: > 0 } ownerLeague, CharacterName: var ownerChar })
         {
-            sameOwnerLeague = string.Equals(ownerAccount, player.Character.Account, StringComparison.OrdinalIgnoreCase)
+            sameOwnerLeague = Saves.SaveNames.Equals(ownerAccount, player.Character.Account)
                 && string.Equals(ownerLeague, player.Character.League, StringComparison.OrdinalIgnoreCase);
             var ownerStash = sameOwnerLeague
                 ? PersonalStashOf(player)

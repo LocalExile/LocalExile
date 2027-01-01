@@ -134,7 +134,7 @@ public static partial class MapStrongboxes
     /// action, so the strikes the client draws from it (a storm strike, a meteor) do not hit it; the ground they leave
     /// does.</summary>
     static bool Returned(Player opener, Player member) => member != opener && !string.IsNullOrEmpty(opener.Character.Name)
-        && string.Equals(opener.Character.Name, member.Character.Name, StringComparison.OrdinalIgnoreCase);
+        && Saves.SaveNames.Equals(opener.Character.Name, member.Character.Name);
 
     /// <summary>Starts the box's spell daemons (they run on their own; the box does not wait for them).</summary>
     /// <param name="leftOpener">The opener who has left, when the player given is a party member standing in: only the

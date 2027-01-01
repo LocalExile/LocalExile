@@ -15,6 +15,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     /// <see cref="InstanceEvents.InstanceClosing"/> without waiting for another connection to enter.</summary>
     public static readonly TimeSpan DefaultPruneInterval = TimeSpan.FromSeconds(15);
 
+    // SoloOwner is the solo character's id as text, null outside SSF.
     readonly Dictionary<(ulong Id, long Created, string? SoloOwner), InstanceState> _instances = [];
     int _holderCount;
 
@@ -29,7 +30,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     /// <summary>Reads a retained instance without admitting another connection.</summary>
     public InstanceState? Find(ulong id, long created, string? soloOwner = null)
     {
-        lock (_instances) return _instances.GetValueOrDefault((id, created, soloOwner?.ToUpperInvariant()));
+        lock (_instances) return _instances.GetValueOrDefault((id, created, soloOwner));
     }
 
     /// <summary>Gets or creates the instance state before a connection opens (during a transfer's "Entering" wait),
@@ -47,7 +48,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
         {
             var now = clock.GetUtcNow();
             evicted = PruneLocked(now);
-            var instanceKey = (id, created, soloOwner?.ToUpperInvariant());
+            var instanceKey = (id, created, soloOwner);
             if (!_instances.TryGetValue(instanceKey, out state!))
             {
                 var presence = _instances.Where(e => e.Key.Id == id && e.Key.Created == created)
@@ -85,7 +86,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     public void ClearPreparedLayoutIfEmpty(ulong id, long created, string? soloOwner = null)
     {
         lock (_instances)
-            if (_instances.TryGetValue((id, created, soloOwner?.ToUpperInvariant()), out var state) && state.Connections == 0)
+            if (_instances.TryGetValue((id, created, soloOwner), out var state) && state.Connections == 0)
                 state.ReleasePreparedLayout();
     }
 
@@ -101,7 +102,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
         InstanceState? removed;
         lock (_instances)
         {
-            if (_instances.Remove((id, created, soloOwner?.ToUpperInvariant()), out removed) && removed.Holds is not null)
+            if (_instances.Remove((id, created, soloOwner), out removed) && removed.Holds is not null)
                 _holderCount--;
         }
         if (removed is null) return false;
@@ -145,7 +146,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             var now = clock.GetUtcNow();
             evicted = PruneLocked(now);
             // SSF towns may share their social instance, but never their dropped items or other mutable world state.
-            var instanceKey = (id, created, soloOwner?.ToUpperInvariant());
+            var instanceKey = (id, created, soloOwner);
             if (!_instances.TryGetValue(instanceKey, out state!))
             {
                 // Auth assigns distinct instance IDs to private non-town areas. A shared ID/creation pair is the
@@ -604,7 +605,7 @@ public sealed partial class InstanceState
         get => Volatile.Read(ref _holds);
         internal set => Volatile.Write(ref _holds, value);
     }
-    readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(Saves.SaveNames);
 
     /// <summary>Puts a character's start weapon (<see cref="PlayerInventories.StartWeapon"/>) on this instance's ground
     /// once: its ground id, or null when this weapon was put here before (it is still on the ground, or was picked up).

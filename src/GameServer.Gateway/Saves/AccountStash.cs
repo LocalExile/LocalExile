@@ -135,7 +135,7 @@ public sealed partial class AccountStash
     sealed record GridCache(long Revision, ConcurrentDictionary<byte, (byte Width, byte Height)> Sizes);
     static GridCache _grids = new(-1, new());
 
-    static readonly ConcurrentDictionary<string, AccountStash> ByAccount = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, AccountStash> ByAccount = new(Saves.SaveNames);
     static readonly JsonSerializerOptions Opts = CharacterSaves.Opts;
 
     readonly string _account;

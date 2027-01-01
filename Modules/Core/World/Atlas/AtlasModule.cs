@@ -1965,7 +1965,7 @@ public static class AtlasFeature
         foreach (var peer in InGame.Keys)
         {
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || !sent.Add(peer)) continue;
-            if (!string.Equals(VoidstoneScopeKey(peer), scope, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!Saves.SaveNames.Equals(VoidstoneScopeKey(peer), scope)) continue;
             try { await SendToPeer(peer, isPeer: true); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         }

@@ -37,7 +37,7 @@ internal static class VoidstoneRewards
         if (global::Game.MapRunOf(p) is not { } run || !Temple(run.Area.Id)
             || run.ContentData?.ContainsKey(OriginatorKey) == true || p.Instance.ContentState.ContainsKey(OriginatorKey))
             return Task.CompletedTask;
-        var stash = string.Equals(run.Owner, CharacterName(p), StringComparison.OrdinalIgnoreCase)
+        var stash = Saves.SaveNames.Equals(run.Owner, CharacterName(p))
             ? global::Game.PersonalStashOf(p)
             : AccountStash.For(AccountStash.Key(CharacterSaves.AccountOf(run.Owner) ?? run.Owner, p.Character.League), ItemsFor(p));
         int mask = MapBossFights.CachedVoidstoneMask(stash, ItemsFor(p));

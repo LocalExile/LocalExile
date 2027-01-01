@@ -145,7 +145,7 @@ internal static class DeepwaterAltars
     static readonly object Writes = new();
 
     // By character name, one small entry each; the character's next arrival elsewhere or login replaces it.
-    static readonly ConcurrentDictionary<string, Held> Holdings = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, Held> Holdings = new(Saves.SaveNames);
 
     static Held? Of(Player player) =>
         Holdings.TryGetValue(CharacterName(player), out var held) && held.In(player.Instance) ? held : null;
@@ -248,7 +248,7 @@ internal static class DeepwaterAltars
         if (i < 0 || Find(i, LeagueFor(player).HardMode) is null) return;
         var members = DeepwaterLoot.Members(player).ToList();
         // Everyone's Blessing before the first send, so what a send awaits or throws loses nobody's.
-        var raised = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var raised = new HashSet<string>(Saves.SaveNames);
         lock (Writes)
         {
             if (Ended) return;
