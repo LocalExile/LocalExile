@@ -147,7 +147,8 @@ internal static class DeepwaterTraps
     static Task Remove(IModuleContext module, Player player, Trap trap)
     {
         trap.Gone = true;
-        return ToMembers(module, player, trap, "removal", member => global::Game.SendWorldRemoval(member, trap.Id, null));
+        return ToMembers(module, player, trap, "removal",
+            member => global::Game.SendWorldRemoval(member, trap.Id, null));
     }
 
     static Task Play(IModuleContext module, Player player, Trap trap, uint clip) =>
