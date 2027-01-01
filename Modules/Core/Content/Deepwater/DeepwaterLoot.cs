@@ -281,8 +281,8 @@ internal static class DeepwaterLoot
 
     /// <summary>Sends records about object <paramref name="id"/>. One made in each member's view at entry is that
     /// member's own copy, and one area send reaches only the first framed member's, so it goes to each who holds one,
-    /// under that view (one who does not yet gets its current state with its create). A shared object's records go as
-    /// <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
+    /// under that view (one whose create is still in flight is skipped and can keep the old object or state). A shared
+    /// object's records go as <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
     internal static async Task SendAbout(IEnumerable<Player> members, uint id, Func<Player, Task> send)
     {
         var list = members.ToArray();
@@ -840,7 +840,8 @@ internal static class DeepwaterLoot
         }
         // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
         // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
-        // gets the old id already opened, which the swap replaces as for everyone else.
+        // gets the old id already opened, which the swap replaces; one whose create is still in flight is skipped and
+        // can keep the old object or state.
         // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
         // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
         var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
