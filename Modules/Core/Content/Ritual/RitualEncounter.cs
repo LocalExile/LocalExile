@@ -247,7 +247,7 @@ public sealed class RitualEncounter
         || Of(player) is { Done: true, Altars.Count: > 0 };
 
     public bool IsOwner(Player player, State state) =>
-        string.IsNullOrEmpty(state.Owner) || string.Equals(state.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        string.IsNullOrEmpty(state.Owner) || Saves.SaveNames.Equals(state.Owner, CharacterName(player));
 
     /// <summary>Grants <c>IsMapOwner</c> (QuestFlags 2020) to the instance owner so client Buy/Defer/Reroll buttons unlock.</summary>
     public IReadOnlyList<string> QuestFlags(Player player) =>

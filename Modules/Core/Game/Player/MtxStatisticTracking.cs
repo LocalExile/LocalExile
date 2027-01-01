@@ -56,7 +56,7 @@ public static class MtxStatisticTracking
     sealed class RunKillTracker
     {
         public readonly object Lock = new();
-        public readonly Dictionary<string, ulong[]> ByCharacter = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, ulong[]> ByCharacter = new(Saves.SaveNames);
         public readonly HashSet<uint> CountedMonsters = [];
         public long Version;
         public long LastTouchedMs = Environment.TickCount64;
@@ -714,8 +714,8 @@ public static class MtxStatisticTracking
 
         rows.Sort((a, b) =>
         {
-            bool aViewer = string.Equals(a.Name, viewer, StringComparison.OrdinalIgnoreCase);
-            bool bViewer = string.Equals(b.Name, viewer, StringComparison.OrdinalIgnoreCase);
+            bool aViewer = Saves.SaveNames.Equals(a.Name, viewer);
+            bool bViewer = Saves.SaveNames.Equals(b.Name, viewer);
             if (aViewer != bViewer) return aViewer ? -1 : 1;
             return StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
         });

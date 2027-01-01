@@ -29,8 +29,8 @@ static class FriendsFeature
     static readonly ConditionalWeakTable<SaveDatabase, SocialDbCache> DbCaches = new();
     static SocialDbCache Cache => DbCaches.GetOrCreateValue(Saves.Db);
 
-    static readonly ConcurrentDictionary<string, Player> Online = new(StringComparer.OrdinalIgnoreCase);
-    static readonly ConcurrentDictionary<string, long> HideoutInvites = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, Player> Online = new(Saves.SaveNames);
+    static readonly ConcurrentDictionary<string, long> HideoutInvites = new(Saves.SaveNames);
     static SqliteAccountStore Accounts => new(Saves.Db);
     static SqliteFriendStore Store => new(Saves.Db);
 
@@ -75,8 +75,7 @@ static class FriendsFeature
         {
             int sep = entryKey.IndexOf('\0');
             if (sep <= 0) continue;
-            if (entryKey.AsSpan(0, sep).Equals(key, StringComparison.OrdinalIgnoreCase)
-                || entryKey.AsSpan(sep + 1).Equals(key, StringComparison.OrdinalIgnoreCase))
+            if (Saves.SaveNames.Equals(entryKey[..sep], key) || Saves.SaveNames.Equals(entryKey[(sep + 1)..], key))
                 HideoutInvites.TryRemove(entryKey, out _);
         }
     }
@@ -89,7 +88,7 @@ static class FriendsFeature
         cache.AccountGates.TryRemove(accountName, out _);
         ClearHideoutInvitesFor(accountName);
         if (!string.IsNullOrWhiteSpace(characterName)
-            && !string.Equals(characterName, accountName, StringComparison.OrdinalIgnoreCase))
+            && !Saves.SaveNames.Equals(characterName, accountName))
             ClearHideoutInvitesFor(characterName);
     }
 
@@ -515,7 +514,7 @@ static class FriendsFeature
     readonly record struct MovingSnapshot(DateTime Since, uint Ticket, string CharacterName, ushort AreaHash, byte PackedClass, ushort PortraitFrame, ushort WornPortrait);
 
     // Accounts between two connections of an area change, since when.
-    static readonly ConcurrentDictionary<string, MovingSnapshot> Moving = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, MovingSnapshot> Moving = new(Saves.SaveNames);
     static readonly TimeSpan MovingGrace = TimeSpan.FromSeconds(60);
 
     static async Task OfflineIfNotBack(string name, Account me, string characterName)

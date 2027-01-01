@@ -6,7 +6,7 @@ static partial class PortalsRules
 {
     internal static bool CanViewRun(Player player, MapDevice.OpenMap run, bool visiting = false, uint party = 0)
     {
-        if (string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return true;
+        if (Saves.SaveNames.Equals(run.Owner, CharacterName(player))) return true;
         if (player.Character.Ssf) return false;
         if ((run.Entrance ?? run.ReturnTo)?.Personal != true) return true;
         // Personal devices never broadcast on activation. Only an explicit party visit may borrow this view.
@@ -14,7 +14,7 @@ static partial class PortalsRules
             && run.Entrance is { } at && at.Area == player.Layout.Hash && at.Instance == player.InstanceNumber
             && MapDevice.OpenOf(CharacterName(player)) is not { PortalsLeft: > 0, Entrance.Personal: true }
             && GameEvents.ResolvePartyMembers(player).Any(m => !m.Character.Ssf && (party == 0 || m.PartyId == party)
-                && string.Equals(CharacterName(m), run.Owner, StringComparison.OrdinalIgnoreCase));
+                && Saves.SaveNames.Equals(CharacterName(m), run.Owner));
     }
 
     // A personal device can replace its owner's shared run while guests are still at the old device.
@@ -26,7 +26,7 @@ static partial class PortalsRules
             bool here = visitor.InstanceNumber == player.InstanceNumber && visitor.Layout.Hash == player.Layout.Hash
                 && CanViewRun(visitor, open);
             var previous = visitor.MapPortalRun;
-            if (!here && !string.Equals(previous?.Owner, open.Owner, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!here && !Saves.SaveNames.Equals(previous?.Owner, open.Owner)) continue;
             if (MapDevice.OpenOf(open.Owner)?.Run != open.Run) return;
             if (previous?.Run == open.Run) continue;
             try

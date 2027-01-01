@@ -52,7 +52,7 @@ static class PortalsFeature
             ? MapDevice.OpenOf(CharacterName(member)) : MapDevice.ForInstance(member);
         if (run is not { Entrance: { Personal: true } at } || at.Instance == 0 || player.PartyId == 0
             || at.Area != destination.Area || at.Instance != destination.Instance
-            || !string.Equals(run.Owner, CharacterName(member), StringComparison.OrdinalIgnoreCase)
+            || !Saves.SaveNames.Equals(run.Owner, CharacterName(member))
             || MapDevice.OpenOf(run.Owner) is not { PortalsLeft: > 0 } live || live.Run != run.Run)
             return destination;
         if (at.Area == player.Layout.Hash && at.Instance == player.InstanceNumber)
@@ -1408,7 +1408,7 @@ static class PortalsFeature
         {
             foreach (var kv in viewer.PeerPortals)
             {
-                if (!string.Equals(kv.Value.Owner, owner, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!Saves.SaveNames.Equals(kv.Value.Owner, owner)) continue;
                 staleId = kv.Key;
                 viewer.PeerPortals.Remove(kv.Key);
                 viewer.PeerBackPortals.Remove(kv.Key);
@@ -1446,7 +1446,7 @@ static class PortalsFeature
         foreach (var other in InGame.Keys)
         {
             if (other.Closed || !other.Connection.PlayerSent) continue;
-            if (!string.Equals(CharacterName(other), owner, StringComparison.OrdinalIgnoreCase))
+            if (!Saves.SaveNames.Equals(CharacterName(other), owner))
             {
                 if (other.LeavingArea) continue;
                 try { await RemovePeerPortal(other, owner); }
@@ -1480,7 +1480,7 @@ static class PortalsFeature
     {
         if (player.Character.Ssf) return;
         if (!GameEvents.ResolvePartyMembers(player).Any(m => !m.Character.Ssf
-            && string.Equals(CharacterName(m), clicked.Owner, StringComparison.OrdinalIgnoreCase)))
+            && Saves.SaveNames.Equals(CharacterName(m), clicked.Owner)))
         {
             await RemovePeerPortal(player, clicked.Owner);
             return;
@@ -1526,7 +1526,7 @@ static class PortalsFeature
         {
             foreach (var kv in viewer.PeerPortals)
             {
-                if (!string.Equals(kv.Value.Owner, owner, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!Saves.SaveNames.Equals(kv.Value.Owner, owner)) continue;
                 if (!replace) return;
                 oldId = kv.Key;
                 viewer.PeerPortals.Remove(kv.Key);

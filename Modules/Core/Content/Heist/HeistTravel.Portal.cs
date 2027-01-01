@@ -25,7 +25,7 @@ sealed partial class HeistTravel
     // The owner's prepared, not yet entered signature by character: its portal stands on every harbour arrival until a
     // newer signature or the first arrival (HeistSignature) ends it. Lost with the module or server; the kept signature
     // is then planned again (HeistTrip.Restore).
-    static readonly ConcurrentDictionary<string, (string Token, PendingTransfer Visit)> Signatures = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, (string Token, PendingTransfer Visit)> Signatures = new(Saves.SaveNames);
 
     public static bool Keeps(Player p, string token) =>
         Signatures.TryGetValue(CharacterName(p), out var kept) && kept.Token == token;

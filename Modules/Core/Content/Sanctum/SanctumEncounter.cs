@@ -69,7 +69,7 @@ public sealed class SanctumEncounter
         /// whoever in the party lands the kill.</summary>
         public Player? Owner { get; set; }
         public bool OwnsRun(Player player) => Owner is null || ReferenceEquals(Owner, player)
-            || string.Equals(Owner.Character.Name, player.Character.Name, StringComparison.OrdinalIgnoreCase);
+            || Saves.SaveNames.Equals(Owner.Character.Name, player.Character.Name);
         // The instance can stay occupied while the owner reconnects. Only keep what is needed to credit those kills.
         internal List<(uint Id, string Variety, (int X, int Y) At)>? PendingKills;
         /// <summary>Lycia, Unholy Heretic (floor 4's boss): her id, the corridor spots she falls back to, how many she

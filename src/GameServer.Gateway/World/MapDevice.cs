@@ -602,7 +602,7 @@ public sealed class MapDevice
             ? run : null;
     }
 
-    private static readonly ConcurrentDictionary<string, OpenMap> Open = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, OpenMap> Open = new(Saves.SaveNames);
     // A transfer can finish after its owner has replaced the device. Retain that arrival until the destination world
     // owns it; an abandoned client must not retain it indefinitely.
     static readonly ConcurrentDictionary<(ushort Area, ulong Instance), (OpenMap Map, long Until)> Arrivals = new();

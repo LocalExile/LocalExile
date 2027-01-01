@@ -677,7 +677,7 @@ internal static class DeepwaterEncounters
     {
         if (e.Starter is { } starter)
             foreach (var member in DeepwaterLoot.Members(player))
-                if (string.Equals(CharacterName(member), starter, StringComparison.OrdinalIgnoreCase)) return member;
+                if (Saves.SaveNames.Equals(CharacterName(member), starter)) return member;
         return player;
     }
 

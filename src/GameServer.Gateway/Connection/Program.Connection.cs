@@ -1986,17 +1986,17 @@ public partial class Program
                 || !key.StartsWith("g:", StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(owner, "guild:" + key[2..], StringComparison.OrdinalIgnoreCase);
         }
-        if (string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return false;
+        if (Saves.SaveNames.Equals(owner, CharacterName(player))) return false;
         if (player.Character.Account is { Length: > 0 } account)
         {
-            if (string.Equals(owner, account, StringComparison.OrdinalIgnoreCase)) return false;
+            if (Saves.SaveNames.Equals(owner, account)) return false;
             // InstanceOwner is a character name (InstanceDirectory), so another character on the same account owns
             // the same account hideout (matching HideoutEditing.OwnHideout / AccountHideout.HideoutAccount).
             if (Saves.IsOpen)
             {
                 var store = new SqliteAccountStore(Saves.Db);
                 if (store.FindCharacter(owner) is { } ownerChar
-                    && string.Equals(store.GetAccount(ownerChar.AccountId)?.Name, account, StringComparison.OrdinalIgnoreCase))
+                    && Saves.SaveNames.Equals(store.GetAccount(ownerChar.AccountId)?.Name, account))
                     return false;
             }
         }

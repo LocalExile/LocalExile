@@ -393,7 +393,7 @@ public static partial class Game
                 if (other.Closed || other.LeavingArea || !other.Connection.PlayerSent) continue;
                 bool hasSelfPortal;
                 lock (other.PeerPortals)
-                    hasSelfPortal = other.PeerPortals.Values.Any(p => string.Equals(p.Owner, self, StringComparison.OrdinalIgnoreCase));
+                    hasSelfPortal = other.PeerPortals.Values.Any(p => Saves.SaveNames.Equals(p.Owner, self));
                 if (!hasSelfPortal) continue;
                 try { single |= await SendSinglePortals(other, "owner portal cosmetic changed"); }
                 catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
@@ -456,7 +456,7 @@ public static partial class Game
 
     public static ushort PortalVariationForOwner(Player viewer, string? owner, uint portal)
     {
-        if (owner is null || string.Equals(owner, CharacterName(viewer), StringComparison.OrdinalIgnoreCase))
+        if (owner is null || Saves.SaveNames.Equals(owner, CharacterName(viewer)))
             return PortalVariation(viewer, portal);
         byte mode = CharacterSaves.Cosmetics(owner).GetValueOrDefault(InstanceMicrotransactions.PortalSlot) is
             { Record: 0, Option: 1 or 2 } choice ? choice.Option : (byte)0;

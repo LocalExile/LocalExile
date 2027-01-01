@@ -35,7 +35,7 @@ public static partial class AtlasAnomalies
     }
 
     static bool PerandusOwner(Player player) => MapDevice.ForInstance(player) is { ContentData: { } data } run
-        && string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+        && Saves.SaveNames.Equals(run.Owner, CharacterName(player))
         && data.TryGetValue("atlas.anomalyLqf", out string? raw) && int.TryParse(raw, out int flag)
         && player.Character.LeagueQuestFlags.Contains(flag);
 

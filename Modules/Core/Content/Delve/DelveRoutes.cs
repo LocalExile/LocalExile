@@ -40,7 +40,7 @@ public sealed partial class DelveModule
     }
     readonly ConcurrentDictionary<Guid, Attempt> _attempts = new();
     static Dictionary<int, int> CatchupDepths = [];
-    static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _charactersWithoutPendingIntro = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _charactersWithoutPendingIntro = new(Saves.SaveNames);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ISavedData, string> _savedDataAccountKeys = new();
     static int Price(int depth) => DelveMine.Scaling(depth).SulphiteCost;
 
@@ -114,7 +114,7 @@ public sealed partial class DelveModule
         if (mine.Pending is { } pending && _attempts.TryGetValue(pending.Id, out var found)
             && !found.Cancelled
             && found.Seed == player.Seed
-            && string.Equals(found.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            && Saves.SaveNames.Equals(found.Owner, CharacterName(player)))
         {
             plan = pending;
             attempt = found;

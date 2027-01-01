@@ -12,8 +12,8 @@ public static partial class Game
                 && (!GameEvents.GuildStorageKey.Any || SameGuildHideoutOwner(player))
                 && GameEvents.CanManageGuildStash(player);
         return player.InstanceOwner is null
-            || string.Equals(player.InstanceOwner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
-            || player.Character.Account is not null && string.Equals(HideoutAccount(player, true), player.Character.Account, StringComparison.OrdinalIgnoreCase);
+            || Saves.SaveNames.Equals(player.InstanceOwner, CharacterName(player))
+            || player.Character.Account is not null && Saves.SaveNames.Equals(HideoutAccount(player, true), player.Character.Account);
     }
 
     public static IReadOnlyDictionary<string, HideoutPlacement>? SavedHideoutPlacements(Player player) =>

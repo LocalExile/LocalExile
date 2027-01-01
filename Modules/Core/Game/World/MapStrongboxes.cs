@@ -1037,7 +1037,7 @@ public static partial class MapStrongboxes
     // authority against the original instance even after a walk-up or a module reload.
     static bool CanUse(Player player, Area area, Box box) => !box.MapOwnerOnly ||
         MapRunOf(player)?.Owner is { Length: > 0 } owner && Areas.TryGetValue(player.Instance, out var current)
-        && current == area && string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        && current == area && Saves.SaveNames.Equals(owner, CharacterName(player));
 
     static Task OwnerRequired(Player player) => Send(player, InstanceChat.ChatLine("You must be the map owner to do this."),
         "0x0017 strongbox requires owner");

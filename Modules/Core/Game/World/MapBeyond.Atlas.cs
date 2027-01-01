@@ -48,7 +48,7 @@ public static partial class MapBeyond
 
     sealed class InstanceBossBuffStore
     {
-        public readonly Dictionary<string, List<int>> ByCharacter = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, List<int>> ByCharacter = new(Saves.SaveNames);
     }
 
     sealed class BossBuffState

@@ -299,7 +299,7 @@ public static partial class BanditChoices
 
         var humans = InstanceHumans(instance, include: player);
         var eligibleHumans = humans.Select(h => (Player: h, Eligible: CanVote(h, bandit))).ToList();
-        var inAreaNames = new HashSet<string>(humans.Select(CharacterName), StringComparer.OrdinalIgnoreCase);
+        var inAreaNames = new HashSet<string>(humans.Select(CharacterName), Saves.SaveNames);
         var waitingOutside = WaitingPartyMembers(player, instance, inAreaNames, bandit);
         bool callerEligible = eligibleHumans.FirstOrDefault(e => ReferenceEquals(e.Player, player)).Eligible;
 
@@ -591,15 +591,15 @@ public static partial class BanditChoices
             if (leavingInstance)
             {
                 changed |= session.Observers.RemoveAll(o => ReferenceEquals(o, leaving)
-                    || string.Equals(CharacterName(o), name, StringComparison.OrdinalIgnoreCase)) > 0;
+                    || Saves.SaveNames.Equals(CharacterName(o), name)) > 0;
                 changed |= session.Participants.RemoveAll(p => ReferenceEquals(p.Player, leaving)
-                    || string.Equals(p.CharacterName, name, StringComparison.OrdinalIgnoreCase)) > 0;
+                    || Saves.SaveNames.Equals(p.CharacterName, name)) > 0;
                 closeLeaving = !leaving.Closed;
             }
             else
             {
                 changed |= session.Participants.RemoveAll(p => p.State == InstanceNpcs.VoteStateWaitingToEnterArea
-                    && (ReferenceEquals(p.Player, leaving) || string.Equals(p.CharacterName, name, StringComparison.OrdinalIgnoreCase))) > 0;
+                    && (ReferenceEquals(p.Player, leaving) || Saves.SaveNames.Equals(p.CharacterName, name))) > 0;
             }
 
             if (!changed) return;
@@ -871,7 +871,7 @@ public static partial class BanditChoices
             if (recipient.Closed || recipient.LeavingArea) continue;
             string name = CharacterName(recipient);
             var own = broadcast.Participants.FirstOrDefault(p => ReferenceEquals(p.Player, recipient)
-                || string.Equals(p.CharacterName, name, StringComparison.OrdinalIgnoreCase));
+                || Saves.SaveNames.Equals(p.CharacterName, name));
             bool localVoter = own is { Eligible: true };
             bool answered = own is { Eligible: true, State: InstanceNpcs.VoteStateKillBandit or InstanceNpcs.VoteStateHelpBandit };
             // Fresh packet per recipient: wire encryption mutates the array in place.
@@ -907,14 +907,14 @@ public static partial class BanditChoices
     }
 
     static VoteParticipant? FindParticipantLocked(PartyVote session, string characterName) =>
-        session.Participants.FirstOrDefault(p => string.Equals(p.CharacterName, characterName, StringComparison.OrdinalIgnoreCase));
+        session.Participants.FirstOrDefault(p => Saves.SaveNames.Equals(p.CharacterName, characterName));
 
     static void EnsureObserverLocked(PartyVote session, Player player)
     {
         if (!player.HasClient || player.Closed || player.LeavingArea) return;
         string name = CharacterName(player);
         session.Observers.RemoveAll(o => o.Closed || o.LeavingArea
-            || string.Equals(CharacterName(o), name, StringComparison.OrdinalIgnoreCase));
+            || Saves.SaveNames.Equals(CharacterName(o), name));
         session.Observers.Add(player);
     }
 
@@ -940,7 +940,7 @@ public static partial class BanditChoices
     static List<Player> InstanceHumans(InstanceState instance, Player? include = null, Player? exclude = null)
     {
         List<Player> result = [];
-        HashSet<string> names = new(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> names = new(Saves.SaveNames);
         void TryAdd(Player? candidate)
         {
             if (candidate is not { HasClient: true, Closed: false, LeavingArea: false }
@@ -961,7 +961,7 @@ public static partial class BanditChoices
         Player? include = null, Player? exclude = null)
     {
         var list = InstanceHumans(instance, include, exclude);
-        var names = new HashSet<string>(list.Select(CharacterName), StringComparer.OrdinalIgnoreCase);
+        var names = new HashSet<string>(list.Select(CharacterName), Saves.SaveNames);
         void TryAdd(Player? candidate)
         {
             if (candidate is not { HasClient: true, Closed: false, LeavingArea: false }

@@ -82,7 +82,7 @@ internal sealed class DeepwaterRun
     }
     public LanternTransfer? PendingLanternTransfer { get; set; }
 
-    public bool ControlsLanterns(string character) => string.Equals(Controller, character, StringComparison.OrdinalIgnoreCase);
+    public bool ControlsLanterns(string character) => Saves.SaveNames.Equals(Controller, character);
     public bool OwnerEntered { get; set; }
     public RunPhase Phase { get; set; } = RunPhase.Exploring;
     public readonly List<Lantern> Lanterns = [];

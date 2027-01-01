@@ -25,7 +25,7 @@ public static partial class VaalSideAreas
 
     static bool CanModify(Player p) =>
         MapModsOf(p)?.Get(Stat.MapVaalSideAreasAreNormalAndCanBeModified) > 0
-        && string.Equals(MapOwnerOf(p), CharacterName(p), StringComparison.OrdinalIgnoreCase);
+        && Saves.SaveNames.Equals(MapOwnerOf(p), CharacterName(p));
 
     static bool Entered(InstanceState instance, AreaTransitionObject gate) =>
         instance.ContentState.ContainsKey(EntranceSaveKey(gate.GridX, gate.GridY))

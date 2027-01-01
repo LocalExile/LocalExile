@@ -372,8 +372,8 @@ public static class PartyRoster
             if (removed.Length != 0)
                 foreach (var c in removed.Concat(humans))
                     if (c.MapPortalRun is { Entrance.Personal: true } run
-                        && !string.Equals(CharacterName(c), run.Owner, StringComparison.OrdinalIgnoreCase)
-                        && (!humans.Contains(c) || !humans.Any(m => string.Equals(CharacterName(m), run.Owner, StringComparison.OrdinalIgnoreCase))))
+                        && !Saves.SaveNames.Equals(CharacterName(c), run.Owner)
+                        && (!humans.Contains(c) || !humans.Any(m => Saves.SaveNames.Equals(CharacterName(m), run.Owner))))
                         await Deliver(c, () => global::Game.RemoveMapPortals(c, run));
             foreach (var c in removed)
                 await Deliver(c, async () =>

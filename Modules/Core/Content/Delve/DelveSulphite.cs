@@ -149,7 +149,7 @@ public sealed partial class DelveModule
                 ["amount"] = Sulphite(player, WorldOf(PlayerOf(player))),
                 ["capacity"] = Capacity(WorldOf(PlayerOf(player))),
                 ["owner"] = encounter.Owner,
-                ["yield"] = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods, CharacterName(player).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
+                ["yield"] = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods, Saves.SaveNames.Equals(CharacterName(player), encounter.Owner)),
                 ["fumes"] = MapSulphite.Fumes(encounter.Mods),
                 ["enraged"] = new JsonArray(player.Area.Monsters.Keys.Where(id => MapSulphite.Enraged(player.Instance, id))
                     .Select(id => (JsonNode)JsonValue.Create(id)!).ToArray()),
@@ -689,7 +689,7 @@ public sealed partial class DelveModule
                     var recipient = account.First();
                     var recipientWorld = WorldOf(PlayerOf(recipient));
                     int gain = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods,
-                        account.Any(member => CharacterName(member).Equals(encounter.Owner, StringComparison.OrdinalIgnoreCase)),
+                        account.Any(member => Saves.SaveNames.Equals(CharacterName(member), encounter.Owner)),
                         accounts.Length);
                     if (doubleYield) gain = (int)Math.Min(int.MaxValue, 2L * gain);
                     if (interceptSulphite)

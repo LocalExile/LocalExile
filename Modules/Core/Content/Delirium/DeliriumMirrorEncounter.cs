@@ -1961,6 +1961,6 @@ public sealed class DeliriumMirrorEncounter
     /// so the HUD shows the Delirium fast-forward button even when no other owner-flagged encounter spawned.</summary>
     public IReadOnlyList<string> QuestFlags(Player player) =>
         IsEligibleMap(player) && !IsDeliriousMap(player) && (MapRunOf(player)?.Owner is not { Length: > 0 } owner
-            || string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(owner, CharacterName(player)))
             ? OwnerFlags : NoFlags;
 }

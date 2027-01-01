@@ -432,7 +432,7 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
                 AreaInstanceState? inst;
                 uint ticket;
                 bool personal = !string.IsNullOrWhiteSpace(req.Owner)
-                    && !string.Equals(req.Owner, info.Character, StringComparison.OrdinalIgnoreCase);
+                    && !SaveNameComparer.Instance.Equals(req.Owner, info.Character);
                 bool holds = req.Instance == 0 && !personal && req.New && req.HoldsSource;
                 lock (_lifecycle)
                 {

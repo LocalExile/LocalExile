@@ -253,7 +253,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
 
     private static bool CanEnter(AreaInstanceState inst, string? character, string? league, bool solo) =>
         inst.League == LeagueKey(league) && (inst.IsTown
-            || (solo ? string.Equals(inst.SoloOwner, character, StringComparison.OrdinalIgnoreCase)
+            || (solo ? SaveNameComparer.Instance.Equals(inst.SoloOwner, character)
                 : inst.SoloOwner is null));
 
     private static bool AtCapacity(AreaInstanceState inst, string character) =>

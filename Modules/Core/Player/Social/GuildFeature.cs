@@ -136,12 +136,7 @@ public static class GuildFeature
                 || string.Equals(AccountOf(c), name, StringComparison.OrdinalIgnoreCase)))
         ?? (Online.TryGetValue(NameKey(name), out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
 
-    // The client sends the member's exact name. A typed one may differ in case, so that is tried last.
-    static bool TryFindMemberLocked(GuildState guild, string target, out string key, out SavedMember member) =>
-        TryFindMemberLocked(guild, target, Saves.SaveNames, out key, out member)
-        || TryFindMemberLocked(guild, target, StringComparer.OrdinalIgnoreCase, out key, out member);
-
-    static bool TryFindMemberLocked(GuildState guild, string target, IEqualityComparer<string> names, out string key, out SavedMember member)
+    static bool TryFindMemberLocked(GuildState guild, string target, out string key, out SavedMember member)
     {
         if (guild.Members.TryGetValue(target, out var exact))
         {
@@ -153,7 +148,7 @@ public static class GuildFeature
         SavedMember? orphanMember = null;
         foreach (var (k, m) in guild.Members)
         {
-            if (!names.Equals(m.Account, target)) continue;
+            if (!Saves.SaveNames.Equals(m.Account, target)) continue;
             if (!IsOrphanKey(k))
             {
                 key = k;
@@ -818,7 +813,7 @@ public static class GuildFeature
             {
                 error = "Account is not a member of this guild.";
             }
-            else if (isSelf |= TryFindMemberLocked(guild, targetName, out string found, out _) && found == actorKey)
+            else if (isSelf)
             {
                 guildId = gid;
                 wasMember = true;
@@ -882,9 +877,8 @@ public static class GuildFeature
                     }
                 }
                 else if (cache.Invites.Values.FirstOrDefault(i => i.GuildId == gid
-                    && (string.Equals(i.TargetKey, targetName, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(i.TargetAccount, targetName,
-                            StringComparison.OrdinalIgnoreCase))) is { } pending)
+                    && (Saves.SaveNames.Equals(i.TargetKey, targetName)
+                        || Saves.SaveNames.Equals(i.TargetAccount, targetName))) is { } pending)
                 {
                     cache.Invites.Remove(pending.Index);
                     removedAccount = pending.TargetAccount;

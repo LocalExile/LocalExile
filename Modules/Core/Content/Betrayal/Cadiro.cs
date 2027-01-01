@@ -19,7 +19,7 @@ internal static class Cadiro
     static string OpenKey(Player player) => Key + ".window." + player.Id;
 
     static bool Owner(Player player) => MapRunOf(player) is { } map
-        && string.Equals(map.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        && Saves.SaveNames.Equals(map.Owner, CharacterName(player));
 
     internal static string? Npc(int rank)
     {
