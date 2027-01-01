@@ -1147,8 +1147,10 @@ public sealed partial class BestiaryEncounter
             bool menagerieDisabled = capture.Last && GameEvents.IsMenagerieDisabled(peer);
             lock (peer.Character.LeagueQuestFlags)
             {
-                // MenagerieUnlocked (409) is granted by Einhar's NPCTalk rows 1560/1572/1593, not on a capture.
-                if (capture.Beast.Red && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharCapturedRedBeast))
+                // MenagerieUnlocked (409) is normally granted by Einhar's NPCTalk rows 1560/1572/1593, except below
+                // when menagerieDisabled is true on the final capture.
+                if (capture.Beast.Red
+                    && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharCapturedRedBeast))
                     missing.Add(Quests.League.EinharCapturedRedBeast);
                 if (capture.Last && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete))
                 {
