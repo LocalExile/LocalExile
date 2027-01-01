@@ -1425,7 +1425,7 @@ public sealed partial class DelveModule : IModule
                         point = (n.X + dy, preferredY + dx); found = true; break;
                     }
                 }
-        // No walkable cell within 40 of the node: fall back to the node itself,
+        // No walkable cell within 40 of the point 30 below the node: fall back to the node,
         // and judge the hub-model test on the point returned.
         if (!found) point = (n.X, n.Y);
         // The chosen point may leave the start cell whose biome picked the model: the caller
