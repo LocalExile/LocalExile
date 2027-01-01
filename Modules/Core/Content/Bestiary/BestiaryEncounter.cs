@@ -463,6 +463,9 @@ public sealed partial class BestiaryEncounter
             EnsureMonsterSpawnedHook();
             DeadlyPrey.Enter(player);
             await SyncTracker(player, run);
+            if (Current(player))
+                try { await BestiaryAltar.SendProgressSynced(player); }
+                catch (Exception ex) when (IsOutputFailure(player, ex)) { }
         }
         await SyncFlags(player, run);
     }
@@ -1279,7 +1282,7 @@ public sealed partial class BestiaryEncounter
         foreach (var (peer, added, evicted, newSpecies) in updates)
         {
             try { await BestiaryAltar.Captured(peer, added, evicted, newSpecies); }
-            catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException) { }
+            catch (Exception ex) when (IsOutputFailure(peer, ex)) { }
         }
     }
 

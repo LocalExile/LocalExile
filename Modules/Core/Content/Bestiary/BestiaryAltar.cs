@@ -110,6 +110,9 @@ public static class BestiaryAltar
     const ushort BloodAltarNpcRow = 176;
     const ushort AltarVoiceStart1 = 1967, AltarVoiceStart2 = 1968, AltarVoiceSuccess1 = 1969, AltarVoiceSuccess2 = 1970;
     static readonly ConditionalWeakTable<GameArea, Altar> Altars = new();
+    static readonly ConditionalWeakTable<Player, SemaphoreSlim> SyncGates = new();
+    static volatile bool unloaded;
+    static int syncGeneration;
     sealed class Selection(ushort[] wireIds)
     {
         public readonly ushort[] WireIds = wireIds;
@@ -122,11 +125,56 @@ public static class BestiaryAltar
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
 
-    /// <summary>Per-connection key in <see cref="InstanceState.ContentState"/> so the one-time 0x21b sync survives
-    /// module hot-reloads without pinning the module ALC or duplicating the client's beast list.</summary>
+    /// <summary>Per-connection keys in <see cref="InstanceState.ContentState"/> so the one-time 0x21b sync and sent
+    /// beast ids survive module hot-reloads without pinning the module ALC or duplicating the client's beast
+    /// list.</summary>
     static string SyncKey(Player player) => $"Bestiary/Synced/{player.VitalsSessionId:N}";
+    static string SentBeastsKey(Player player) => $"Bestiary/SentBeasts/{player.VitalsSessionId:N}";
     static bool IsSynced(Player player) => player.Instance?.ContentState.ContainsKey(SyncKey(player)) == true;
     static bool MarkSynced(Player player) => player.Instance?.ContentState.TryAdd(SyncKey(player), "1") == true;
+    static bool IsSyncGeneration(int gen) => !unloaded && Volatile.Read(ref syncGeneration) == gen;
+    static SemaphoreSlim SyncGateFor(Player player) => SyncGates.GetValue(player, static _ => new(1, 1));
+
+    static HashSet<ulong> LoadSentBeasts(Player player)
+    {
+        if (player.Instance?.ContentState.TryGetValue(SentBeastsKey(player), out string? text) != true
+            || string.IsNullOrEmpty(text))
+            return [];
+        try { return JsonSerializer.Deserialize<HashSet<ulong>>(text) ?? []; }
+        catch (JsonException) { return []; }
+    }
+
+    static void SaveSentBeasts(Player player, HashSet<ulong> sent)
+    {
+        if (player.Instance is not { } instance) return;
+        if (sent.Count == 0) instance.ContentState.TryRemove(SentBeastsKey(player), out _);
+        else instance.ContentState[SentBeastsKey(player)] = JsonSerializer.Serialize(sent);
+    }
+
+    static void RemoveSyncKeys(Player player)
+    {
+        if (player.Instance is not { } instance) return;
+        instance.ContentState.TryRemove(SyncKey(player), out _);
+        instance.ContentState.TryRemove(SentBeastsKey(player), out _);
+    }
+
+    static async Task ClearSyncState(Player player)
+    {
+        if (unloaded)
+        {
+            RemoveSyncKeys(player);
+            return;
+        }
+        int gen = Volatile.Read(ref syncGeneration);
+        var gate = SyncGateFor(player);
+        await gate.WaitAsync();
+        try
+        {
+            if (!IsSyncGeneration(gen)) return;
+            RemoveSyncKeys(player);
+        }
+        finally { gate.Release(); }
+    }
 
     /// <summary>Everyone in the player's instance who can still be sent to (the player first when still there).</summary>
     static List<Player> Clients(Player player) => [.. player.Instance.PlayersExcept(player.Id).Prepend(player)
@@ -192,9 +240,14 @@ public static class BestiaryAltar
         await ClearHub(player);
     }
 
+    /// <summary>Module load: re-enables sync state tracking after a prior <see cref="Clear"/>.</summary>
+    internal static void Prepare() => unloaded = false;
+
     /// <summary>Module unload: release active ritual blockers, remove preview monsters and drop host references.</summary>
     public static void Clear()
     {
+        unloaded = true;
+        Interlocked.Increment(ref syncGeneration);
         foreach (var (_, altar) in Altars)
         {
             if (altar.Active is not { } ritual) continue;
@@ -225,6 +278,7 @@ public static class BestiaryAltar
             }
         }
         Altars.Clear();
+        SyncGates.Clear();
     }
 
     static bool Offered(Player player, BestiaryRecipes.Recipe recipe) =>
@@ -439,23 +493,89 @@ public static class BestiaryAltar
         IReadOnlyList<BestiaryCaptures.Beast> evicted) =>
         Captured(player, beasts, evicted, refreshSpecies: false);
 
-    /// <summary>Pushes newly captured/restored beasts (and 0x21c removals for any evicted at capacity) to a synced client,
-    /// refreshing the species/recipe progress when <paramref name="refreshSpecies"/> is true.</summary>
+    /// <summary>Pushes newly captured/restored beasts (and 0x21c removals for any evicted at capacity) to a client,
+    /// initializing an unsynced client with 0x220 progress and its prior 0x21b list first (retail full-list-then-append
+    /// sequence so the client's non-empty session list displays the "New Beast Captured" notice) and refreshing
+    /// species/recipe progress when <paramref name="refreshSpecies"/> is true.</summary>
     public static async Task Captured(Player player, IReadOnlyList<BestiaryCaptures.Beast> beasts,
         IReadOnlyList<BestiaryCaptures.Beast> evicted, bool refreshSpecies)
     {
-        if (player.Closed) return;
-        bool synced = IsSynced(player);
-        if (evicted.Count > 0)
+        if (unloaded || player.Closed) return;
+        int gen = Volatile.Read(ref syncGeneration);
+        var gate = SyncGateFor(player);
+        await gate.WaitAsync();
+        try
         {
-            if (synced)
-                await Send(player, InstanceBestiary.RemoveBeasts([.. evicted.Select(b => BestiaryCaptures.WireId(b.Id))]),
-                    $"0x021c {evicted.Count} oldest beast(s) evicted at capacity");
-            await PlayerOf(player).Tell(BestiaryTables.CapacityNotice);
+            if (!IsSyncGeneration(gen) || player.Closed) return;
+            bool synced = IsSynced(player);
+            var sentBeasts = LoadSentBeasts(player);
+            if (evicted.Count > 0)
+            {
+                var toRemove = evicted.Where(b => synced || sentBeasts.Contains(b.Id)).ToList();
+                if (toRemove.Count > 0 && Current(player))
+                {
+                    var wireIds = toRemove.Select(b => BestiaryCaptures.WireId(b.Id)).ToList();
+                    await Send(player, InstanceBestiary.RemoveBeasts(wireIds),
+                        $"0x021c {toRemove.Count} oldest beast(s) evicted at capacity");
+                    if (!IsSyncGeneration(gen)) return;
+                    bool changed = false;
+                    foreach (var b in toRemove) changed |= sentBeasts.Remove(b.Id);
+                    if (changed) SaveSentBeasts(player, sentBeasts);
+                }
+                if (!IsSyncGeneration(gen) || !Current(player)) return;
+                await PlayerOf(player).Tell(BestiaryTables.CapacityNotice);
+                if (!IsSyncGeneration(gen) || !Current(player)) return;
+            }
+            if (beasts.Count == 0 || !Current(player)) return;
+            var stored = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
+            var storedIds = stored.Select(b => b.Id).ToHashSet();
+            var toSend = beasts.Where(b => storedIds.Contains(b.Id) && !sentBeasts.Contains(b.Id)).ToList();
+            if (synced && toSend.Count == 0) return;
+            bool sentAdd = false;
+            if (!synced)
+            {
+                var addedIds = beasts.Select(b => b.Id).ToHashSet();
+                var prior = stored
+                    .Where(b => !addedIds.Contains(b.Id) && !sentBeasts.Contains(b.Id))
+                    .ToList();
+                BestiaryCaptures.RememberSpecies(player, prior);
+                await SendProgress(player);
+                if (!IsSyncGeneration(gen) || !Current(player)) return;
+                if (prior.Count > 0)
+                {
+                    await Send(player, InstanceBestiary.Beasts([.. prior.Select(b => Wire(player, b))]),
+                        $"0x021b captured beasts: {prior.Count}");
+                    if (IsSyncGeneration(gen) && player.Connection.PlayerSent && !player.Closed)
+                    {
+                        foreach (var b in prior) sentBeasts.Add(b.Id);
+                        SaveSentBeasts(player, sentBeasts);
+                        sentAdd = true;
+                    }
+                    if (!IsSyncGeneration(gen) || !Current(player)) return;
+                }
+            }
+            else if (refreshSpecies)
+            {
+                await SendProgress(player);
+                if (!IsSyncGeneration(gen) || !Current(player)) return;
+            }
+            if (toSend.Count > 0)
+            {
+                await Send(player, InstanceBestiary.Beasts([.. toSend.Select(b => Wire(player, b))]),
+                    $"0x021b {toSend.Count} new captured beast(s)");
+                if (IsSyncGeneration(gen) && player.Connection.PlayerSent && !player.Closed)
+                {
+                    foreach (var b in toSend) sentBeasts.Add(b.Id);
+                    SaveSentBeasts(player, sentBeasts);
+                    sentAdd = true;
+                }
+            }
+            if (!synced && sentAdd && IsSyncGeneration(gen) && Current(player)) MarkSynced(player);
         }
-        if (!synced || beasts.Count == 0) return;
-        if (refreshSpecies) await SendProgress(player);
-        await Send(player, InstanceBestiary.Beasts([.. beasts.Select(b => Wire(player, b))]), $"0x021b {beasts.Count} new captured beast(s)");
+        finally
+        {
+            gate.Release();
+        }
     }
 
     /// <summary>C→S 0x222: the Bestiary book's Release Beast.</summary>
@@ -469,17 +589,89 @@ public static class BestiaryAltar
             module.Log($"{PlayerOf(player).Character} <= 0x0222 release beast {wireId}: not stored");
             return;
         }
-        await Send(player, InstanceBestiary.RemoveBeasts([wireId]), $"0x021c released beast {wireId} (variety {beast.Variety})");
+        await SendRemovedSynced(player, [beast.Id], $"0x021c released beast {wireId} (variety {beast.Variety})");
     }
 
     /// <summary>The beasts and unlocked recipes, once per instance connection (also C→S 0x21e).</summary>
     public static async Task Sync(Player player)
     {
-        if (!MarkSynced(player)) return;
-        var beasts = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
-        BestiaryCaptures.RememberSpecies(player, beasts);
-        await SendProgress(player);
-        await Send(player, InstanceBestiary.Beasts([.. beasts.Select(b => Wire(player, b))]), $"0x021b captured beasts: {beasts.Count}");
+        if (unloaded || player.Closed) return;
+        int gen = Volatile.Read(ref syncGeneration);
+        var gate = SyncGateFor(player);
+        await gate.WaitAsync();
+        try
+        {
+            if (!IsSyncGeneration(gen) || !Current(player) || IsSynced(player)) return;
+            var beasts = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
+            BestiaryCaptures.RememberSpecies(player, beasts);
+            await SendProgress(player);
+            if (!IsSyncGeneration(gen) || !Current(player)) return;
+            var sentBeasts = LoadSentBeasts(player);
+            var toSend = beasts.Where(b => !sentBeasts.Contains(b.Id)).ToList();
+            if (toSend.Count > 0 || beasts.Count == 0)
+            {
+                await Send(player, InstanceBestiary.Beasts([.. toSend.Select(b => Wire(player, b))]),
+                    $"0x021b captured beasts: {toSend.Count}");
+                if (IsSyncGeneration(gen) && player.Connection.PlayerSent && !player.Closed)
+                {
+                    bool changed = false;
+                    foreach (var b in toSend) changed |= sentBeasts.Add(b.Id);
+                    if (changed) SaveSentBeasts(player, sentBeasts);
+                }
+            }
+            if (IsSyncGeneration(gen) && Current(player)) MarkSynced(player);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Sends <c>S→C 0x0220</c> Bestiary progress serialized with <see cref="Captured"/> and <see cref="Sync"/>
+    /// so a map-entry refresh cannot interleave or overwrite a newer species bitfield.</summary>
+    internal static async Task SendProgressSynced(Player player)
+    {
+        if (unloaded || player.Closed) return;
+        int gen = Volatile.Read(ref syncGeneration);
+        var gate = SyncGateFor(player);
+        await gate.WaitAsync();
+        try
+        {
+            if (!IsSyncGeneration(gen) || !Current(player)) return;
+            await SendProgress(player);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>Sends <c>S→C 0x021c</c> removals serialized with <see cref="Captured"/> and <see cref="Sync"/>
+    /// so a removal cannot overtake an in-flight <c>0x021b</c> snapshot and leave ghost beasts on the client.</summary>
+    internal static async Task SendRemovedSynced(Player player, IReadOnlyList<ulong> ids, string log,
+        bool swallowErrors = false)
+    {
+        if (ids.Count == 0 || unloaded || player.Closed) return;
+        int gen = Volatile.Read(ref syncGeneration);
+        var gate = SyncGateFor(player);
+        await gate.WaitAsync();
+        try
+        {
+            if (!IsSyncGeneration(gen) || !Current(player)) return;
+            var packet = InstanceBestiary.RemoveBeasts([.. ids.Select(BestiaryCaptures.WireId)]);
+            bool sent;
+            if (swallowErrors) sent = await TrySend(player, packet, log);
+            else { await Send(player, packet, log); sent = true; }
+            if (!sent || !IsSyncGeneration(gen)) return;
+            var sentBeasts = LoadSentBeasts(player);
+            bool changed = false;
+            foreach (ulong id in ids) changed |= sentBeasts.Remove(id);
+            if (changed) SaveSentBeasts(player, sentBeasts);
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     static Task SendProgress(Player player)
@@ -919,10 +1111,24 @@ public static class BestiaryAltar
 
     // ---- the ritual: the beasts leave the gates, fight, and their blood feeds the altar ----------------------------------
 
-    static async Task TrySend(Player client, byte[] bytes, string log)
+    static bool OutputEnded(Player p) =>
+        p.Closed || p.LeavingArea || p.Connection.WorldOutput.Closed || p.Connection.Ended.Task.IsCompleted;
+
+    static bool IsOutputFailure(Player p, Exception error) =>
+        error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || OutputEnded(p) && error is OperationCanceledException or InvalidOperationException;
+
+    static async Task<bool> TrySend(Player client, byte[] bytes, string log)
     {
-        try { await Send(client, bytes, log); }
-        catch (Exception ex) when (ex is IOException or ObjectDisposedException or System.Net.Sockets.SocketException or OperationCanceledException) { }
+        try
+        {
+            await Send(client, bytes, log);
+            return true;
+        }
+        catch (Exception ex) when (IsOutputFailure(client, ex))
+        {
+            return false;
+        }
     }
 
     static async Task SendShared(Player player, IReadOnlyList<Player> clients, byte[] bytes, string log)
@@ -1071,10 +1277,11 @@ public static class BestiaryAltar
                 await modPlayer.Tell("The beasts for this recipe are no longer in your Menagerie.");
                 return;
             }
-            var consumedWire = ids.Where(id => !spared.Contains(id)).Select(BestiaryCaptures.WireId).ToArray();
-            if (consumedWire.Length > 0)
-                await TrySend(player, InstanceBestiary.RemoveBeasts(consumedWire),
-                    $"0x021c Blood Altar {recipe.Id}: {consumedWire.Length} beasts sacrificed at ritual start");
+            var consumedIds = ids.Where(id => !spared.Contains(id)).ToArray();
+            if (consumedIds.Length > 0)
+                await SendRemovedSynced(player, consumedIds,
+                    $"0x021c Blood Altar {recipe.Id}: {consumedIds.Length} beasts sacrificed at ritual start",
+                    swallowErrors: true);
             altar.PresentationActive = true;
             Keep(player, altar);
             await AreaEnvironments.Set(player, RitualEnvironmentKey, MenagerieBattleEnvironment, 0f,
@@ -1299,13 +1506,21 @@ public static class BestiaryAltar
         return instance is not null ? LiveAreaPlayer(near, instance) : Clients(near).FirstOrDefault();
     }
 
+    /// <summary>GameEvents.TransferResolved: clear per-connection Bestiary sync state once a transfer succeeds or the
+    /// player closes or exits to character select, keeping it intact when a refused transfer leaves the client on the
+    /// same session.</summary>
+    public static Task TransferResolved(Player player, PendingTransfer _, ControlResponse result) =>
+        result.Ok || player.Closed || Volatile.Read(ref player.PendingCharacterSelectExit)
+            ? ClearSyncState(player)
+            : Task.CompletedTask;
+
     /// <summary>GameEvents.PlayerLeaving: a ritual whose crafter leaves ends and the altar opens (beasts sacrificed at
     /// ritual start remain spent). The leaving client can no longer be sent to, so whoever remains carries the opening;
     /// with nobody left, the next player to enter opens it (<see cref="Entered"/>).</summary>
     public static async Task Leaving(Player player)
     {
         await ClearPreviews(player);
-        player.Instance?.ContentState.TryRemove(SyncKey(player), out _);
+        if (player.Closed || Volatile.Read(ref player.PendingCharacterSelectExit)) await ClearSyncState(player);
         if (AltarFor(player) is not { Active: { } ritual } altar) return;
         if (ritual.Owner != player)
         {
