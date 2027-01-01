@@ -90,12 +90,13 @@ internal static class DeepwaterTraps
         }
     }
 
-    /// <summary>Each tick of a run: a living member within a trap's radius sets it off. A walk over the run's
-    /// few traps (none outside Hazardous Depths) with no allocation until one goes off.</summary>
+    /// <summary>Each tick of a run: a living, unpaused member within a trap's radius sets it off (a paused one
+    /// takes no hit, so a mine would be spent on nothing). A walk over the run's few traps (none outside
+    /// Hazardous Depths) with no allocation until one goes off.</summary>
     public static Task Tick(IModuleContext module, Player player, DeepwaterRun run)
     {
         if (run.Traps.Count == 0 || run.Failed || run.Phase == DeepwaterRun.RunPhase.Ended
-            || player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || player.Closed || player.LeavingArea || player.PlayerLife == 0 || player.Paused
                 || InGracePeriod(player)) return Task.CompletedTask;
         double now = AreaTime(player);
         var at = player.Walk.Position(now);
