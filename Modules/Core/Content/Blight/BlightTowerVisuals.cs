@@ -47,8 +47,8 @@ static class BlightTowerVisuals
     /// <summary>In place of a target: a Flamethrower Tower's flame, which burns on and turns.</summary>
     const uint TowerFlame = uint.MaxValue - 1;
 
-    // The caches follow ClientTables.CacheKey, as the other client table caches in Modules/Core/Content do
-    // (BreachFlesh.partnerCache, AbyssLich.noPartyScaling): rebuilt when the tables' generation changes.
+    // The caches follow ClientTables.CacheKey, the same as BreachFlesh.partnerCache and AbyssLich.noPartyScaling:
+    // rebuilt when the tables' generation changes.
     sealed record KeyedCache<T>(object Key, T Value);
     static volatile KeyedCache<Dictionary<string, ushort>>? beamsCache;
     static volatile KeyedCache<Dictionary<string, string>>? artCache;

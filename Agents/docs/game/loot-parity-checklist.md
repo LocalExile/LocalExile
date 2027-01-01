@@ -154,7 +154,7 @@ anywhere in 3.29 were `encounter_only` (the five Harbinger uniques of 3.28.0, St
 Hunger) and are back in the global pool, at their tier's weight; Doryani's Catalyst returned to `encounter_only = 1`
 as an Atziri boss drop.
 
-## Pending world SQL scope and checks
+## World SQL scope and checks
 
 Stock/opt-in split (2026-12-20). The three scripts of that change are merged into `sql/updates/world/`; all three are
 built by `.github/scripts/check-sql.py` and read at startup into the `DropDataProvider` snapshot.
