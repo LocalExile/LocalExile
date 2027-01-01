@@ -9,10 +9,12 @@ public sealed class SaveNameComparer : IEqualityComparer<string>
 
     private static char Fold(char c) => c is >= 'A' and <= 'Z' ? (char)(c + ('a' - 'A')) : c;
 
-    public bool Equals(string? x, string? y)
+    public bool Equals(string? x, string? y) =>
+        string.Equals(x, y) || x is not null && y is not null && Equals(x.AsSpan(), y.AsSpan());
+
+    public bool Equals(ReadOnlySpan<char> x, ReadOnlySpan<char> y)
     {
-        if (string.Equals(x, y)) return true;
-        if (x is null || y is null || x.Length != y.Length) return false;
+        if (x.Length != y.Length) return false;
         for (int i = 0; i < x.Length; i++)
             if (Fold(x[i]) != Fold(y[i])) return false;
         return true;

@@ -52,12 +52,10 @@ static class FriendsFeature
 
     static Player? Connected(string name) => Online.TryGetValue(name, out var c) && !c.Closed && !c.LeavingArea ? c : null;
 
-    static Player? FindOnline(string name, IEqualityComparer<string>? names = null)
-    {
-        names ??= Saves.TypedNames(name, orAccount: true);
-        return InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && (names.Equals(CharacterName(c), name) || names.Equals(c.Character.Account, name)));
-    }
+    static Player? FindOnline(string name) =>
+        InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
+            && (Saves.SaveNames.Equals(CharacterName(c), name)
+                || Saves.SaveNames.Equals(c.Character.Account, name)));
 
     static void PruneExpiredHideoutInvites(long nowTicks)
     {
@@ -75,7 +73,8 @@ static class FriendsFeature
         {
             int sep = entryKey.IndexOf('\0');
             if (sep <= 0) continue;
-            if (Saves.SaveNames.Equals(entryKey[..sep], key) || Saves.SaveNames.Equals(entryKey[(sep + 1)..], key))
+            if (Saves.SaveNames.Equals(entryKey.AsSpan(0, sep), key)
+                || Saves.SaveNames.Equals(entryKey.AsSpan(sep + 1), key))
                 HideoutInvites.TryRemove(entryKey, out _);
         }
     }
@@ -133,7 +132,7 @@ static class FriendsFeature
             if (ignored.Count == 0) return false;
             if (ignored.Contains(senderAccountOrCharacter)) return true;
         }
-        var online = FindOnline(senderAccountOrCharacter, Saves.SaveNames);
+        var online = FindOnline(senderAccountOrCharacter);
         if (online?.Character.Account is { } onlineAcc)
             lock (ignored) return ignored.Contains(onlineAcc);
         DateTime now = DateTime.UtcNow;
@@ -374,7 +373,7 @@ static class FriendsFeature
     {
         Discover(player);
         string targetName = rawTarget.Trim();
-        var target = FindOnline(targetName);
+        var target = FindOnline(OnlineName(targetName, orAccount: true));
         if (target is null)
         {
             if (player.Commands is { } reply) await reply.Reply("Player not found.");
@@ -440,7 +439,7 @@ static class FriendsFeature
     {
         Discover(player);
         string targetName = rawTarget.Trim();
-        var target = FindOnline(targetName);
+        var target = FindOnline(OnlineName(targetName, orAccount: true));
         if (target is null)
         {
             if (player.Commands is { } reply) await reply.Reply("Player not found.");

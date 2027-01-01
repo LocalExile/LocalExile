@@ -126,13 +126,11 @@ public static class GuildFeature
         return null;
     }
 
-    static Player? FindOnlineByNameOrAccount(string name)
-    {
-        var names = Saves.TypedNames(name, orAccount: true);
-        return InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && (names.Equals(CharacterName(c), name) || names.Equals(AccountOf(c), name)))
-            ?? (Online.TryGetValue(NameKey(name), out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
-    }
+    static Player? FindOnlineByNameOrAccount(string name) =>
+        InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
+            && (Saves.SaveNames.Equals(CharacterName(c), name)
+                || Saves.SaveNames.Equals(AccountOf(c), name)))
+        ?? (Online.TryGetValue(NameKey(name), out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
 
     static bool TryFindMemberLocked(GuildState guild, string target, out string key, out SavedMember member)
     {
@@ -514,7 +512,7 @@ public static class GuildFeature
         if (!CanAct(player)) return;
         Register(player);
         var (inviterKey, _, inviter) = IdentityOf(player);
-        string targetName = rawTarget.Trim();
+        string targetName = OnlineName(rawTarget.Trim(), orAccount: true);
         var target = FindOnlineByNameOrAccount(targetName);
         if (target is null) { await Reply(player, "Player not found."); return; }
         var (targetKey, _, targetAccount) = IdentityOf(target);

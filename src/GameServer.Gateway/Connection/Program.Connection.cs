@@ -23,6 +23,16 @@ public partial class Program
 
     public static string CharacterName(Player player) => string.IsNullOrEmpty(player.Character.Name) ? "Exile" : player.Character.Name;
 
+    /// <summary>The online character (or account) a player means by the name typed: <see cref="Saves.TypedName"/>. Call
+    /// it before taking a lock, since telling a pair apart reads the database.</summary>
+    public static string OnlineName(string typed, bool orAccount = false)
+    {
+        var online = InGame.Select(p => p.Key).Where(c => c.Listed && !c.Closed);
+        var known = online.Select(c => (string?)CharacterName(c));
+        return Saves.TypedName(typed, orAccount ? known.Concat(online.Select(c => c.Character.Account)) : known,
+            orAccount);
+    }
+
     // Set while a projectile's output is sent: false drops it (Send).
     public static readonly AsyncLocal<Func<bool>?> ProjectileOutputGuard = new();
 

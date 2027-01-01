@@ -63,6 +63,22 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
         return false;
     });
 
+    /// <summary>Whether <paramref name="name"/> also matches, in any case, a stored character (or account) spelled
+    /// differently from <paramref name="meant"/>.</summary>
+    public bool MatchesAnother(string name, string meant, bool orAccount) => db.Read(() =>
+    {
+        string Names(string where) => $"SELECT name FROM account_characters WHERE {where}"
+            + (orAccount ? $" UNION ALL SELECT name FROM accounts WHERE {where}" : "");
+        // The exact name comes first, from the index; every name is read only when it is not there.
+        using var c = db.Command($"{Names("name = $name")} UNION ALL {Names("length(name) = length($name)")}",
+            ("$name", name));
+        using var r = c.ExecuteReader();
+        while (r.Read())
+            if (name.Equals(r.GetString(0), StringComparison.OrdinalIgnoreCase)
+                && !SaveNameComparer.Instance.Equals(r.GetString(0), meant)) return true;
+        return false;
+    });
+
     /// <summary>Every account, by name (the dev protocol's "accounts").</summary>
     public IReadOnlyList<Account> Accounts() => db.Read(() =>
     {

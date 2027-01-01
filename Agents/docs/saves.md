@@ -28,7 +28,9 @@ build drops an item field it doesn't know, such as `Influences`, when it saves t
 
 Names in these tables are `NOCASE`, which folds only ASCII A-Z: "Éva" and "éva" are two characters. What is kept in
 memory by name and decides which save is read or written compares names with `Saves.SaveNames`, not
-`OrdinalIgnoreCase`. A new name equal to an existing one under `OrdinalIgnoreCase` is refused.
+`OrdinalIgnoreCase`. `AccountService` refuses a new character name equal to another character's under
+`OrdinalIgnoreCase`, and the same for accounts; adding a row to the store directly does not. A name typed for someone
+online goes through `Saves.TypedName` first, which allows any case unless that could mean the wrong one of such a pair.
 
 Before the save tables, each save was one JSON row (`characters`, `stashes` with `stash_tabs`, `deleted_characters`,
 the character list in what is now `account_characters_json`). The first Gateway start with them copies the database

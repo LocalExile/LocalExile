@@ -419,9 +419,10 @@ public static class PartyRoster
 
     public static async Task<bool> InviteHuman(Player from, string name)
     {
-        var names = Saves.TypedNames(name, orAccount: true);
+        name = OnlineName(name, orAccount: true);
         var to = InGame.Keys.FirstOrDefault(c => c.Listed && !ReferenceEquals(c, from) && !c.Closed && !c.LeavingArea
-            && (names.Equals(CharacterName(c), name) || names.Equals(c.Character.Account, name)));
+            && (Saves.SaveNames.Equals(CharacterName(c), name)
+                || Saves.SaveNames.Equals(c.Character.Account, name)));
         if (to is null) return false; // Another module may own this character's name.
         if (FriendsFeature.IsIgnoring(to.Character.Account, from.Character.Account ?? CharacterName(from))) return true;
         uint party;
@@ -673,7 +674,7 @@ public static class PartyRoster
 
     public static async Task<bool> Promote(Player actor, string name)
     {
-        var names = Saves.TypedNames(name);   // /promote sends the same message as the panel
+        name = OnlineName(name);   // /promote sends the same message as the panel
         uint party;
         lock (Gate)
         {
@@ -682,7 +683,7 @@ public static class PartyRoster
             var members = Humans[party];
             if (!ReferenceEquals(members[0], actor) || !Available(actor)) return true;
             int target = members.FindIndex(1, member => Available(member) && InGame.ContainsKey(member)
-                && names.Equals(CharacterName(member), name));
+                && Saves.SaveNames.Equals(CharacterName(member), name));
             if (target < 0) return true;
             var leader = members[target];
             members.RemoveAt(target);
@@ -693,9 +694,26 @@ public static class PartyRoster
         return true;
     }
 
+    // Everyone a kick can mean: members still changing area and companions are not in InGame.
+    static IEnumerable<string?> KickNames(Player actor)
+    {
+        List<Player> people;
+        List<(string Account, string Character, byte[] Known)> companions;
+        lock (Gate)
+        {
+            uint party = Find(actor);
+            people = [.. Humans.GetValueOrDefault(party, []),
+                .. Invites.Values.Where(i => ReferenceEquals(i.From, actor)).Select(i => i.To)];
+            companions = [.. Companions.GetValueOrDefault(party, [])];
+        }
+        foreach (var c in people) { yield return CharacterName(c); yield return c.Character.Account; }
+        foreach (var m in companions) { yield return m.Account; yield return m.Character; }
+    }
+
     public static async Task<bool> Kick(Player actor, string name)
     {
-        var names = Saves.TypedNames(name, orAccount: true);   // so does /kick
+        // /kick sends the same message as the panel. Outside Gate: telling a pair apart reads the database.
+        name = Saves.TypedName(name, KickNames(actor), orAccount: true);
         uint party;
         Player? kickedHuman = null;
         lock (Gate)
@@ -703,8 +721,8 @@ public static class PartyRoster
             if (!Available(actor)) return true;
             // 0x94 also cancels an invitation this participant sent; the target has not joined yet.
             var pending = Invites.FirstOrDefault(p => ReferenceEquals(p.Value.From, actor)
-                && (names.Equals(CharacterName(p.Value.To), name)
-                    || names.Equals(p.Value.To.Character.Account, name)));
+                && (Saves.SaveNames.Equals(CharacterName(p.Value.To), name)
+                    || Saves.SaveNames.Equals(p.Value.To.Character.Account, name)));
             if (pending.Key.Party != 0)
             {
                 party = pending.Key.Party;
@@ -717,15 +735,17 @@ public static class PartyRoster
                 party = Find(actor);
                 if (party == 0) return false;
                 if (!ReferenceEquals(Humans[party][0], actor)) return true;
-                var human = Humans[party].Skip(1).FirstOrDefault(c => names.Equals(c.Character.Account, name)
-                    || names.Equals(CharacterName(c), name));
+                var human = Humans[party].Skip(1).FirstOrDefault(c =>
+                    Saves.SaveNames.Equals(c.Character.Account, name)
+                        || Saves.SaveNames.Equals(CharacterName(c), name));
                 if (human is not null)
                 {
                     RemoveHuman(human, party);
                     kickedHuman = human;
                 }
                 else if (Companions.GetValueOrDefault(party)?.RemoveAll(m =>
-                    names.Equals(m.Account, name) || names.Equals(m.Character, name)) != 1) return true;
+                    Saves.SaveNames.Equals(m.Account, name)
+                        || Saves.SaveNames.Equals(m.Character, name)) != 1) return true;
                 Normalize(party);
             }
         }

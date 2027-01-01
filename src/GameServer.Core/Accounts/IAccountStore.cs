@@ -23,7 +23,7 @@ public interface IAccountStore
     void UpdateCharacter(Character character);
     bool RenameCharacter(Guid id, string newName);
     void DeleteCharacter(Guid id);
-    /// <summary>Runs a check and the write that depends on it as one, also against another process on the same
-    /// store.</summary>
+    /// <summary>Runs a check and the write that depends on it as one. A store that several processes share overrides it
+    /// with a transaction.</summary>
     T Atomically<T>(Func<T> work) => work();
 }

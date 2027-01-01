@@ -19,14 +19,23 @@ public static class Saves
     /// <inheritdoc cref="SaveNameComparer"/>
     public static readonly SaveNameComparer SaveNames = SaveNameComparer.Instance;
 
-    /// <summary>How to match a name a player typed: as <see cref="SaveNames"/> when a character (or account) of that
-    /// spelling exists, so that the other one of a pair is never taken for it, else in any case.</summary>
-    public static IEqualityComparer<string> TypedNames(string typed, bool orAccount = false)
+    /// <summary>Which of the <paramref name="known"/> names a player means by the one typed: that spelling (as
+    /// <see cref="SaveNames"/>), else the one it matches in any case, unless that could be the wrong one of a pair.
+    /// Returns the typed name when it means none of them; compare the result with <see cref="SaveNames"/>.</summary>
+    public static string TypedName(string typed, IEnumerable<string?> known, bool orAccount = false)
     {
-        if (!IsOpen) return StringComparer.OrdinalIgnoreCase;
-        var store = new SqliteAccountStore(Db);
-        return store.FindCharacter(typed) is not null || orAccount && store.FindAccount(typed) is not null
-            ? SaveNames : StringComparer.OrdinalIgnoreCase;
+        if (System.Text.Ascii.IsValid(typed)) return typed;    // no other letter folds to an ASCII one
+        string? other = null;
+        bool several = false;
+        foreach (string? name in known)
+        {
+            if (SaveNames.Equals(name, typed)) return typed;
+            if (!string.Equals(name, typed, StringComparison.OrdinalIgnoreCase)) continue;
+            several |= other is not null && !SaveNames.Equals(name, other);
+            other = name;
+        }
+        return other is null || several || IsOpen && new SqliteAccountStore(Db).MatchesAnother(typed, other, orAccount)
+            ? typed : other;
     }
 
     // Active area sessions keep their character save and stash in memory (ref-counted per key, guarded by Db's lock)
