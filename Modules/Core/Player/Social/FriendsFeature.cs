@@ -54,7 +54,7 @@ static class FriendsFeature
 
     static Player? FindOnline(string name, IEqualityComparer<string>? names = null)
     {
-        names ??= StringComparer.OrdinalIgnoreCase;
+        names ??= Saves.TypedNames(name, orAccount: true);
         return InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
             && (names.Equals(CharacterName(c), name) || names.Equals(c.Character.Account, name)));
     }

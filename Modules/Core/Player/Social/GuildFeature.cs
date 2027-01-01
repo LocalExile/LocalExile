@@ -126,11 +126,13 @@ public static class GuildFeature
         return null;
     }
 
-    static Player? FindOnlineByNameOrAccount(string name) =>
-        InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && (string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(AccountOf(c), name, StringComparison.OrdinalIgnoreCase)))
-        ?? (Online.TryGetValue(NameKey(name), out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
+    static Player? FindOnlineByNameOrAccount(string name)
+    {
+        var names = Saves.TypedNames(name, orAccount: true);
+        return InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
+            && (names.Equals(CharacterName(c), name) || names.Equals(AccountOf(c), name)))
+            ?? (Online.TryGetValue(NameKey(name), out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
+    }
 
     static bool TryFindMemberLocked(GuildState guild, string target, out string key, out SavedMember member)
     {

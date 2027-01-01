@@ -19,6 +19,16 @@ public static class Saves
     /// <inheritdoc cref="SaveNameComparer"/>
     public static readonly SaveNameComparer SaveNames = SaveNameComparer.Instance;
 
+    /// <summary>How to match a name a player typed: as <see cref="SaveNames"/> when a character (or account) of that
+    /// spelling exists, so that the other one of a pair is never taken for it, else in any case.</summary>
+    public static IEqualityComparer<string> TypedNames(string typed, bool orAccount = false)
+    {
+        if (!IsOpen) return StringComparer.OrdinalIgnoreCase;
+        var store = new SqliteAccountStore(Db);
+        return store.FindCharacter(typed) is not null || orAccount && store.FindAccount(typed) is not null
+            ? SaveNames : StringComparer.OrdinalIgnoreCase;
+    }
+
     // Active area sessions keep their character save and stash in memory (ref-counted per key, guarded by Db's lock)
     // and flush dirty entries atomically to SQLite when leaving the area, exiting, disconnecting, shutting down, or
     // committing a cross-entity transaction (trade, shared guild stash, cross-account transfer).

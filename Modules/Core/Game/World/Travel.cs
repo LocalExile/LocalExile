@@ -1420,16 +1420,17 @@ public static partial class Game
             return;
         }
         string targetName = rawTarget.Trim();
+        var names = Saves.TypedNames(targetName, orAccount: true);
         if (targetName.Length == 0
-            || string.Equals(targetName, CharacterName(player), StringComparison.OrdinalIgnoreCase)
-            || player.Character.Account is not null && string.Equals(targetName, player.Character.Account, StringComparison.OrdinalIgnoreCase))
+            || names.Equals(targetName, CharacterName(player))
+            || player.Character.Account is not null && names.Equals(targetName, player.Character.Account))
         {
             await WarpToHideout(player, why);
             return;
         }
         var target = InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && (string.Equals(CharacterName(c), targetName, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c.Character.Account, targetName, StringComparison.OrdinalIgnoreCase)));
+            && (names.Equals(CharacterName(c), targetName)
+                || names.Equals(c.Character.Account, targetName)));
         if (target is null)
         {
             await (player.Commands?.Reply("Player not found.") ?? Task.CompletedTask);

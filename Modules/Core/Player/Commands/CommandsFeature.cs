@@ -132,8 +132,9 @@ public static class CommandsFeature
     {
         string targetName = rawTarget.Trim();
         if (targetName.Length == 0) return "Usage: /whois <character name>";
+        var names = Saves.TypedNames(targetName);
         var online = InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed
-            && string.Equals(CharacterName(c), targetName, StringComparison.OrdinalIgnoreCase));
+            && names.Equals(CharacterName(c), targetName));
         if (online is not null)
         {
             string area = AreaNames.GetValueOrDefault(online.Layout.Id) ?? AreaTransitionCatalog.NameOf(online.Layout.Hash) ?? online.Layout.Id;

@@ -64,8 +64,8 @@ public static class PartyRoster
     }
 
     static bool Same(Player a, Player b) => ReferenceEquals(a, b)
-        || a.Character.Account is not null && string.Equals(a.Character.Account, b.Character.Account, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(CharacterName(a), CharacterName(b), StringComparison.Ordinal);
+        || a.Character.Account is not null && Saves.SaveNames.Equals(a.Character.Account, b.Character.Account)
+            && Saves.SaveNames.Equals(CharacterName(a), CharacterName(b));
     static bool Available(Player c) => c.Listed && !c.Closed && !c.LeavingArea && c.PendingTransfer is null && !c.Character.Ssf;
     static bool SameLeague(Player a, Player b) => a.Character.Hardcore == b.Character.Hardcore && a.Character.LeagueForm == b.Character.LeagueForm
         && string.Equals(a.Character.League, b.Character.League, StringComparison.OrdinalIgnoreCase);
@@ -190,7 +190,7 @@ public static class PartyRoster
                 || !members.Any(c => ReferenceEquals(c, actor))) return null;
             return members.FirstOrDefault(c => !ReferenceEquals(c, actor) && Available(c) && SameLeague(actor, c)
                 && c.Connection.PlayerSent && c.PlayerLife > 0 && !c.Character.HardcoreDeathRecorded && InGame.ContainsKey(c)
-                && string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
+                && Saves.SaveNames.Equals(CharacterName(c), name));
         }
     }
 
@@ -419,9 +419,9 @@ public static class PartyRoster
 
     public static async Task<bool> InviteHuman(Player from, string name)
     {
+        var names = Saves.TypedNames(name, orAccount: true);
         var to = InGame.Keys.FirstOrDefault(c => c.Listed && !ReferenceEquals(c, from) && !c.Closed && !c.LeavingArea
-            && (string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c.Character.Account, name, StringComparison.OrdinalIgnoreCase)));
+            && (names.Equals(CharacterName(c), name) || names.Equals(c.Character.Account, name)));
         if (to is null) return false; // Another module may own this character's name.
         if (FriendsFeature.IsIgnoring(to.Character.Account, from.Character.Account ?? CharacterName(from))) return true;
         uint party;
@@ -673,6 +673,7 @@ public static class PartyRoster
 
     public static async Task<bool> Promote(Player actor, string name)
     {
+        var names = Saves.TypedNames(name);   // /promote sends the same message as the panel
         uint party;
         lock (Gate)
         {
@@ -681,7 +682,7 @@ public static class PartyRoster
             var members = Humans[party];
             if (!ReferenceEquals(members[0], actor) || !Available(actor)) return true;
             int target = members.FindIndex(1, member => Available(member) && InGame.ContainsKey(member)
-                && string.Equals(CharacterName(member), name, StringComparison.OrdinalIgnoreCase));
+                && names.Equals(CharacterName(member), name));
             if (target < 0) return true;
             var leader = members[target];
             members.RemoveAt(target);
@@ -694,6 +695,7 @@ public static class PartyRoster
 
     public static async Task<bool> Kick(Player actor, string name)
     {
+        var names = Saves.TypedNames(name, orAccount: true);   // so does /kick
         uint party;
         Player? kickedHuman = null;
         lock (Gate)
@@ -701,8 +703,8 @@ public static class PartyRoster
             if (!Available(actor)) return true;
             // 0x94 also cancels an invitation this participant sent; the target has not joined yet.
             var pending = Invites.FirstOrDefault(p => ReferenceEquals(p.Value.From, actor)
-                && (string.Equals(CharacterName(p.Value.To), name, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(p.Value.To.Character.Account, name, StringComparison.OrdinalIgnoreCase)));
+                && (names.Equals(CharacterName(p.Value.To), name)
+                    || names.Equals(p.Value.To.Character.Account, name)));
             if (pending.Key.Party != 0)
             {
                 party = pending.Key.Party;
@@ -715,16 +717,15 @@ public static class PartyRoster
                 party = Find(actor);
                 if (party == 0) return false;
                 if (!ReferenceEquals(Humans[party][0], actor)) return true;
-                var human = Humans[party].Skip(1).FirstOrDefault(c => string.Equals(c.Character.Account, name, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
+                var human = Humans[party].Skip(1).FirstOrDefault(c => names.Equals(c.Character.Account, name)
+                    || names.Equals(CharacterName(c), name));
                 if (human is not null)
                 {
                     RemoveHuman(human, party);
                     kickedHuman = human;
                 }
                 else if (Companions.GetValueOrDefault(party)?.RemoveAll(m =>
-                    string.Equals(m.Account, name, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(m.Character, name, StringComparison.OrdinalIgnoreCase)) != 1) return true;
+                    names.Equals(m.Account, name) || names.Equals(m.Character, name)) != 1) return true;
                 Normalize(party);
             }
         }
