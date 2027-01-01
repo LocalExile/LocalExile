@@ -953,7 +953,8 @@ takes the matching stack at that validated source cell (type, ownership, accessi
 Alt-swap sentinel `(0xffff, 0xffff)`, any matching stack of the named source inventory). Failing that, when the source
 is unspecified, the cell is the sentinel or the named cell has emptied (the 0x72 row above), it searches by type:
 the target's stash tab, then the backpack, then other shown tabs. It then reuses the 0x71 handler. A request with no
-source stack left gets S→C 0x0263 with item `0xffffffff` and the `ItemErrorNoItemsOfTypeAreFound` ClientStrings row + 1 (resolved by Id).
+source stack left gets S→C 0x0263 with item `0xffffffff` and the `ItemErrorNoItemsOfTypeAreFound` ClientStrings row + 1
+(resolved by Id).
 
 ### Socket colours (3.29 rules, 2026-10-26)
 
