@@ -1090,7 +1090,6 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   A mine without connected authored rails returns to the real hub; its copied hub subarea must never become a
   fallback Crawler spawn. Rails come from authored DelvePathNode/DelvePathEndpoint/DelveNode links in
   `data/delve-paths.json`, transformed by generated room placements; sleeves join only over walkable ground.
-  Rail routes may cross cells of walkability 2 and up (2 to 4 not yet seen live).
   S→C 0x1ba moves the body using terrain height marker 0x7fffffff, with interpolation matched to the server step.
   For facing, `0x141e35920` ignores an already locked orientation. The 0x1b9 handler calls it before changing
   the lock bit (`0x141e34313`), so send unlock first, then the new angle with lock; repeating locked angles does nothing.

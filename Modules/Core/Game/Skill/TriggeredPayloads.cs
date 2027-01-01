@@ -608,12 +608,10 @@ public static partial class Game
                 if (TryPlaceCursedGroundLocked(player, id, gem, aim, now, playerStats)) return;
                 int radius = CurseRadius(player, id, false, gem, playerStats);
                 var nearby = fromPlacement ? player.Area.MonstersNear(aim, radius).Select(p => p.Value) : player.Area.Monsters.Values;
-                var doomBlast = DoomBlastForCastLocked(player, gem);
                 foreach (var monster in nearby)
                     if (Dist(monster.Walk.Position(now), aim) <= radius && !monster.NonTargetable
                         && (!fromPlacement || monster is { OwnerId: null, Asleep: false, Invulnerable: false }))
-                        ApplyCurseLocked(player, monster, id, now, false, gem, playerStats, 0, 1,
-                            fromPlacement, endTrigger: doomBlast);
+                        ApplyCurseLocked(player, monster, id, now, false, gem, playerStats, 0, 1, fromPlacement);
             }
         }
         else if (!fromPlacement && IsBaneEffect(effect))

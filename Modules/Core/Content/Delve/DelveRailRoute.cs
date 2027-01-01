@@ -333,9 +333,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
     {
         int w = level.Width, h = level.Height;
         if (w <= 0 || h <= 0) return false;
-        // The client walks on walkability 2 and up; 5 is only the open-floor value away from walls. Authored
-        // rails regularly pass next to a wall (3-4).
-        bool Open(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h && level.WalkAt(x, y) >= 2;
+        bool Open(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h && level.WalkAt(x, y) >= 5;
         if (!Open(from.X, from.Y)) return false;
         int steps = Math.Max(Math.Abs(to.X - from.X), Math.Abs(to.Y - from.Y)) * 2;
         var last = from;
@@ -378,7 +376,7 @@ sealed record DelveRailRoute(IReadOnlyList<(int X, int Y)> Points)
             if (w <= 0 || h <= 0 || cells.LongLength != (long)w * h) return null;
         }
         bool Open(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h
-            && (generated is not null ? generated.WalkAt(x, y) : cells![y * w + x]) >= 2;
+            && (generated is not null ? generated.WalkAt(x, y) : cells![y * w + x]) >= 5;
         var previous = new Dictionary<(int X, int Y), (int X, int Y)> { [a] = a };
         var queue = new Queue<(int X, int Y)>(); queue.Enqueue(a);
         while (queue.TryDequeue(out var p) && previous.Count <= 100000)

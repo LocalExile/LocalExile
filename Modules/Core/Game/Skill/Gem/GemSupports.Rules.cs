@@ -572,8 +572,9 @@ public static partial class Game
             }
         }
         // Summon Skeletons turned mage by NumberOfMeleeSkeletonsToSummonAsMageSkeletons summons spellcasters
-        // (Summons.cs mage check), whose minion types carry Projectile (2) unlike the base effect's. Resolve once,
-        // against the mage effect's minion types, so projectile supports apply on every path that resolves supports.
+        // (Summons.cs mage check), whose minion types carry Projectile (2) and Iron Will's allowed types (1, 6)
+        // unlike the base effect's. Resolve once, against the mage effect's minion types, so projectile supports
+        // and Iron Will apply on every path that resolves supports.
         IReadOnlyList<int>? extraMinionTypes = Supports.Of(effect)?.Id == "SummonSkeletons"
             && PlayerStat(player, Stat.NumberOfMeleeSkeletonsToSummonAsMageSkeletons) > 0
             ? Supports.Of(SkillsFor(player).EffectRow("SummonSkeletonsAltY"))?.MinionTypes : null;
