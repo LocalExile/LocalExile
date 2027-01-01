@@ -278,7 +278,7 @@ public sealed partial class DelveModule : IModule
                 if (store.FindAccount(accountName) is { } owner)
                     foreach (var character in store.CharactersOf(owner.Id))
                         if (string.Equals(character.League, league, StringComparison.OrdinalIgnoreCase)
-                            && !string.Equals(character.Name, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+                            && !Saves.SaveNames.Equals(character.Name, CharacterName(player)))
                             amount += Read(CharacterSaves.ModuleData(character.Name, SulphiteKey));
             }
             return Math.Min(amount, Capacity(world)).ToString(System.Globalization.CultureInfo.InvariantCulture);

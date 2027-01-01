@@ -179,7 +179,7 @@ public static partial class Game
     {
         string? currentName = CharacterName(player);
         var candidates = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(Saves.SaveNames);
         if (!string.IsNullOrWhiteSpace(currentName) && seen.Add(currentName))
             candidates.Add(currentName);
         if (!string.IsNullOrWhiteSpace(player.Character.Account) && !string.IsNullOrWhiteSpace(player.Character.League))
@@ -190,13 +190,13 @@ public static partial class Game
         if (candidates.Count == 0) return;
 
         var stash = PersonalStashOf(player);
-        var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
+        var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), Saves.SaveNames);
         var pending = candidates.Where(c => !migratedAlready.Contains(c)).ToList();
         if (pending.Count == 0) return;
 
         Saves.Atomically(() =>
         {
-            var migrated = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
+            var migrated = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), Saves.SaveNames);
             var todo = pending.Where(c => !migrated.Contains(c)).ToList();
             if (todo.Count == 0) return;
 
@@ -356,7 +356,7 @@ public static partial class Game
         });
     }
 
-    static HashSet<string> ReadCsvSet(string? raw, StringComparer comparer) =>
+    static HashSet<string> ReadCsvSet(string? raw, IEqualityComparer<string> comparer) =>
         (raw ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(comparer);
 
     // One Atlas preset, sorted (the client diffs and binary-searches the list): u28 the respec points, u2a the points

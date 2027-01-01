@@ -26,6 +26,10 @@ uses. A list of plain values (passive ids, quest flags, an item's links) is a JS
 doesn't know (a newer build wrote it) is kept as it is by the next write, in the `unknown` column of its record: an older
 build drops an item field it doesn't know, such as `Influences`, when it saves that item.
 
+Names in these tables are `NOCASE`, which folds only ASCII A-Z: "Éva" and "éva" are two characters. What is kept in
+memory by name and decides which save is read or written compares names with `Saves.SaveNames`, not
+`OrdinalIgnoreCase`. A new name that differs from an existing one only by case, in any alphabet, is refused.
+
 Before the save tables, each save was one JSON row (`characters`, `stashes` with `stash_tabs`, `deleted_characters`,
 the character list in what is now `account_characters_json`). The first Gateway start with them copies the database
 (`characters.db.backup-<time>`), moves every save over, reads each one back and stops with nothing changed if one does

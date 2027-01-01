@@ -622,7 +622,7 @@ public partial class Program
                     await GameEvents.RunCharacterAtRest(left);
                     string leftName = CharacterName(left);
                     if (!InGame.Keys.Any(other => !ReferenceEquals(other, left) && !other.Closed
-                        && string.Equals(CharacterName(other), leftName, StringComparison.OrdinalIgnoreCase)))
+                        && Saves.SaveNames.Equals(CharacterName(other), leftName)))
                     {
                         PlayerInventories.Invalidate(leftName);
                         CharacterEquipmentState.Replaced(leftName);

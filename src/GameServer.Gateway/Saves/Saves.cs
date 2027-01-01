@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GameServer.Core.Accounts;
 using GameServer.Core.Saves;
 using GameServer.Storage;
 
@@ -15,26 +16,8 @@ public static class Saves
 {
     static SaveDatabase? _db;
 
-    sealed class SaveNameComparer : IEqualityComparer<string>
-    {
-        static char Fold(char c) => c is >= 'A' and <= 'Z' ? (char)(c + ('a' - 'A')) : c;
-
-        public bool Equals(string? x, string? y)
-        {
-            if (string.Equals(x, y)) return true;
-            if (x is null || y is null || x.Length != y.Length) return false;
-            for (int i = 0; i < x.Length; i++)
-                if (Fold(x[i]) != Fold(y[i])) return false;
-            return true;
-        }
-
-        // Non-ASCII variants may share a hash; Equals still distinguishes their database rows.
-        public int GetHashCode(string name) => StringComparer.OrdinalIgnoreCase.GetHashCode(name);
-    }
-
-    /// <summary>Character and account names as the save tables compare them: SQLite NOCASE folds only ASCII A-Z. What is
-    /// kept by name and written back to a save uses it: OrdinalIgnoreCase would take two rows ("Éva", "éva") for one.</summary>
-    public static readonly IEqualityComparer<string> SaveNames = new SaveNameComparer();
+    /// <inheritdoc cref="SaveNameComparer"/>
+    public static readonly SaveNameComparer SaveNames = SaveNameComparer.Instance;
 
     // Active area sessions keep their character save and stash in memory (ref-counted per key, guarded by Db's lock)
     // and flush dirty entries atomically to SQLite when leaving the area, exiting, disconnecting, shutting down, or

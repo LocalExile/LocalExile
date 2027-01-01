@@ -267,20 +267,12 @@ public sealed class LoginServerSession(AccountService accounts)
         return [new U16Message(ChangePasswordResultId, ResultOk)];
     }
 
-    // The account's character of that name. An older account can have two names that differ only by case: the exact one first.
-    private Character? OwnCharacter(string name)
-    {
-        var own = accounts.Characters(Session!.AccountId);
-        return own.FirstOrDefault(c => c.Name == name)
-            ?? own.FirstOrDefault(c => string.Equals(c.Name, name, StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <summary>Rename character (0x3d) → updated character list (0x15) then 0x3e result 0 (handler 0x140d16a40), or
     /// 0x3e with a BackendErrors code on failure.</summary>
     private ILoginMessage[] Rename(TwoWStringsBool m)
     {
         if (Session is null) return [];
-        var c = OwnCharacter(m.A.Trim());
+        var c = accounts.CharacterOf(Session.AccountId, m.A.Trim());
         if (c is null) return [new U16Bool(ResultCharacterDoesNotExist, m.Flag)];
         if (string.Equals(CharacterName, c.Name, StringComparison.OrdinalIgnoreCase)
             || IsCharacterActive?.Invoke(c.Name) == true)
@@ -307,7 +299,7 @@ public sealed class LoginServerSession(AccountService accounts)
     private ILoginMessage[] Delete(string name)
     {
         if (Session is null) return [];
-        var c = OwnCharacter(name);
+        var c = accounts.CharacterOf(Session.AccountId, name);
         if (c is null)
             return [new U16Message(DeleteCharacterResultId, ResultCharacterDoesNotExist)];
         if (string.Equals(CharacterName, c.Name, StringComparison.OrdinalIgnoreCase)
@@ -465,7 +457,7 @@ public sealed class LoginServerSession(AccountService accounts)
     private ILoginMessage[] MigrateCharacter(string rawName)
     {
         if (Session is null) return [];
-        var c = OwnCharacter(rawName.Trim());
+        var c = accounts.CharacterOf(Session.AccountId, rawName.Trim());
         if (c is null || c.HardcoreDeath?.PermanentlyDead == true)
             return [new U16Message(MigrateResultId, ResultCharacterDoesNotExist)];
         if (string.Equals(CharacterName, c.Name, StringComparison.OrdinalIgnoreCase) || IsCharacterActive?.Invoke(c.Name) == true)

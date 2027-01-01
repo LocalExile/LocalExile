@@ -3,8 +3,8 @@ namespace GameServer.Core.Accounts;
 public interface IAccountStore
 {
     Account? FindAccount(string name);
-    /// <summary>Whether an account has this name in any case. The server takes names that differ only by case, in any
-    /// alphabet, for one.</summary>
+    /// <summary>Whether an account has this name in any case. New names that differ from it only by case, in any
+    /// alphabet, are refused.</summary>
     bool AccountNameTaken(string name);
     Account? GetAccount(Guid id);
     /// <summary>Every account, by name.</summary>

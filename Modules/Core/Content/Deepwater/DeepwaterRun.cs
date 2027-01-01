@@ -170,9 +170,9 @@ internal sealed class DeepwaterRun
 
     /// <summary>The run's Bathyspheres and capsules (DeepwaterExtraction), and the capsule window each character has open.</summary>
     public readonly List<DeepwaterExtraction.Device> Devices = [];
-    public readonly Dictionary<string, uint> OpenCapsule = new(StringComparer.OrdinalIgnoreCase);
+    public readonly Dictionary<string, uint> OpenCapsule = new(Saves.SaveNames);
     // Each depositor keeps their own item identifiers and save; their occupied cells are shared by the voyage.
-    public readonly HashSet<string> CapsuleUsers = new(StringComparer.OrdinalIgnoreCase);
+    public readonly HashSet<string> CapsuleUsers = new(Saves.SaveNames);
     /// <summary>When a called Bathysphere lands (instance seconds), 0 when none is coming.</summary>
     public double LandAt { get; set; }
     /// <summary>When the called Bathysphere started its descent (instance seconds), and the last stage of its

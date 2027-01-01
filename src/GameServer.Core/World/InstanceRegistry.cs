@@ -1,3 +1,5 @@
+using GameServer.Core.Accounts;
+
 namespace GameServer.Core.World;
 
 /// <summary>
@@ -331,5 +333,5 @@ public sealed class AreaInstanceState(ulong id, ushort areaHash, bool isTown, ui
     /// <summary>The instance this one holds, 0 for none: it does not expire while this one is live, so a player who
     /// left it for this one can come back to it. Set when this one is created (<see cref="InstanceRegistry.EnterNew"/>).</summary>
     public ulong Holds { get; init; }
-    public HashSet<string> Players { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> Players { get; } = new(SaveNameComparer.Instance);
 }

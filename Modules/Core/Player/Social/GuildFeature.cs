@@ -48,7 +48,7 @@ public static class GuildFeature
         public string Status = "";
         public ulong CreatedAt;
         public string? HideoutArea;
-        public Dictionary<string, SavedMember> Members { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, SavedMember> Members { get; } = new(Saves.SaveNames);
     }
 
     sealed record PlayerIdentity(string Key, Guid? AccountId, string Account);
@@ -60,7 +60,7 @@ public static class GuildFeature
         public ulong NextGuildId = 1;
         public ushort NextInviteIndex = 1;
         public Dictionary<ulong, GuildState> Guilds { get; } = [];
-        public Dictionary<string, ulong> AccountGuild { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, ulong> AccountGuild { get; } = new(Saves.SaveNames);
         public Dictionary<ushort, PendingInvite> Invites { get; } = [];
         public ConditionalWeakTable<Player, PlayerIdentity> Identities { get; } = new();
     }

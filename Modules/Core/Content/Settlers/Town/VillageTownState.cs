@@ -422,8 +422,13 @@ public readonly record struct TownScope(string Account, string League)
     public bool Equals(TownScope other) =>
         Saves.SaveNames.Equals(Account, other.Account) && Saves.SaveNames.Equals(League, other.League);
 
-    public override int GetHashCode() =>
-        HashCode.Combine(Saves.SaveNames.GetHashCode(Account), Saves.SaveNames.GetHashCode(League));
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Account, Saves.SaveNames);
+        hash.Add(League, Saves.SaveNames);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>One hired Kingsmarch townsfolk worker in the authoritative state.</summary>

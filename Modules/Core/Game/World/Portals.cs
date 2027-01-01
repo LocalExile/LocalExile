@@ -226,8 +226,7 @@ public static partial class Game
     // Keep undelivered vessels in the character save until the owner makes space and opens the device.
     public static async Task DeliverCapturedSouls(Player context, string ownerName, string? captured = null)
     {
-        var owner = Program.InGame.Keys.FirstOrDefault(p => !p.Closed
-            && string.Equals(CharacterName(p), ownerName, StringComparison.OrdinalIgnoreCase));
+        var owner = Program.InGame.Keys.FirstOrDefault(p => !p.Closed && Saves.SaveNames.Equals(CharacterName(p), ownerName));
         var catalog = ItemsFor(owner ?? context);
         var items = PlayerInventories.For(ownerName, catalog);
         List<(byte Row, PlayerInventories.Stacking Change)> placed = [];

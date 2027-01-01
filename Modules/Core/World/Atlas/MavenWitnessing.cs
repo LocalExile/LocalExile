@@ -259,7 +259,7 @@ public static class MavenWitnessing
         public volatile bool DeviceCreated;
         public (int X, int Y) LootAt;
         // Who has had the completion's flags or the claim's: locked on itself (the completion and the claim both add).
-        public readonly HashSet<string> CompletedPeers = new(StringComparer.OrdinalIgnoreCase);
+        public readonly HashSet<string> CompletedPeers = new(Saves.SaveNames);
         public byte AreaLevel = 73;
         // When the last wipe was announced: the last two deaths of a party can both see nobody alive.
         public double WipeAnnouncedAt = double.NegativeInfinity;

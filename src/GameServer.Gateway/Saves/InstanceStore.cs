@@ -604,7 +604,7 @@ public sealed partial class InstanceState
         get => Volatile.Read(ref _holds);
         internal set => Volatile.Write(ref _holds, value);
     }
-    readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(Saves.SaveNames);
 
     /// <summary>Puts a character's start weapon (<see cref="PlayerInventories.StartWeapon"/>) on this instance's ground
     /// once: its ground id, or null when this weapon was put here before (it is still on the ground, or was picked up).

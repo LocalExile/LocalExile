@@ -736,7 +736,7 @@ internal static class DeepwaterEncounters
             && !LeagueFor(player).HardMode
             && CampaignLinkedDrops.TryGetValue(player.Layout.Id, out var guarantee))
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(Saves.SaveNames);
             foreach (var member in DeepwaterLoot.Members(player).Prepend(player))
             {
                 string name = CharacterName(member);

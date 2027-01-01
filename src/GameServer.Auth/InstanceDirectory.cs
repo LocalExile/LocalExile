@@ -30,8 +30,8 @@ sealed class InstanceDirectory(InstanceRegistry registry, AccountService? accoun
     private readonly Queue<(uint Ticket, long Issued)> _pendingExpiry = new();
     // Each character's latest ticket: a connection closing after its character re-entered the same instance (Instance
     // Manager) must not take it out of that instance.
-    private readonly ConcurrentDictionary<string, uint> _latest = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, LoginLink> _links = new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, uint> _latest = new(SaveNameComparer.Instance);
+    private readonly ConcurrentDictionary<string, LoginLink> _links = new(SaveNameComparer.Instance);
     private readonly Lock _lifecycle = new();
     private GatewayChannel? _gateway;
 

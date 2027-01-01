@@ -21,9 +21,9 @@ static class FriendsFeature
 
     sealed class SocialDbCache
     {
-        public ConcurrentDictionary<string, string> Status { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public ConcurrentDictionary<string, HashSet<string>> Ignores { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public ConcurrentDictionary<string, object> AccountGates { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public ConcurrentDictionary<string, string> Status { get; } = new(Saves.SaveNames);
+        public ConcurrentDictionary<string, HashSet<string>> Ignores { get; } = new(Saves.SaveNames);
+        public ConcurrentDictionary<string, object> AccountGates { get; } = new(Saves.SaveNames);
     }
 
     static readonly ConditionalWeakTable<SaveDatabase, SocialDbCache> DbCaches = new();
@@ -106,7 +106,7 @@ static class FriendsFeature
     {
         var ignoreCache = Cache.Ignores;
         if (ignoreCache.TryGetValue(account, out var cached)) return cached;
-        var loaded = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var loaded = new HashSet<string>(Saves.SaveNames);
         if (AccountStash.For(account, Items).ModuleData(IgnoreDataKey) is { Length: > 0 } json)
         {
             try

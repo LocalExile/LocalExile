@@ -181,6 +181,10 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
 
     public Character? FindCharacter(string name) => store.FindCharacter(name);
 
+    /// <summary>The account's character of this name, as <see cref="FindCharacter"/> takes it.</summary>
+    public Character? CharacterOf(Guid accountId, string name) =>
+        store.FindCharacter(name) is { } c && c.AccountId == accountId ? c : null;
+
     /// <summary>Since 3.29 every account can create a Scion, regardless of Act 3 progress.</summary>
     public bool IsScionUnlocked(Guid accountId)
     {
