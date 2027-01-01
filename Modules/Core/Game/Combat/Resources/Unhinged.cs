@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -179,6 +178,7 @@ public static partial class Game
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         uint effect = player.TakeObjectId();
+        var area = player.Area;
         try
         {
             if (!await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect,
@@ -189,22 +189,26 @@ public static partial class Game
                     wake: true, awaitBirth: false))
                 return;
         }
-        catch (Exception ex) when (ex is IOException or SocketException or InvalidOperationException
-            or OperationCanceledException)
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex))
         {
             Console.WriteLine(
                 $"[gateway] {player.Connection.Remote} corpse art 0x{effect:x} not delivered: {ex.Message}");
             return;
         }
-        var area = player.Area;
         SendAfter(player, CorpseExplosionArtMs / 1000.0, async () =>
         {
             if (!CurrentGameWork) return;
             if (!player.Closed && !player.LeavingArea) { await SendWorldRemoval(player, effect, null); return; }
-            var remove = InstanceProtocol.RemoveObject(effect);
-            if (area.Owned) area.Delta.RemoveSharedObject(effect, remove);
-            else area.Objects.RecordDirect(effect, remove, AreaDelta.Kind.Remove, player);
+            RemoveFromArea(area, effect, player);
         });
+    }
+
+    // For a removal with nobody left to send it through: the area and its replay still have to drop the object.
+    internal static void RemoveFromArea(GameArea area, uint id, Player by, string? log = null)
+    {
+        var remove = InstanceProtocol.RemoveObject(id);
+        if (area.Owned) area.Delta.RemoveSharedObject(id, remove, log);
+        else area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, by, log);
     }
 
     // Sends a kill's corpse change on the area frame. The killer's projectile queue drops its items once the killer
@@ -234,6 +238,7 @@ public static partial class Game
                 if (destroy) await SendWorldDestroy(viewer, id, log);
                 else await SendWorldRemoval(viewer, id, log);
             }
+            else RemoveFromArea(area, id, killer);
         });
     }
 

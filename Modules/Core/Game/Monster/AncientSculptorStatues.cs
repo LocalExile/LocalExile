@@ -130,7 +130,8 @@ public static class AncientSculptorStatues
                 LabyrinthTrials.Closed, height, blockage: true, blocked: false);
             if (await SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(spawner), blob),
-                    $"0x02bb statue spawner 0x{id:x} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
+                    $"0x02bb statue spawner 0x{id:x} at ({at.X}, {at.Y})",
+                    still: () => StillRuns(player, instance), wake: true, awaitBirth: false))
                 instance.World.SceneObjects[spawner] = (id, spawner,
                     new(at.X, at.Y, [], at.Rotation, height, TransitionState: LabyrinthTrials.Closed));
         }
@@ -198,16 +199,18 @@ public static class AncientSculptorStatues
                 instance.ClearState(statue.Spawning);
             }
             if (id == 0 || !StillRuns(player, instance)) return;
+            bool Still() => StillRuns(player, instance);
             // It steps down from the pedestal (the Labyrinth statues' wake).
             if (Emerges.ClipIndex(variety) is uint clip)
-                await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 0), null);
+                await SendWorldRecord(player, id, InstanceProtocol.AnimationUpdate(id, 0, clip, 0), null, Still);
             if (!StillRuns(player, instance)) return;
             if (Emerges.SkillId is ushort emerge)
             {
                 await SendWorldRecord(player, id,
                     InstanceProtocol.ActionStarted(id, spot.X, spot.Y, spot.X, spot.Y, emerge,
-                        0xffff, player.MonsterOrderFlags), null);
-                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), null);
+                        0xffff, player.MonsterOrderFlags), null, Still);
+                if (!Still()) return;
+                await SendWorldRecord(player, id, InstanceProtocol.ActionEnded(id), null, Still);
             }
         }
         // The stone goes once its monster stands: open the spawner's transition, then remove the object
@@ -216,12 +219,13 @@ public static class AncientSculptorStatues
         // recreate it, and a later joiner is sent no spawner: the shared removal takes its create out of the
         // area's replay (no stone).
         if (at.TransitionState == LabyrinthTrials.Open || !StillRuns(player, instance)) return;
+        var area = player.Area;
         if (await SendWorldRecord(player, pedestal.Id, () => InstanceEntities.TransitionableUpdate(pedestal.Id,
                 LabyrinthTrials.TransitionableIndex(statue.Spawner), LabyrinthTrials.Open),
-            $"0x02bc statue spawner 0x{pedestal.Id:x} opens"))
+            $"0x02bc statue spawner 0x{pedestal.Id:x} opens", still: () => StillRuns(player, instance)))
         {
             scenes[statue.Spawner] = (pedestal.Id, statue.Spawner, at with { TransitionState = LabyrinthTrials.Open });
-            player.Area.Delta.RemoveSharedObject(pedestal.Id, InstanceProtocol.RemoveObject(pedestal.Id),
+            RemoveFromArea(area, pedestal.Id, player,
                 $"0x02bd statue spawner 0x{pedestal.Id:x} removed once its monster stands");
         }
     }

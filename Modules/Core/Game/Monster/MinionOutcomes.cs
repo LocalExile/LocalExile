@@ -382,6 +382,7 @@ public static partial class Game
                 if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } removeActor)
                     await SendWorldRemoval(removeActor, victimId,
                         $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
+                else RemoveFromArea(corpseArea, victimId, player);
             });
         }
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
