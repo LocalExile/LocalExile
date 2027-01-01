@@ -1106,6 +1106,12 @@ public static class BestiaryAltar
                 if (!ReferenceEquals(altar.Active, ritual) || !Current(player)) { await AbortSpawn(player, altar, ritual); return; }
                 var beast = picked[i];
                 (int X, int Y) gate = altar.Gates.Count > 0 ? altar.Gates[i % altar.Gates.Count] : (altar.X + 20, altar.Y);
+                // Nudge spawn inward from the cage so beasts don't get stuck behind static menagerie geometry.
+                double dx = altar.X - gate.X;
+                double dy = altar.Y - gate.Y;
+                double len = Math.Sqrt(dx * dx + dy * dy);
+                if (len > 1)
+                    gate = (gate.X + (int)(dx / len * 25), gate.Y + (int)(dy / len * 25));
                 float facing = (float)Math.Atan2(altar.Y - gate.Y, altar.X - gate.X);
                 // A Spirit Beast (Farrul, Saqawal, Fenumus, Craiceann) is released as the unique it is in its own arena.
                 var rarity = Monsters.Find(beast.Variety.ToString())?.Id.Contains("SpiritBoss", StringComparison.Ordinal) == true
@@ -1415,8 +1421,8 @@ public static class BestiaryAltar
         }
     }
 
-    /// <summary>Active (closed/blocked, Transitionable 2) during a ritual and idle (unblocked, state 1) otherwise; each
-    /// fixture is updated in place with BlockageUpdate (0x01c6) and a Transitionable 0x02bc update.</summary>
+    /// <summary>Active during a ritual and idle otherwise. The arena gate closes/blocks for a ritual while the four
+    /// spawner cages open so released beasts can leave (they spawn behind ArenaSpawnerGate fixtures).</summary>
     static async Task SetArenaGates(Player player, Altar altar, bool closed)
     {
         altar.GatesActive = closed;
@@ -1427,20 +1433,21 @@ public static class BestiaryAltar
             var f = MenagerieFixtures[i];
             uint id = altar.FixtureIds[i];
             if (id == 0) continue;
+            bool gateClosed = closed && f.Type != ArenaSpawnerGateType;
             if (f.Blockage)
             {
                 foreach (var c in clients)
                 {
-                    if (closed) c.SetBlocker(id, f.X, f.Y, f.Blocker);
+                    if (gateClosed) c.SetBlocker(id, f.X, f.Y, f.Blocker);
                     else c.RemoveBlocker(id);
                 }
-                var blockage = InstanceEntities.BlockageUpdate(id, closed);
+                var blockage = InstanceEntities.BlockageUpdate(id, gateClosed);
                 await SendShared(player, clients, blockage,
-                    $"0x01c6 Menagerie {f.Type.Split('/')[^1]} 0x{id:x} {(closed ? "blocks" : "opens")}");
+                    $"0x01c6 Menagerie {f.Type.Split('/')[^1]} 0x{id:x} {(gateClosed ? "blocks" : "opens")}");
             }
-            var transition = InstanceEntities.TransitionableUpdate(id, f.TransitionIndex, (byte)(closed ? 2 : 1));
+            var transition = InstanceEntities.TransitionableUpdate(id, f.TransitionIndex, (byte)(gateClosed ? 2 : 1));
             await SendShared(player, clients, transition,
-                $"0x02bc Menagerie {f.Type.Split('/')[^1]} 0x{id:x} state {(closed ? 2 : 1)}");
+                $"0x02bc Menagerie {f.Type.Split('/')[^1]} 0x{id:x} state {(gateClosed ? 2 : 1)}");
         }
     }
 
