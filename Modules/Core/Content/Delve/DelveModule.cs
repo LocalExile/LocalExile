@@ -672,20 +672,32 @@ public sealed partial class DelveModule : IModule
             if (!_states.TryGetValue(PlayerOf(player), out var state)) return false;
             var world = WorldOf(PlayerOf(player));
             if (player.Layout.Id == MineId
-                && player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition is { Model: { } model } gate
-                && (model.Contains("foothills_DelveEntrance01", StringComparison.OrdinalIgnoreCase)
-                    || model.Contains("delvemine_areatransition", StringComparison.OrdinalIgnoreCase)))
+                && player.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition is { } gate
+                && (gate.Model is { } model
+                    ? (model.Contains("foothills_DelveEntrance01", StringComparison.OrdinalIgnoreCase)
+                        || model.Contains("delvemine_areatransition", StringComparison.OrdinalIgnoreCase))
+                    : gate is
+                    {
+                        Type: AreaTransitionObject.MetadataPath,
+                        SourceType: AreaTransitionObject.MetadataPath,
+                        Kind: 1,
+                        TeleportTo: not null,
+                        TeleportNumber: null,
+                        Feature: null,
+                        LayoutDisabled: false,
+                    } && gate.DestinationHash16 == player.Layout.Hash))
             {
+                string label = gate.Model ?? "delvemine_areatransition";
                 if (await world.WalkUpTo(gate.GridX, gate.GridY, ObjectReach, at) && module.Lifetime.IsActive && Current(player)
                     && player.PendingTransfer is null && player.PlayerLife > 0 && !player.Character.HardcoreDeathRecorded
                     && player.Layout.AreaTransitions.Any(t => t.Id == use.TargetId && ReferenceEquals(t.Transition, gate)))
                 {
                     int action = player.ActionCount;
                     var target = global::Game.GateArrival(player.Layout, gate);
-                    ScheduleDelveTravel(module, player, state, model, async () =>
+                    ScheduleDelveTravel(module, player, state, label, async () =>
                     {
                         if (player.ActionCount != action || !player.Layout.AreaTransitions.Any(t => t.Id == use.TargetId && ReferenceEquals(t.Transition, gate))) return;
-                        await LocalDelveTeleport(module, player, target, model, action);
+                        await LocalDelveTeleport(module, player, target, label, action);
                     });
                 }
                 return true;
@@ -1325,7 +1337,6 @@ public sealed partial class DelveModule : IModule
         if (context.AreaId != MineId) return false;
         const string hubModelSuffix = "foothills_DelveEntrance01_area_transition.ao";
         const string mineModelSuffix = "delvemine_areatransition_v01_01_area_transition.ao";
-        const string mineModel = "Metadata/Terrain/Mountain/Mines/Features/Delve/delvemine_areatransition_v01_01_area_transition.ao";
         var hubGate = context.Exits.FirstOrDefault(e => e.Object.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true);
         var mineGate = context.Exits.FirstOrDefault(e => e.Object.Model?.EndsWith(mineModelSuffix, StringComparison.OrdinalIgnoreCase) == true);
         if (hubGate is null && mineGate is null) return false;
@@ -1364,12 +1375,14 @@ public sealed partial class DelveModule : IModule
         if (hubGate is not null && mineGate is null && fallback is { } mine
             && context.Placed.FirstOrDefault(t => t.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true) is { } placedHub)
         {
-            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash, mineModel, Type: AreaTransitionObject.MetadataPath)
+            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash,
+                Model: null, Type: AreaTransitionObject.MetadataPath)
             {
                 TeleportTo = (placedHub.GridX, placedHub.GridY), Kind = 1,
                 SourceType = AreaTransitionObject.MetadataPath,
             });
-            context.Notes.Add($"{mineModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): synthetic mine-side pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
+            context.Notes.Add($"synthetic mine-side transition at ({mine.X}, {mine.Y}): "
+                + $"pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
         }
         return false;
     }
