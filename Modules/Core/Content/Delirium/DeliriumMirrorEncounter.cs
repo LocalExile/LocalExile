@@ -399,7 +399,7 @@ public sealed class DeliriumMirrorEncounter
             // character of level 72+ in an area below 65 (poewiki Delirium).
             if (!global::Game.AllowsRandomLeagueEncounters(request.Area, id, request.Map)
                 || ServerLevels.AreaLevel(id) < 65 && InGame.Keys.FirstOrDefault(p => !p.Closed
-                    && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase)) is { Pools.Level: >= 72 })
+                    && Saves.SaveNames.Equals(CharacterName(p), request.Character)) is { Pools.Level: >= 72 })
                 return null;
         }
         else if (!DeliriumScarabs.Eligible(request.Area, stats) || S(Stat.MapAreaUnderlevelled) > 0) return null;

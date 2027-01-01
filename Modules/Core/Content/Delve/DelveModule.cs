@@ -152,7 +152,7 @@ public sealed partial class DelveModule : IModule
     }
 
     readonly ConditionalWeakTable<IPlayer, State> _states = new();
-    readonly ConcurrentDictionary<string, (ushort Area, ulong Instance)> _lastWorldArea = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, (ushort Area, ulong Instance)> _lastWorldArea = new(Saves.SaveNames);
 
     /// <summary>Only towns, the player's own hideout, and waypoint campaign areas can be saved as a Delve return
     /// destination — never maps, pinnacle boss recipes, Labyrinth areas, Delve areas, or another player's hideout.</summary>

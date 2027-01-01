@@ -1355,7 +1355,7 @@ static class PortalsFeature
     {
         if (instance == 0) return [];
         var list = new List<(string Owner, OpenPortal Portal, bool ToHideout)>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { exclude };
+        var seen = new HashSet<string>(Saves.SaveNames) { exclude };
         foreach (var kv in MapTownPortals)
             if (kv.Value.Area == area && kv.Value.Instance == instance && seen.Add(kv.Key))
                 list.Add((kv.Key, kv.Value, true));

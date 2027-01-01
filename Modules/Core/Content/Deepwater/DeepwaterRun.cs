@@ -146,7 +146,7 @@ internal sealed class DeepwaterRun
     public readonly List<DeepwaterLoot.Thing> Things = [];
     public int Sulphur { get; set; }
     public int SulphurCap { get; set; }
-    public readonly Dictionary<string, int> GoldenLanterns = new(StringComparer.OrdinalIgnoreCase);
+    public readonly Dictionary<string, int> GoldenLanterns = new(Saves.SaveNames);
     /// <summary>The lanterns whose light collected Sulphur (their StateMachine keeps <c>collected_resource</c> = 1).</summary>
     public readonly HashSet<uint> Flared = [];
 

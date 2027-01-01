@@ -48,7 +48,7 @@ internal static class DeepwaterEncounters
         public HashSet<uint> Guards { get; } = [];
         public List<AreaPopulation.Spawn> Pending { get; } = [];
         /// <summary>The characters who opened it (one buff grant per instance and character: DeepwaterBuffs).</summary>
-        public HashSet<string> Granted { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Granted { get; } = new(Saves.SaveNames);
         /// <summary>A Coral Nest whose coral has shattered (its chest is created with <c>buff</c> 1, the shatter's end).</summary>
         public bool Shattered { get; set; }
         /// <summary>Who started it: a Coral Nest opens itself when its guards are dead, and the buff is theirs.</summary>

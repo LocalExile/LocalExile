@@ -381,7 +381,7 @@ static class FriendsFeature
             return;
         }
         if (ReferenceEquals(target, player)
-            || string.Equals(CharacterName(target), CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(CharacterName(target), CharacterName(player)))
         {
             if (player.Commands is { } reply) await reply.Reply("You cannot invite yourself to your hideout.");
             return;
@@ -447,7 +447,7 @@ static class FriendsFeature
             return;
         }
         if (ReferenceEquals(target, player)
-            || string.Equals(CharacterName(target), CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(CharacterName(target), CharacterName(player)))
         {
             if (player.Commands is { } reply) await reply.Reply("You cannot challenge yourself to a duel.");
             return;

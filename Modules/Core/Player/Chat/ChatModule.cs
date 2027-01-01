@@ -38,7 +38,7 @@ public sealed class ChatModule : IModule
 sealed class ChatService : IDisposable
 {
     readonly ChatServer _local = new(IPAddress.Loopback, 0);
-    readonly ConcurrentDictionary<string, ChatSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
+    readonly ConcurrentDictionary<string, ChatSession> _sessions = new(Saves.SaveNames);
     readonly ConcurrentDictionary<Player, ConcurrentDictionary<byte, Item>> _linked = new();
     readonly ConcurrentDictionary<Player, ConcurrentDictionary<byte, string>> _namedLinks = new();
     static Dictionary<uint, string> MtxNames = [];
@@ -299,7 +299,7 @@ sealed class ChatService : IDisposable
             ?? (_sessions.TryGetValue(toCharacter, out var session) && session.Player is { Closed: false, LeavingArea: false }
                 ? session.Player
                 : InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-                    && string.Equals(CharacterName(c), toCharacter, StringComparison.OrdinalIgnoreCase)));
+                    && Saves.SaveNames.Equals(CharacterName(c), toCharacter)));
         if (target is not { Closed: false, LeavingArea: false, Connection.Outbox: { } outbox }) return;
         if (IsIgnored(target, responder.Character.Account ?? fromCharacter)) return;
         try

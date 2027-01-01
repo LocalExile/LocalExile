@@ -63,7 +63,7 @@ public sealed partial class MercenaryModule
     /// <summary>The encounters <see cref="PlanTerrain"/> decided, by character and area, until <see cref="Place"/> takes them.</summary>
     static readonly ConcurrentDictionary<(string Character, ushort Area), Plan> Plans = new();
 
-    static (string, ushort) PlanKey(string character, ushort area) => (character.ToLowerInvariant(), area);
+    static (string, ushort) PlanKey(string character, ushort area) => (character, area);
 
     /// <summary>Decides whether an instance holds a mercenary encounter, honoring retail 3.29 Act 3+ campaign rules, Warrant
     /// calls, map chances, and <see cref="GameEvents.EncounterSpawn"/> overrides (for Phase 2 mods), and picks its class.</summary>
@@ -127,7 +127,7 @@ public sealed partial class MercenaryModule
         if (MercenaryTables.PluginId is not { } plugin || MercenaryTables.AreaIdOf(request.Area) is not { Length: > 0 } areaId
             || MercenaryTables.IsTownOrHideout(areaId) || !AllowsRandomLeagueEncounters(request.Area, areaId, request.Map)) return null;
         var player = InGame.Keys.FirstOrDefault(p => !p.Closed
-            && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+            && Saves.SaveNames.Equals(CharacterName(p), request.Character));
         if (player is null) return null;
         byte level = request.Map is { Area.Level: > 0 } map ? (byte)Math.Clamp(map.Area.Level, 1, 100)
             : (byte)Math.Clamp(MercenaryTables.AreaOf(areaId)?.AreaLevel ?? 1, 1, 100);

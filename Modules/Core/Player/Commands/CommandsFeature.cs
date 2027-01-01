@@ -158,10 +158,10 @@ public static class CommandsFeature
         var onlineByName = InGame.Keys
             .Where(c => c.Listed && !c.Closed && !c.LeavingArea
                 && string.Equals(string.IsNullOrWhiteSpace(c.Character.League) ? "Standard" : c.Character.League, league, StringComparison.OrdinalIgnoreCase))
-            .GroupBy(CharacterName, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            .GroupBy(CharacterName, Saves.SaveNames)
+            .ToDictionary(g => g.Key, g => g.First(), Saves.SaveNames);
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(Saves.SaveNames);
         var entries = new List<(string Name, int Level, string Class, uint Exp, bool Dead)>();
         foreach (var s in CharacterSaves.TopLeagueCharacters(league, limit))
         {

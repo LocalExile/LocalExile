@@ -331,7 +331,7 @@ public static partial class Game
     }
 
     static string AnimatedGuardianDeathKey(Player player) =>
-        "Game.AnimatedGuardianDeath:" + CharacterName(player).ToUpperInvariant();
+        "Game.AnimatedGuardianDeath:" + CharacterName(player);
 
     static void RecordAnimatedGuardianDeath(Player player)
     {

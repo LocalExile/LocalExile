@@ -43,7 +43,7 @@ static class ChatPresence
 
     readonly record struct State(bool Afk, string AfkMessage, bool Dnd, string DndMessage, string? AutoReply);
 
-    static readonly ConcurrentDictionary<string, State> Table = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, State> Table = new(Saves.SaveNames);
 
     public static bool IsActionPacket(ushort id) => ActionPackets.Contains(id);
 
@@ -144,7 +144,7 @@ static class ChatPresence
         await Task.Delay(TransferGrace);
         if (leavingRef.TryGetTarget(out var leaving) && !leaving.Closed) return;
         if (InGame.Keys.Any(p => !ReferenceEquals(p, leaving) && !p.Closed
-            && string.Equals(CharacterName(p), name, StringComparison.OrdinalIgnoreCase)))
+            && Saves.SaveNames.Equals(CharacterName(p), name)))
             return;
         Table.TryRemove(name, out _);
     }

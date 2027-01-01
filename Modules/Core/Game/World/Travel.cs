@@ -1436,7 +1436,7 @@ public static partial class Game
             return;
         }
         if (ReferenceEquals(target, player)
-            || string.Equals(CharacterName(target), CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(CharacterName(target), CharacterName(player)))
         {
             await WarpToHideout(player, why);
             return;

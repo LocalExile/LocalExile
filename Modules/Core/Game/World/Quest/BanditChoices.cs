@@ -926,7 +926,7 @@ public static partial class BanditChoices
         {
             var liveParty = new HashSet<string>(
                 members.Where(m => m.HasClient && !m.Closed && !ReferenceEquals(m, exclude)).Select(CharacterName),
-                StringComparer.OrdinalIgnoreCase);
+                Saves.SaveNames);
             ulong instanceNumber = anchor.InstanceNumber;
             session.Participants.RemoveAll(p => p.State == InstanceNpcs.VoteStateWaitingToEnterArea
                 && !liveParty.Contains(p.CharacterName)

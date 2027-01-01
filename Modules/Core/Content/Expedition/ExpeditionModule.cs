@@ -509,7 +509,7 @@ public sealed class ExpeditionModule : IModule
         try
         {
             var online = InGame.Keys.FirstOrDefault(p => !p.Closed
-                && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+                && Saves.SaveNames.Equals(CharacterName(p), request.Character));
             if (online is not null)
                 return !online.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf);
             if (CharacterSaves.AccountOf(request.Character) is { } account)

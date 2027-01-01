@@ -67,7 +67,7 @@ public static partial class Game
     // auras' does (CharacterSaves.ActiveAuras), and is re-admitted in the next area. A new Player object starts every
     // area, so this is kept by character name.
     static readonly System.Collections.Concurrent.ConcurrentDictionary<string, List<(string EffectId, CraftedAspectSlot Slot)>>
-        RememberedAspects = new(StringComparer.OrdinalIgnoreCase);
+        RememberedAspects = new(Saves.SaveNames);
     static readonly RuleTable<SpawnedMonster, SolarisExposureState> SolarisExposures = new();
     static volatile bool AnySolarisExposureActive;
     static volatile bool AnyLunarisAspectActive;
