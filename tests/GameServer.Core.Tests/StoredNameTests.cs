@@ -1,4 +1,5 @@
 using GameServer.Core.Accounts;
+using GameServer.Core.Chat;
 using GameServer.Storage;
 
 namespace GameServer.Core.Tests;
@@ -93,6 +94,23 @@ public sealed class StoredNameTests : IDisposable
                 "SELECT group_concat(name, ',') FROM (SELECT name FROM character_saves ORDER BY id)");
             return c.ExecuteScalar();
         }));
+    }
+
+    [Fact]
+    public void Whisper_reaches_only_the_named_member()
+    {
+        var hub = new ChatHub();
+        var got = new List<string>();
+        ChatMember Enter(string name) => hub.Enter(name, f => got.Add($"{name}: {f.Type} {f.Name}"))!;
+        ChatMember upper = Enter("Лада"), lower = Enter("лада"), from = Enter("Third");
+        Assert.Equal(("Лада", "лада"), (upper.Name, lower.Name));
+
+        hub.Handle(from, new ChatFrame(ChatFrame.Whisper, "лада", Text: "hi"));
+        Assert.Equal([$"лада: {ChatFrame.Whisper} Third", $"Third: {ChatFrame.Whispered} лада"], got);
+        got.Clear();
+        hub.Leave(lower);
+        hub.Handle(from, new ChatFrame(ChatFrame.Whisper, "лада", Text: "hi"));
+        Assert.Equal([$"Third: {ChatFrame.Offline} лада"], got);
     }
 
     // Auth and the dev host can have the file open at once. Each round starts both at the same time.
