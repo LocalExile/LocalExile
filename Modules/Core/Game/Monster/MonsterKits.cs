@@ -84,7 +84,9 @@ public static class MonsterKits
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
                 && effect != Game.MonsterRejuvenationTotemEffect
             || (BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0
-                && !MonsterSkills.TargetsMonsterAlly(effect)) || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
+                && !MonsterSkills.TargetsMonsterAlly(effect))
+            || BossKits.IsMissingContactAnimationPool(catalog, variety, effect)
+            || BossKits.IsMissingTransitionable(variety, effect))
             return true;
         if ((effect != EyeSpawnerFleshCall && catalog.HasType(effect, "Triggered")) || catalog.HasType(effect, "RemoteMined"))
             return true;
