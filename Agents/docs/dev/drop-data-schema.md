@@ -50,7 +50,7 @@ sources, Ziggurat Catarina's Nook's Crown boss-pool row, retired Delirium Orbs a
 `*_drop_pools_329_audit.sql` (switches off what 3.29 cannot give), and `*_volatile_vaal_orb_sources.sql`,
 `*_heist_marker_map_drops.sql` and `*_unique_drop_source_audit.sql`. Their stock/opt-in custom-policy split
 (owner-directed
-legacy drops live in the opt-in LocalExile-Mods `legacydrops` mod, not world.db) are documented in the
+legacy drops live in the opt-in LocalExile-Mods `legacydrops` mod, not world.db) is documented in the
 [loot parity checklist](../game/loot-parity-checklist.md#pending-world-sql-scope-and-checks);
 nothing is read from the docs.
 The counts below are the rows of a world.db built from `sql/` (base, then the update files, then the pending files):

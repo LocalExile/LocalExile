@@ -370,16 +370,11 @@ public static partial class Game
         bool corpseDestroyed = destroyCorpse && !monster.Ailments.Shattered && DestroyHitKillCorpseLocked(player, victimId, monster);
         if (corpseDestroyed)
         {
-            // Same as the projectile site: the player's projectile queue drops its item once the player leaves,
-            // so send on the area frame and re-select a viewer still in the area (#2771).
+            // Same as the projectile site: re-select a viewer still in the area (#2771).
             var corpseArea = player.Area;
             var corpseInstance = player.Instance;
-            AreaFrames.Start(async () =>
+            StartPastDeparture(async () =>
             {
-                // Not the killer's updates or queue guard: they must not drop sends meant for who is still here.
-                AreaUpdateContext.Value = null;
-                Program.ActingPlayer.Value = null;
-                Program.ProjectileOutputGuard.Value = null;
                 if (!CurrentGameRules) return;
                 bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
                 if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
@@ -409,7 +404,7 @@ public static partial class Game
         if (ShatterCorpseLocked(player, victimId, monster))
         {
             var (area, instance, epoch) = (player.Area, player.Instance, player.ProjectileEpoch);
-            ProjectilesFor(player).EnqueueLater(() => SendShatter(player, victimId, monster, at, area, instance, epoch));
+            StartPastDeparture(() => SendShatter(player, victimId, monster, at, area, instance, epoch));
         }
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);

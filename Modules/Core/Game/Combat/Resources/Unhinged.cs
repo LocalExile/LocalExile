@@ -206,6 +206,32 @@ public static partial class Game
         });
     }
 
+    // Sends a kill's corpse change on the area frame. The killer's projectile queue drops its items once the killer
+    // leaves (ProjectileEpoch++), which would leave the corpse on the screens of those still in the area.
+    static void StartPastDeparture(Func<Task> send) =>
+        AreaFrames.Start(async () =>
+        {
+            // Not the killer's updates or queue guard: they must not drop sends meant for who is still here.
+            AreaUpdateContext.Value = null;
+            Program.ActingPlayer.Value = null;
+            Program.ProjectileOutputGuard.Value = null;
+            await send();
+        });
+
+    // A consumed corpse leaves through the killer, or through another player still in the area (as DeathBursts does).
+    static void RemoveCorpsePastDeparture(Player killer, uint id, string log)
+    {
+        var area = killer.Area;
+        var instance = killer.Instance;
+        StartPastDeparture(async () =>
+        {
+            if (!CurrentGameRules) return;
+            bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
+            if (DeathBursts.Actor(killer, instance?.PlayersExcept(killer.Id) ?? [], Here) is { } viewer)
+                await SendWorldRemoval(viewer, id, log);
+        });
+    }
+
     public static Task PublishUnhingedCorpseDestruction(Player player, uint id, SpawnedMonster m, bool committed)
     {
         if (!committed) return Task.CompletedTask;

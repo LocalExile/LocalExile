@@ -225,7 +225,7 @@ static partial class QuestobjectsRules
             if (LiveAreaPlayer(carrier, instance) is not { } live) return true;
             await SendWorldRemoval(live, oldId, null);
             await SendIzaroChest(live, chest, "opened");
-            if (!trinket) await DropIzaroChestLoot(live, chest);
+            if (!trinket && LiveAreaPlayer(live, instance) is { } dropper) await DropIzaroChestLoot(dropper, chest);
             return true;
         }
         finally
@@ -264,6 +264,7 @@ static partial class QuestobjectsRules
 
     static readonly string[] LabUniques = ["Death's Door", "The Scales of Justice", "Steelworm", "Unyielding Flame", "Winds of Change", "Xirgil's Crank"];
 
+    // As the keys below: everything is on the ground before the first is shown.
     static async Task DropIzaroChestLoot(Player player, IzaroChest chest)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
@@ -272,14 +273,15 @@ static partial class QuestobjectsRules
         var drops = DropsFor(player);
         var rolled = RollIzaroTreasure(player, chest.Type, level, rng);
         if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 1, increasedRarity: 0, quantityFactor: 1) is { } gold) rolled.Add(gold);
+        List<(uint Id, WorldItemObject Item, string Log)> placed = [];
         foreach (var drop in ItemDrops.Stacked(rolled))
         {
             var at = player.Layout.Near((chest.X + rng.Next(-3, 4), chest.Y + rng.Next(-3, 4)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
-            uint id = player.Instance.Ground.Add(ground, player);
             string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
-            await SendGroundItem(player, id, ground, $"Izaro's Treasure drops {name}", justDropped: true);
+            placed.Add((player.Instance.Ground.Add(ground, player), ground, $"Izaro's Treasure drops {name}"));
         }
+        await PresentDrops(player, placed);
     }
 
     // Izaro's last trial: his Treasure Keys fall where the winner stands. Everything is on the ground before the first
