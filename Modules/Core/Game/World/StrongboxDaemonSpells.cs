@@ -702,7 +702,11 @@ public static partial class MapStrongboxes
                     uint effectId = runner.TakeObjectId();
                     var shownIn = runner.Instance;
                     _ = SendWorldCreate(runner, effectId, () => InstanceEntities.CreateObject(effectId, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                        new EffectObject(at.X, at.Y, vortexArt) { Scale = artScale }.Blob()), null,
+                        new EffectObject(at.X, at.Y, vortexArt)
+                        {
+                            Scale = artScale, Flags0 = EffectObject.FixedRotation,
+                            AnimatedFlags = 9, AnimationId = VaalBladeVortexStartClip,
+                        }.Blob()), null,
                         afterCreation: () => [InstanceProtocol.EnterWakeZone(effectId)]);
                     // The skill's own increased critical strike chance (+100%), which the player's gem gets from its stats:
                     // the monster hit path reads it off the attack only.
@@ -718,6 +722,7 @@ public static partial class MapStrongboxes
                     // The vortex's spot, with its fraction of a cell; it hits and is drawn at the nearest cell.
                     var pos = new ProjectileVector(at.X, at.Y);
                     double start = AreaTime(runner);
+                    bool looping = false;
                     try
                     {
                     // The first tick is due one interval after the cast, as for the player's own Vaal Blade Vortex.
@@ -729,6 +734,26 @@ public static partial class MapStrongboxes
                         // duration just ends.
                         if (AreaTime(current) >= deadline + stepSeconds) continue;
                         if (!SourceLive()) break;
+                        if (!looping && AreaTime(current) - start >= VaalBladeVortexStartSeconds)
+                        {
+                            try
+                            {
+                                looping = await SendWorldRecord(current, effectId,
+                                    () => InstanceProtocol.AnimationUpdate(effectId, 0, VaalBladeVortexLoopClip, 1),
+                                    null, still: SourceLive);
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException
+                                || !stopping.IsCancellationRequested)
+                            {
+                                Console.WriteLine(
+                                    $"[map-content] strongbox daemon {skill} vortex loop on {current.Id} failed: "
+                                    + $"{ex.GetType().Name}: {ex.Message}");
+                            }
+                            if (Runner() is not { } nextRunner) break;
+                            current = nextRunner;
+                            if (AreaTime(current) >= deadline + stepSeconds) continue;
+                            if (!SourceLive()) break;
+                        }
                         // First the walk to this tick's spot, so the art has arrived there when the tick hits, as the
                         // player's own Vaal Blade Vortex does.
                         var next = SeekVortexSpot(current, pos, stepSeconds, VaalBladeVortexSeekRange, VaalBladeVortexSeekSpeed);
@@ -1427,6 +1452,7 @@ public static partial class MapStrongboxes
     {
         double bestDist = double.MaxValue;
         var next = pos;
+        var session = ProjectilesFor(source);
         foreach (var p in Members(source).Where(c => c.Connection.PlayerSent && c.PlayerLife > 0
             && c.PendingTransfer is null && !c.Paused && !InGracePeriod(c)))
         {
@@ -1435,12 +1461,12 @@ public static partial class MapStrongboxes
             var direction = aim - pos;
             double length = direction.Length;
             if (length > seekRange || length >= bestDist) continue;
-            if (ProjectilesFor(source).TraceTerrain(pos, aim) is not null) continue;
-            var step = length == 0 ? pos : pos + direction.Unit * Math.Min(length, seekSpeed * stepSeconds);
-            var cell = Cell(step);
-            if (!source.Layout.WalkableFor(cell.X, cell.Y, 0) || source.Barrier.Contains(cell)) continue;
+            if (session.TraceTerrain(pos, aim) is not null) continue;
+            double move = Math.Min(length, seekSpeed * stepSeconds);
+            var step = length == 0 ? pos : TryStepVaalBladeVortex(source, session, pos, direction.Unit, move);
+            if (step is not { } chosen) continue;
             bestDist = length;
-            next = step;
+            next = chosen;
         }
         return next;
     }
