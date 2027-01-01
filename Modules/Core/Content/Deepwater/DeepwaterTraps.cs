@@ -86,7 +86,9 @@ internal static class DeepwaterTraps
             if (!await global::Game.SendWorldCreate(player, trap.Id, InstanceEntities.CreateObject(trap.Id,
                     InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
                     $"0x02bb Allflame {trap.Kind.Name} 0x{trap.Id:x} at ({trap.X}, {trap.Y})")) continue;
-            await global::Game.SendWorldRecord(player, trap.Id, InstanceProtocol.EnterWakeZone(trap.Id), null);
+            // A removal during the create found no view of this player's yet, so it is sent here.
+            if (trap.Gone) await global::Game.SendWorldRemoval(player, trap.Id, null);
+            else await global::Game.SendWorldRecord(player, trap.Id, InstanceProtocol.EnterWakeZone(trap.Id), null);
         }
     }
 

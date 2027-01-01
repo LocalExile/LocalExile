@@ -155,7 +155,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
      Blessing altars left: live checks of the other stat effects, a stat after a reload,
-     co-op and the orb change.
+     another player's Blessing on a party frame or name bar, and the orb change.
      Also left: calibrating their guessed spawn weights and placement.
      Not built: the combinations that also empower, and mercenaries' Blessings.
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, shrines, and brine coral
