@@ -296,7 +296,8 @@ internal static class DeepwaterLoot
     }
 
     /// <summary>Sends to each live member that <paramref name="takes"/> it, under that member's view (a record about
-    /// its own copy of an object); a member's failed send does not stop the others'.</summary>
+    /// its own copy of an object); a member's disconnect does not stop the others' (any other failure is thrown).
+    /// </summary>
     internal static async Task SendOwn(IEnumerable<Player> members, Func<Player, bool> takes, string what,
         Action<string> log,
         Func<Player, Task> send)
@@ -309,7 +310,7 @@ internal static class DeepwaterLoot
                 if (member.Closed || member.LeavingArea || !takes(member)) continue;
                 Program.ViewOf.Value = member;
                 try { await send(member); }
-                catch (Exception ex) when (ex is not OutOfMemoryException)
+                catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, member))
                 { log($"{CharacterName(member)}: Allflame {what} failed: {ex.Message}"); }
             }
         }

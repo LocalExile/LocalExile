@@ -129,12 +129,13 @@ internal static class DeepwaterTraps
         module.Log($"{CharacterName(player)}: Allflame {due.Kind.Name} at ({due.X}, {due.Y}) set off");
         run.After(now + ArmingSeconds, async ticking =>
         {
+            if (Over(run)) return;
             run.After(AreaTime(ticking) + ContactSeconds, async landing =>
             {
                 run.After(AreaTime(landing) + DetonateSeconds - ContactSeconds, last =>
                 {
                     due.Gone = true;
-                    return ToMembers(module, last, due, "removal",
+                    return Over(run) ? Task.CompletedTask : ToMembers(module, last, due, "removal",
                         member => global::Game.SendWorldRemoval(member, due.Id, null));
                 });
                 await Explode(module, landing, run, due);
@@ -150,10 +151,13 @@ internal static class DeepwaterTraps
                 $"0x01b2 Allflame {trap.Kind.Name} 0x{trap.Id:x} clip {clip}"));
 
     // Each member has its own object of the trap (Show runs in that member's view), so a record about it goes to each
-    // under that view.
+    // who holds one, under that view; one still entering has none yet.
     static Task ToMembers(IModuleContext module, Player player, Trap trap, string step, Func<Player, Task> send) =>
-        DeepwaterLoot.SendOwn(DeepwaterLoot.Members(player).ToArray(), member => member.Instance == player.Instance,
+        DeepwaterLoot.SendOwn(DeepwaterLoot.Members(player).ToArray(),
+            member => member.Area.Delta.ViewerOf(trap.Id, member) is not null,
             $"{trap.Kind.Name} {step}", module.Log, send);
+
+    static bool Over(DeepwaterRun run) => run.Failed || run.Phase == DeepwaterRun.RunPhase.Ended;
 
     static bool Within((int X, int Y) at, Trap trap)
     {
@@ -175,7 +179,7 @@ internal static class DeepwaterTraps
     {
         var catalog = SkillsFor(player);
         int effect = catalog.EffectRow(trap.Kind.Effect);
-        if (effect < 0 || run.Failed || run.Phase == DeepwaterRun.RunPhase.Ended) return;
+        if (effect < 0 || Over(run)) return;
         byte level = (byte)Math.Clamp(run.Level, 1, 100);
         var native = GolemData.Skill(catalog, effect, level);
         int Get(uint stat) => native.Stats.GetValueOrDefault(stat);
@@ -198,10 +202,9 @@ internal static class DeepwaterTraps
             try
             {
                 await ArenaHazards.Hit(member, trap.Id, source, attack, pos => Within(pos, trap),
-                    () => !run.Failed && run.Phase != DeepwaterRun.RunPhase.Ended
-                        && ReferenceEquals(member.Instance, instance), minions, actorSource: false);
+                    () => !Over(run) && ReferenceEquals(member.Instance, instance), minions, actorSource: false);
             }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, member))
             { module.Log($"{CharacterName(member)}: Allflame {trap.Kind.Name} hit failed: {ex.Message}"); }
     }
 }

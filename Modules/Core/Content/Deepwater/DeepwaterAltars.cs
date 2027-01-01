@@ -172,15 +172,17 @@ internal static class DeepwaterAltars
             if (held.Wearer is not { } wearer || !wearer.TryGetTarget(out var player) || player.Closed) continue;
             // The unload runs off the area's thread.
             var area = player.Instance.World.Area;
-            void Run(GameArea world) => _ = EndUnloaded(module, player);
+            void Run(GameArea world) => _ = EndUnloaded(module, player, world, held);
             if (area.Driven && !area.Owned) area.Defer(Run);
             else Run(area);
         }
     }
 
-    static async Task EndUnloaded(IModuleContext module, Player player)
+    // Runs in world's frame: a player who has left it meanwhile keeps nothing of it.
+    static async Task EndUnloaded(IModuleContext module, Player player, GameArea world, Held held)
     {
-        if (player.Closed) return;
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, world) || !held.In(player.Instance))
+            return;
         try
         {
             Changed(player);

@@ -939,6 +939,7 @@ public static class DeepwaterUpgrades
         }
         if (pulsedMask == 0)
         {
+            if (player.Closed || player.LeavingArea) return;
             await PlayerOf(player).Send(InstanceProtocol.PlaySoundEffect(0, Stage1CraftCueSound),
                 "0x01c9 Deepwater Stage 1 bench craft cue");
             return;
