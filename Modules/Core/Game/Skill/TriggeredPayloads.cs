@@ -603,7 +603,7 @@ public static partial class Game
                     .OrderBy(m => Dist(m.Walk.Position(now), aim)).ThenBy(m => m.ObjectId).FirstOrDefault();
                 if (target is not null)
                     ApplyCurseLocked(player, target, id, now, false, gem, playerStats, 0, 1,
-                            fromPlacement, endTrigger: doomBlast);
+                            fromPlacement);
             }
             else
             {

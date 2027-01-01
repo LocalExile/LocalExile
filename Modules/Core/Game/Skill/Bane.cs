@@ -167,15 +167,17 @@ public static partial class Game
         double curseMultiplier = Math.Max(0, 1 + Support(Stat.SupportBaneCurseEffectPlusPctFinal) / 100d);
         var loot = KillLootSupport.Read(gem.Stats);
         var chillStats = Get(Stat.EnemiesChilledByBaneAndContagion) != 0 ? MergeSkillStats(playerStats, gem.Stats) : null;
+        // The end trigger depends only on the hex gem, not on the monster, so build it once per hex before the loop.
+        var hexTriggers = hexes.Select(h => (Id: h.Item1, Hex: h.Item2, Trigger: DoomBlastForCastLocked(player, h.Item2))).ToList();
         foreach (var monster in player.Area.Monsters.Values)
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null || monster.NonTargetable
                 || Dist(monster.Walk.Position(now), centre) > radius) continue;
 
             int count = 0;
-            foreach (var (id, hex, _) in hexes)
-                ApplyCurseLocked(player, monster, id, now, false, hex, playerStats, addedEffect, curseMultiplier,
-                    endTrigger: DoomBlastForCastLocked(player, hex));
+            foreach (var t in hexTriggers)
+                ApplyCurseLocked(player, monster, t.Id, now, false, t.Hex, playerStats, addedEffect, curseMultiplier,
+                    endTrigger: t.Trigger);
             foreach (var (id, _, effect) in hexes)
                 if (monster.Curses.FindApplication(player.Id, effect, false) is { } applied
                     && applied.Skill == id && applied.Applied == now && !applied.Aura) count++;
