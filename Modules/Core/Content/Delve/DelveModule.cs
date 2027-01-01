@@ -1397,7 +1397,8 @@ public sealed partial class DelveModule : IModule
             cell = anchor;
             node = level.RoomObjects
                 .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
-                .Where(o => o.X >= cell.Value.X && o.X < cell.Value.X + 575 && o.Y >= cell.Value.Y && o.Y < cell.Value.Y + 575)
+                .Where(o => o.X >= cell.Value.X && o.X < cell.Value.X + 575
+                    && o.Y >= cell.Value.Y && o.Y < cell.Value.Y + 575)
                 .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
         }
         if (node is null)
@@ -1415,8 +1416,14 @@ public sealed partial class DelveModule : IModule
             for (int dy = -r; dy <= r && !found; dy++)
                 foreach (int dx in new[] { -r, r })
                 {
-                    if (WalkableCell(level, n.X + dx, preferredY + dy)) { point = (n.X + dx, preferredY + dy); found = true; break; }
-                    if (WalkableCell(level, n.X + dy, preferredY + dx)) { point = (n.X + dy, preferredY + dx); found = true; break; }
+                    if (WalkableCell(level, n.X + dx, preferredY + dy))
+                    {
+                        point = (n.X + dx, preferredY + dy); found = true; break;
+                    }
+                    if (WalkableCell(level, n.X + dy, preferredY + dx))
+                    {
+                        point = (n.X + dy, preferredY + dx); found = true; break;
+                    }
                 }
         // The chosen point may leave the start cell whose biome picked the model: the caller
         // then takes byte.MaxValue as "use the hub entrance model", not the biome-0 mine tileset.
