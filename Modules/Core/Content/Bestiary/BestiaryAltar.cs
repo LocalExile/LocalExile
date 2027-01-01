@@ -170,8 +170,8 @@ public static class BestiaryAltar
         await gate.WaitAsync();
         try
         {
-            if (!IsSyncGeneration(gen)) return;
-            RemoveSyncKeys(player);
+            if (unloaded || Volatile.Read(ref syncGeneration) == gen)
+                RemoveSyncKeys(player);
         }
         finally { gate.Release(); }
     }
@@ -668,6 +668,54 @@ public static class BestiaryAltar
             foreach (ulong id in ids) changed |= sentBeasts.Remove(id);
             if (changed) SaveSentBeasts(player, sentBeasts);
         }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>GameEvents.TransferFailed: reconciles stored beasts against <see cref="SentBeastsKey"/> for an
+    /// already-synced client so captures or removals skipped while <c>LeavingArea</c> was true reach the client
+    /// after a refused transfer.</summary>
+    internal static async Task ReconcileSynced(Player player)
+    {
+        if (unloaded || player.Closed) return;
+        int gen = Volatile.Read(ref syncGeneration);
+        var gate = SyncGateFor(player);
+        await gate.WaitAsync();
+        try
+        {
+            if (!IsSyncGeneration(gen) || !Current(player) || !IsSynced(player)) return;
+            var stored = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
+            var storedIds = stored.Select(b => b.Id).ToHashSet();
+            var sentBeasts = LoadSentBeasts(player);
+            var removed = sentBeasts.Where(id => !storedIds.Contains(id)).ToList();
+            var missing = stored.Where(b => !sentBeasts.Contains(b.Id)).ToList();
+            if (removed.Count == 0 && missing.Count == 0) return;
+            if (removed.Count > 0)
+            {
+                await Send(player, InstanceBestiary.RemoveBeasts([.. removed.Select(BestiaryCaptures.WireId)]),
+                    $"0x021c {removed.Count} beast(s) removed (transfer-failed reconcile)");
+                if (!IsSyncGeneration(gen)) return;
+                foreach (ulong id in removed) sentBeasts.Remove(id);
+                SaveSentBeasts(player, sentBeasts);
+            }
+            if (missing.Count > 0)
+            {
+                if (!IsSyncGeneration(gen) || !Current(player)) return;
+                BestiaryCaptures.RememberSpecies(player, missing);
+                await SendProgress(player);
+                if (!IsSyncGeneration(gen) || !Current(player)) return;
+                await Send(player, InstanceBestiary.Beasts([.. missing.Select(b => Wire(player, b))]),
+                    $"0x021b {missing.Count} beast(s) added (transfer-failed reconcile)");
+                if (IsSyncGeneration(gen) && player.Connection.PlayerSent && !player.Closed)
+                {
+                    foreach (var b in missing) sentBeasts.Add(b.Id);
+                    SaveSentBeasts(player, sentBeasts);
+                }
+            }
+        }
+        catch (Exception ex) when (IsOutputFailure(player, ex)) { }
         finally
         {
             gate.Release();
