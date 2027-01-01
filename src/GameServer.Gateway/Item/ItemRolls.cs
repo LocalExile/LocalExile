@@ -1318,7 +1318,7 @@ public sealed class ItemRolls
             if (kept[i].Section == ModSection.Explicit && catalog.Mods.ByHash(kept[i].Hash) is { } km)
                 Track(km);
         int keptCount = chosen.Count;
-        if (guaranteed is not null && guaranteed.CanGenerateWith(in baseTagBits, chosen)) Track(guaranteed);
+        if (guaranteed is not null && Fits(guaranteed) && guaranteed.CanGenerateWith(in baseTagBits, chosen)) Track(guaranteed);
         LoadCurrentPool();
 
         bool Fits(ModCatalog.Mod mod)
