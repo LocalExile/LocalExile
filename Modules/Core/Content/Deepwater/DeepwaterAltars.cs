@@ -179,7 +179,8 @@ internal static class DeepwaterAltars
     }
 
     // Runs in world's frame: a player who has left it meanwhile keeps nothing of it. One whose move is under way may
-    // stay after all, so the Blessings end for them too, only with no stats sent.
+    // stay after all, so the Blessings end for them too, with the stats left to the core: its handler for a failed
+    // move outlives this module.
     static async Task EndUnloaded(IModuleContext module, Player player, GameArea world, Held held)
     {
         if (player.Closed || !ReferenceEquals(player.Area, world) || !held.In(player.Instance))
@@ -188,7 +189,14 @@ internal static class DeepwaterAltars
         {
             Changed(player);
             Present(player, new byte[5]);
-            if (!player.LeavingArea) await DeepwaterBuffs.SendStats(player, "module unload");
+            if (player.LeavingArea)
+            {
+                // The equipment refresh recomputes the pools and speed and states the stats.
+                Interlocked.Exchange(ref player.PendingEquipmentRefresh, 1);
+                // The move may have failed while the refresh was being registered.
+                if (player.LeavingArea) return;
+            }
+            await DeepwaterBuffs.SendStats(player, "module unload");
         }
         catch (Exception e)
         { module.Log($"{CharacterName(player)}: Blessings of the Deep not ended on unload: {e.Message}"); }

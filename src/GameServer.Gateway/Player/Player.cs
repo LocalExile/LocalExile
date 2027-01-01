@@ -2987,7 +2987,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly List<BladefallTrarthusState> LingeringBladeSources = [];
     /// <summary>The hands' part of the player model last sent (Program.HandsKey): null until the area's first model.</summary>
     public string? ModelHands;
-    /// <summary>Equipment changed during departure. Survives a rules reload until the area resumes.</summary>
+    /// <summary>Equipment, or the stats of an unloaded module, changed during departure. Survives a rules reload until
+    /// the area resumes.</summary>
     public int PendingEquipmentRefresh;
     /// <summary>The flasks recovering life and mana (C→S 0x70), applied by the player tick.</summary>
     public Flasks.Effects FlaskEffects => flaskEffects ??= new() { AnyChanged = () => MarkStatsDirty(StatInput.FlaskEffects) };
