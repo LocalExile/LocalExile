@@ -1425,8 +1425,8 @@ public sealed partial class DelveModule : IModule
                         point = (n.X + dy, preferredY + dx); found = true; break;
                     }
                 }
-        // No walkable cell within 40 of the node: fall back to the node itself (the old last
-        // fallback of this method), and judge the hub-model test on the point returned.
+        // No walkable cell within 40 of the node: fall back to the node itself,
+        // and judge the hub-model test on the point returned.
         if (!found) point = (n.X, n.Y);
         // The chosen point may leave the start cell whose biome picked the model: the caller
         // then takes byte.MaxValue as "use the hub entrance model", not the biome-0 mine tileset.

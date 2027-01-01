@@ -1123,6 +1123,7 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   The native level includes a hub subarea as well as the mine rooms.
   In the Mine biome, arrival must use the mine's `delvemine_areatransition_v01_01_area_transition.ao`, not the
   copied hub gate. Outside that biome the gate uses the hub entrance model.
+  It also does so outside the start cell, or when the start cell has no node or cannot be read.
   That mine-side gate leads back to Delve_Hub; normal arrival places the character beside the matching return gate.
   Real-client checks covered hub entry, walking inside the mine and returning to the hub.
   Geometry still comes from the client's capture (`live.ps1 -Walkmaps`), not the server level generator.
