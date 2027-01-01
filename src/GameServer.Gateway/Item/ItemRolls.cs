@@ -1240,16 +1240,12 @@ public sealed class ItemRolls
             int sideTarget = sideCap <= 1 ? sideCap : Math.Min(sideCap, rng.Next(12) switch { < 8 => 1, < 11 => 2, _ => 3 });
             count = keptOther + Math.Min(sideCap, Math.Max(sideTarget, keptOnSide + 1));
         }
-        // A required-tag reforge must use the roll restrictions present before it removes the old explicits.
+        // A required-tag or metamod-aware reforge must respect roll restrictions present before it removes explicits.
         bool genNoAttack = false, genNoCaster = false;
-        if (requiredTag is not null)
+        if (requiredTag is not null || (respectMetamods && hasExplicit))
         {
             genNoAttack = origNoAttack;
             genNoCaster = origNoCaster;
-        }
-        else if (respectMetamods && hasExplicit && kept.Count > 0)
-        {
-            ReadMetacraftFlags(kept, out _, out _, out genNoAttack, out genNoCaster);
         }
         bool hasGenFilter = genNoAttack || genNoCaster;
         bool GenAllows(ModCatalog.Mod mod) =>
@@ -1318,7 +1314,11 @@ public sealed class ItemRolls
             if (kept[i].Section == ModSection.Explicit && catalog.Mods.ByHash(kept[i].Hash) is { } km)
                 Track(km);
         int keptCount = chosen.Count;
-        if (guaranteed is not null && Fits(guaranteed) && guaranteed.CanGenerateWith(in baseTagBits, chosen)) Track(guaranteed);
+        if (guaranteed is not null)
+        {
+            if (!Fits(guaranteed) || (hasGenFilter && !GenAllows(guaranteed))) return null;
+            if (Track(guaranteed)) LoadCurrentPool();
+        }
         LoadCurrentPool();
 
         bool Fits(ModCatalog.Mod mod)
