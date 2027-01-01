@@ -188,16 +188,19 @@ public static partial class Game
                 if (seen.Add(ch.Name)) candidates.Add(ch.Name);
         }
         if (candidates.Count == 0) return;
+        // A name listed in another case that no character here has any more is this character's, renamed.
+        bool Migrated(HashSet<string> names, string c) => names.Contains(c)
+            || names.Any(n => !seen.Contains(n) && string.Equals(n, c, StringComparison.OrdinalIgnoreCase));
 
         var stash = PersonalStashOf(player);
         var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), Saves.SaveNames);
-        var pending = candidates.Where(c => !migratedAlready.Contains(c)).ToList();
+        var pending = candidates.Where(c => !Migrated(migratedAlready, c)).ToList();
         if (pending.Count == 0) return;
 
         Saves.Atomically(() =>
         {
             var migrated = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), Saves.SaveNames);
-            var todo = pending.Where(c => !migrated.Contains(c)).ToList();
+            var todo = pending.Where(c => !Migrated(migrated, c)).ToList();
             if (todo.Count == 0) return;
 
             var completed = ReadCsvSet(stash.ModuleData("completed"), StringComparer.Ordinal);

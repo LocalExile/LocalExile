@@ -135,7 +135,7 @@ public sealed class LoginServerSession(AccountService accounts)
         lock (_activeCharacterLock)
         {
             if (selectionVersion is { } version && version != _selectionVersion
-                || !string.Equals(_characterName, name, StringComparison.OrdinalIgnoreCase)) return;
+                || !SaveNameComparer.Instance.Equals(_characterName, name)) return;
             _characterName = null;
             _characterId = null;
         }
@@ -274,7 +274,7 @@ public sealed class LoginServerSession(AccountService accounts)
         if (Session is null) return [];
         var c = accounts.CharacterOf(Session.AccountId, m.A.Trim());
         if (c is null) return [new U16Bool(ResultCharacterDoesNotExist, m.Flag)];
-        if (string.Equals(CharacterName, c.Name, StringComparison.OrdinalIgnoreCase)
+        if (SaveNameComparer.Instance.Equals(CharacterName, c.Name)
             || IsCharacterActive?.Invoke(c.Name) == true)
             return [new U16Bool(ResultCharacterNameInvalid, m.Flag)];
         string newName = m.B.Trim();
@@ -302,7 +302,7 @@ public sealed class LoginServerSession(AccountService accounts)
         var c = accounts.CharacterOf(Session.AccountId, name);
         if (c is null)
             return [new U16Message(DeleteCharacterResultId, ResultCharacterDoesNotExist)];
-        if (string.Equals(CharacterName, c.Name, StringComparison.OrdinalIgnoreCase)
+        if (SaveNameComparer.Instance.Equals(CharacterName, c.Name)
             || IsCharacterActive?.Invoke(c.Name) == true)
             return [new U16Message(DeleteCharacterResultId, ResultCharacterNameInvalid)];
         if (!accounts.DeleteCharacter(Session.AccountId, c.Id).Ok)
@@ -460,7 +460,7 @@ public sealed class LoginServerSession(AccountService accounts)
         var c = accounts.CharacterOf(Session.AccountId, rawName.Trim());
         if (c is null || c.HardcoreDeath?.PermanentlyDead == true)
             return [new U16Message(MigrateResultId, ResultCharacterDoesNotExist)];
-        if (string.Equals(CharacterName, c.Name, StringComparison.OrdinalIgnoreCase) || IsCharacterActive?.Invoke(c.Name) == true)
+        if (SaveNameComparer.Instance.Equals(CharacterName, c.Name) || IsCharacterActive?.Invoke(c.Name) == true)
             return [new U16Message(MigrateResultId, ResultLeagueDoesNotExist)];
         if (Leagues.FindLoaded(c.League) is not { Parent: { Length: > 0 } parentName } source
             || string.Equals(parentName, HardcoreDeathRules.VoidLeague, StringComparison.OrdinalIgnoreCase)

@@ -166,7 +166,7 @@ public static partial class Game
         // Pantheon, Upgrading). Otherwise the vessel, used up when the map opened, stays empty.
         if (run.PantheonSoul is { } soul)
         {
-            if (present.Any(c => string.Equals(CharacterName(c), run.Owner, StringComparison.OrdinalIgnoreCase)))
+            if (present.Any(c => Saves.SaveNames.Equals(CharacterName(c), run.Owner)))
                 await DeliverCapturedSouls(player, run.Owner, soul.VesselItemId);
             else
                 Console.WriteLine($"[gateway] {run.Owner} was not in {run.Area.Id}: the Divine Vessel captured no soul");

@@ -888,7 +888,7 @@ public static class DeepwaterCrafting
 
         bool ownsVats;
         lock (group.Gate) ownsVats = isHubOwner && group.Owner is not null
-            && group.Owner.Equals(modPlayer.Character, StringComparison.OrdinalIgnoreCase);
+            && Saves.SaveNames.Equals(group.Owner, modPlayer.Character);
         if (!ownsVats || clicked.Copy is null)
         {
             await DeepwaterLoot.EndAction(player);

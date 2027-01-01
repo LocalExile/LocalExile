@@ -178,7 +178,7 @@ public static class BlightChests
         var actor = DeathBursts.Actor(player, instance.PlayersExcept(player.Id), Here);
         Player[] present = [.. instance.PlayersExcept(player.Id).Prepend(player).Where(Here)];
         Player? Live(string? name) => name is null ? null
-            : Array.Find(present, p => string.Equals(p.Character.Name, name, StringComparison.OrdinalIgnoreCase));
+            : Array.Find(present, p => Saves.SaveNames.Equals(p.Character.Name, name));
         // each item is dropped by its killer while still here (ground allocation), else by whoever shows the burst, else
         // under the killer's name (the instance ground hands it to that character later, also when the shower's loot is
         // refused); a mod refusing loot to a present player keeps only that player's own items off the ground (a
@@ -186,7 +186,7 @@ public static class BlightChests
         // one at a time by many monsters falls as its stacks.
         var items = new List<(Item Item, object? By)>();
         var catalog = ItemsFor(player);
-        foreach (var group in banked.GroupBy(b => b.Killer ?? "", StringComparer.OrdinalIgnoreCase))
+        foreach (var group in banked.GroupBy(b => b.Killer ?? "", Saves.SaveNames))
         {
             string? killer = group.Key.Length == 0 ? null : group.Key;
             var by = BurstOwner(Live(killer), actor, killer, GameEvents.AllowsLoot);

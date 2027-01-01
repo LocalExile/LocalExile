@@ -461,8 +461,7 @@ public static class AstrolabesAndVaults
     static async Task AbandonShapedMap(Player observer, MapDevice.OpenMap map)
     {
         if (map.ContentData?.GetValueOrDefault(ShapedNodeKey) is not { } node) return;
-        var player = InGame.Keys.FirstOrDefault(p => !p.Closed &&
-            string.Equals(CharacterName(p), map.Owner, StringComparison.OrdinalIgnoreCase));
+        var player = InGame.Keys.FirstOrDefault(p => !p.Closed && Saves.SaveNames.Equals(CharacterName(p), map.Owner));
         var stash = player is not null ? PersonalStashOf(player) : OfflineStash(map.Owner);
         if (stash is null) return;
         var data = new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);

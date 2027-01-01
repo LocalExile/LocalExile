@@ -136,7 +136,12 @@ public static class GuildFeature
                 || string.Equals(AccountOf(c), name, StringComparison.OrdinalIgnoreCase)))
         ?? (Online.TryGetValue(NameKey(name), out var p) && !p.Closed && !p.LeavingArea && p.Listed ? p : null);
 
-    static bool TryFindMemberLocked(GuildState guild, string target, out string key, out SavedMember member)
+    // The client sends the member's exact name. A typed one may differ in case, so that is tried last.
+    static bool TryFindMemberLocked(GuildState guild, string target, out string key, out SavedMember member) =>
+        TryFindMemberLocked(guild, target, Saves.SaveNames, out key, out member)
+        || TryFindMemberLocked(guild, target, StringComparer.OrdinalIgnoreCase, out key, out member);
+
+    static bool TryFindMemberLocked(GuildState guild, string target, IEqualityComparer<string> names, out string key, out SavedMember member)
     {
         if (guild.Members.TryGetValue(target, out var exact))
         {
@@ -148,7 +153,7 @@ public static class GuildFeature
         SavedMember? orphanMember = null;
         foreach (var (k, m) in guild.Members)
         {
-            if (!string.Equals(m.Account, target, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!names.Equals(m.Account, target)) continue;
             if (!IsOrphanKey(k))
             {
                 key = k;
@@ -791,8 +796,8 @@ public static class GuildFeature
         var (actorKey, _, actor) = IdentityOf(player);
         string targetName = rawTarget.Trim();
         bool isSelf = targetName.Length == 0
-            || string.Equals(targetName, actor, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(targetName, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+            || Saves.SaveNames.Equals(targetName, actor)
+            || Saves.SaveNames.Equals(targetName, CharacterName(player));
 
         Player? kickedOnline = null;
         string removedAccount = "";
@@ -813,7 +818,7 @@ public static class GuildFeature
             {
                 error = "Account is not a member of this guild.";
             }
-            else if (isSelf)
+            else if (isSelf |= TryFindMemberLocked(guild, targetName, out string found, out _) && found == actorKey)
             {
                 guildId = gid;
                 wasMember = true;

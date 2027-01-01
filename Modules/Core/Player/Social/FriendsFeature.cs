@@ -52,10 +52,12 @@ static class FriendsFeature
 
     static Player? Connected(string name) => Online.TryGetValue(name, out var c) && !c.Closed && !c.LeavingArea ? c : null;
 
-    static Player? FindOnline(string name) =>
-        InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
-            && (string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c.Character.Account, name, StringComparison.OrdinalIgnoreCase)));
+    static Player? FindOnline(string name, IEqualityComparer<string>? names = null)
+    {
+        names ??= StringComparer.OrdinalIgnoreCase;
+        return InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed && !c.LeavingArea
+            && (names.Equals(CharacterName(c), name) || names.Equals(c.Character.Account, name)));
+    }
 
     static void PruneExpiredHideoutInvites(long nowTicks)
     {
@@ -132,15 +134,15 @@ static class FriendsFeature
             if (ignored.Count == 0) return false;
             if (ignored.Contains(senderAccountOrCharacter)) return true;
         }
-        var online = FindOnline(senderAccountOrCharacter);
+        var online = FindOnline(senderAccountOrCharacter, Saves.SaveNames);
         if (online?.Character.Account is { } onlineAcc)
             lock (ignored) return ignored.Contains(onlineAcc);
         DateTime now = DateTime.UtcNow;
         foreach (var kv in Moving)
         {
             if (now - kv.Value.Since < MovingGrace
-                && (string.Equals(kv.Key, senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(kv.Value.CharacterName, senderAccountOrCharacter, StringComparison.OrdinalIgnoreCase)))
+                && (Saves.SaveNames.Equals(kv.Key, senderAccountOrCharacter)
+                    || Saves.SaveNames.Equals(kv.Value.CharacterName, senderAccountOrCharacter)))
                 lock (ignored) return ignored.Contains(kv.Key);
         }
         return false;

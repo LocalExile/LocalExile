@@ -3,8 +3,8 @@ namespace GameServer.Core.Accounts;
 public interface IAccountStore
 {
     Account? FindAccount(string name);
-    /// <summary>Whether an account has this name in any case. New names that differ from it only by case, in any
-    /// alphabet, are refused.</summary>
+    /// <summary>Whether an account has this name under OrdinalIgnoreCase: a new name that differs from it only by case,
+    /// also beyond A-Z, is refused.</summary>
     bool AccountNameTaken(string name);
     Account? GetAccount(Guid id);
     /// <summary>Every account, by name.</summary>
@@ -13,8 +13,8 @@ public interface IAccountStore
     void UpdateAccount(Account account);
     IReadOnlyList<Character> CharactersOf(Guid accountId);
     Character? FindCharacter(string name);
-    /// <summary>Whether a character other than <paramref name="except"/> has this name in any case
-    /// (<see cref="AccountNameTaken"/>).</summary>
+    /// <summary>Whether a character other than <paramref name="except"/> has this name, compared as
+    /// <see cref="AccountNameTaken"/> does.</summary>
     bool CharacterNameTaken(string name, Guid? except = null);
     Character? GetCharacter(Guid id);
     void AddCharacter(Character character);

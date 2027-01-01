@@ -1215,7 +1215,7 @@ public sealed partial class BestiaryEncounter
         int duplication = MapModsOf(player)?.Get(Stat.MapDuplicateCapturedBeastsChancePct) ?? 0;
         var random = AreaRng(player);
         var clients = Clients(player).ToArray();
-        var host = clients.FirstOrDefault(peer => CharacterName(peer).Equals(owner, StringComparison.OrdinalIgnoreCase));
+        var host = clients.FirstOrDefault(peer => Saves.SaveNames.Equals(CharacterName(peer), owner));
         // A stale/missing map owner (left, disconnected, or a reused run) must not orphan the capture: the capturer is
         // the fallback host and is credited outright, while their nearby party members still roll the party share chance.
         var creditedHost = host ?? player;
