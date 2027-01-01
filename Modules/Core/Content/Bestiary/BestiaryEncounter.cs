@@ -621,11 +621,12 @@ public sealed partial class BestiaryEncounter
                             capture = run.Kill(body);
                             if (capture is { } accepted)
                             {
-                                CreditCapture(player, live, accepted, body.Walk.Position(now));
                                 if (accepted.Last) live.CompletedAt ??= live.Clock;
                                 Keep(player.Instance, live);
                             }
                         }
+                        if (capture is { } acceptedCapture)
+                            CreditCapture(player, live, acceptedCapture, body.Walk.Position(now));
                         await Taken(player, live, capture, body.Walk.Position(now));
                     }
                     else if ((body.Dead || body.Life == 0) && body.NoRewards)
@@ -1122,11 +1123,11 @@ public sealed partial class BestiaryEncounter
             live.Run.Bind(kill.Monster.ObjectId, kill.Monster);
             if (live.Run.Kill(kill.Monster) is not { } accepted) return;
             capture = accepted;
-            CreditCapture(kill.Player, live, capture, kill.At);
-            DeadlyPrey.Grant(kill.Player);
             if (capture.Last) live.CompletedAt ??= live.Clock;
             Keep(kill.Player.Instance, live);
         }
+        CreditCapture(kill.Player, live, capture, kill.At);
+        DeadlyPrey.Grant(kill.Player);
         kill.Later(() => Taken(kill.Player, live, capture, kill.At));
     }
 
@@ -1150,6 +1151,13 @@ public sealed partial class BestiaryEncounter
             {
                 missing.Add(Quests.League.EinharMissionComplete);
                 firstMissionComplete = true;
+            }
+            if (capture.Last && GameEvents.IsMenagerieDisabled(peer))
+            {
+                if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
+                    missing.Add(Quests.League.VisitedMenagerie);
+                if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharUsedBloodAltar))
+                    missing.Add(Quests.League.EinharUsedBloodAltar);
             }
             if (missing.Count > 0)
                 await SetLeagueQuestFlags(peer, missing);
@@ -1223,14 +1231,27 @@ public sealed partial class BestiaryEncounter
         int shareChance = (int)Math.Round((PartyFactorsOf(party, cell).Quantity - 1.0) * 100);
         var recipients = clients.Where(peer => ReferenceEquals(peer, creditedHost)
             || party.PartyId != 0 && peer.PartyId == party.PartyId && Distance(peer.Walk.Position(AreaTime(peer)), cell) <= 250).ToArray();
+        var eligible = new List<(Player Peer, int Copies)>();
+        foreach (var peer in recipients)
+        {
+            bool own = ReferenceEquals(peer, creditedHost);
+            if (!own && random.Next(100) >= shareChance) continue;
+            int copies = random.Next(100) < duplication ? 2 : 1;
+            if (GameEvents.BestiaryCapture.Any)
+            {
+                var ctx = new BestiaryCaptureContext(peer, monster, variety.Id, (ushort)variety.Row,
+                    definition.Row, monster.Level, capture.Beast.Red, monster.Rarity, cell, key, copies, own);
+                GameEvents.RunBestiaryCapture(ctx);
+                if (ctx.SuppressMenagerie) continue;
+            }
+            eligible.Add((peer, copies));
+        }
+        if (eligible.Count == 0) return;
         var updates = new List<(Player Peer, IReadOnlyList<BestiaryCaptures.Beast> Added, IReadOnlyList<BestiaryCaptures.Beast> Evicted, bool NewSpecies)>();
         Saves.Atomically(() =>
         {
-            foreach (var peer in recipients)
+            foreach (var (peer, copies) in eligible)
             {
-                bool own = ReferenceEquals(peer, creditedHost);
-                if (!own && random.Next(100) >= shareChance) continue;
-                int copies = random.Next(100) < duplication ? 2 : 1;
                 var account = WorldOf(PlayerOf(peer)).AccountData;
                 var credited = BestiaryCaptures.Credit(account, key, definition, monster, capture.Beast.Red, copies, out var evicted);
                 if (credited.Count > 0)
