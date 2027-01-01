@@ -390,7 +390,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
 - The mirror's living fog monsters leave the area when the encounter ends (robot-checked).
 - Campaign Delirium Mirrors from act 5, not for level 72+ below area level 65; no cluster jewels or Splinters there.
-- Nightmare maps apply their levelled hexes while the player is in the map.
+- Nightmare maps apply their levelled hexes and present active map hexes as HUD buffs while in the map.
 - Some Nightmare-only mods apply ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
 - Monster hits use the player's Marks ([maps](../docs/game/maps.md#monster-hit-modifiers)).
 - Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they

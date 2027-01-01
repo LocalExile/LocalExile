@@ -79,6 +79,10 @@ public static partial class Game
             int TattooRevision, HashSet<ushort> Clusters, int Level, PlayerInventories Items, long ItemChanges,
             long GemContent, long FlaskUses, int Thread, long OutsideRuns);
         internal SourcesSnapshot? SourcesState;
+        /// <summary>The stats returned by <see cref="GameEvents.Stats"/> subscribers as the Subscribers step last ran,
+        /// published with the <see cref="GameEvents.Stats"/> revision.</summary>
+        internal sealed record SubscriberStatsSnapshot(IReadOnlyDictionary<uint, int> Stats, long Revision);
+        internal SubscriberStatsSnapshot? SubscriberStatsState;
         /// <summary>The player's flask uses (<see cref="FlaskUsed"/>): the sources read the flask conditions.</summary>
         internal long FlaskUses;
         internal IReadOnlyDictionary<uint, int>? PlainSources;
@@ -615,10 +619,20 @@ public static partial class Game
             foreach (var (k, v) in AvianRawStatsLocked(player, stats).Concat(CrabRawStatsLocked(player, stats)).ToList()) AddTo(stats, k, v);
         });
         // The subscribers' stats (GameEvents.Stats), added like /god's: the pools (life, mana) are not rebuilt from them.
-        Step(PlayerStatStep.Subscribers, (player, stats, _) =>
+        Step(PlayerStatStep.Subscribers, (player, stats, outputs) =>
         {
-            if (!GameEvents.Stats.Any) return;
-            foreach (var (stat, value) in GameEvents.RunStats(player))
+            if (!GameEvents.Stats.Any)
+            {
+                Volatile.Write(ref outputs.SubscriberStatsState, null);
+                return;
+            }
+            long revision = GameEvents.Stats.Revision;
+            var added = GameEvents.RunStats(player);
+            Volatile.Write(ref outputs.SubscriberStatsState,
+                added.Count > 0
+                    ? new PlayerStepOutputs.SubscriberStatsSnapshot(added, revision)
+                    : null);
+            foreach (var (stat, value) in added)
                 if (stat is var key) AddTo(stats, key, value);
         });
         // The class's attributes and the pools replace what the sources gave for those ids (the first of a repeated id).
