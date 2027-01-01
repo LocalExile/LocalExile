@@ -146,15 +146,26 @@ public static partial class Game
             || player.IncomingAilments.Bleeding(now)
             || player.IncomingAilments.PoisonStacks(now) > 0;
 
-        /// <summary>Returns true if the player currently has any active non-damaging ailment (Chill, Freeze, Shock, Scorch, Brittle, or Sap).</summary>
+        /// <summary>Returns true if the player has any active non-damaging ailment
+        /// (Chill, Freeze, Shock, Scorch, Brittle, or Sap).</summary>
         public static bool HasActiveNonDamagingAilment(Player player, double now) =>
-            player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now) > 0
-            || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0
-            || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0
+            HasActiveNonDamagingAilment(player, now, exclude: null);
+
+        /// <summary>Returns true if the player has any active non-damaging ailment
+        /// (Chill, Freeze, Shock, Scorch, Brittle, or Sap), optionally excluding
+        /// <paramref name="exclude"/> so same-kind ground sources can compete.</summary>
+        public static bool HasActiveNonDamagingAilment(Player player, double now,
+            PlayerElementalAilments.Kind? exclude) =>
+            exclude != PlayerElementalAilments.Kind.Chill
+                && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now) > 0
+            || exclude != PlayerElementalAilments.Kind.Freeze
+                && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0
+            || exclude != PlayerElementalAilments.Kind.Shock
+                && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0
             || player.RuleAilments.Magnitude((int)AlternateKind.Scorch, now) > 0
             || player.RuleAilments.Magnitude((int)AlternateKind.Brittle, now) > 0
             || player.RuleAilments.Magnitude((int)AlternateKind.Sap, now) > 0
-            || HasAilmentGround(player, now);
+            || HasAilmentGround(player, now, exclude);
 
         /// <summary>Mastery: damaging ailments cannot be inflicted on the player if they already have one.</summary>
         public static bool AllowsPlayerDamagingAilment(Player player, Func<uint, int> get, double now) =>

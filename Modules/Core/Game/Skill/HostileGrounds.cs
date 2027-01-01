@@ -218,16 +218,17 @@ public static partial class Game
             player.OnBurningGround = false;
             player.InCausticCloud = false;
             if (wasBurning) SkillDynamic.MarkChanged(player, SkillDynamicKey.PlayerBurning);
-            if (holders.ContainsKey(ShockedGroundBuff)) player.ElementalAilments.GroundShockPct = 0;
             MarkPlayerStats(player, PlayerStatStep.Sources);
-            if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) continue;
-            for (int i = set.Active.Count - 1; i >= 0; i--)
+            if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout))
             {
-                var debuff = set.Active[i];
-                if (debuff.Holder is null || !holders.Values.Any(holder => ReferenceEquals(holder, debuff.Holder))) continue;
-                ClearPlayerDebuff(player, debuff);
-                set.Active.RemoveAt(i);
+                bool hadChill = holders.ContainsKey(ChilledGroundBuff);
+                bool hadShock = holders.ContainsKey(ShockedGroundBuff);
+                if (hadChill || hadShock)
+                    player.ElementalAilments.ClearGroundAilmentsSilent(hadChill, hadShock);
+                continue;
             }
+            foreach (var holder in holders.Values)
+                ClearHeldPlayerDebuffOnUnload(player, holder);
         }
     }
 
@@ -967,7 +968,9 @@ public static partial class Game
                 List<uint>? expired = null;
                 foreach (var (id, (ground, until)) in residue.Contacts)
                     if (now < until && ground.CombatParticipants?.Contains(CharacterName(player)) != false)
-                        Consider(ground);
+                    {
+                        if (!HostileGroundBlocked(player, ground.BuffRow, now)) Consider(ground);
+                    }
                     else (expired ??= []).Add(id);
                 if (expired is not null)
                     foreach (uint id in expired) residue.Contacts.Remove(id);
@@ -1036,16 +1039,132 @@ public static partial class Game
         foreach (var (row, ground) in standing)
         {
             if (!CurrentGameWork || !ReferenceEquals(player.Area, area) || player.LeavingArea || player.Closed) break;
-            var holder = holders.TryGetValue(row, out var h) ? h : holders[row] = new object();
-            if (ground is null) { await ReleasePlayerDebuff(player, holder); holders.Remove(row); }
+            var existingHolder = holders.GetValueOrDefault(row);
+            var scaled = ground is null || HostileGroundBlocked(player, row, AreaTime(player))
+                ? null : ScaleHostileGroundStats(player, row, ground.Stats, existingHolder);
+            if (scaled is null)
+            {
+                if (existingHolder is not null)
+                {
+                    await ReleasePlayerDebuff(player, existingHolder);
+                    holders.Remove(row);
+                }
+                continue;
+            }
+            var holder = existingHolder ?? (holders[row] = new object());
             // The native vine aura expects a pod actor. These ground patches have no actor to tether to.
             // Keep the holder and both stats server-side, without sending the actor-bound buff.
-            else await HoldPlayerDebuff(player, holder, row == MercenaryToxicPodBuff ? (ushort)0 : row, ground.Owner, ground.Stats);
-            if (row == ShockedGroundBuff)
-                player.ElementalAilments.GroundShockPct = ground is not null && HasPlayerDebuff(player, row)
-                    ? (int)Math.Truncate(ground.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock)
-                        * DamageFactor(PlayerStat(player, Stat.ShockedGroundEffectOnSelfPlusPct))) : 0;
+            await HoldPlayerDebuff(player, holder, row == MercenaryToxicPodBuff ? (ushort)0 : row,
+                ground!.Owner, scaled);
         }
+    }
+
+    static int ScaleGroundStat(int value, long effect, int cap) =>
+        (int)Int128.Clamp((Int128)value * Int128.Max(0, (Int128)100 + effect) / 100, 0, cap);
+
+    internal static IReadOnlyDictionary<uint, int>? ScaleHostileGroundStats(Player player, ushort row,
+        IReadOnlyDictionary<uint, int> stats, object? holder = null)
+    {
+        if (row == BurningGroundBuff)
+        {
+            int effect = PlayerStat(player, Stat.BurningGroundEffectOnSelfPlusPct);
+            if (!stats.TryGetValue(Stat.BaseFireDamageTakenPerMinute, out int burn))
+                return effect <= -100 ? null : stats;
+            int scaled = ScaleGroundStat(burn, effect, int.MaxValue);
+            if (scaled == 0) return null;
+            if (scaled == burn) return stats;
+            return ReuseOrScaleGroundStats(player, holder, row, stats, Stat.BaseFireDamageTakenPerMinute, scaled);
+        }
+        if (row == ChilledGroundBuff)
+        {
+            if (!stats.TryGetValue(Stat.ActionSpeedMinusPctFromChill, out int chill)) return stats;
+            long effect = (long)PlayerStat(player, Stat.ChilledGroundEffectOnSelfPlusPct)
+                + PlayerElementalAilments.EffectOnSelfPct(
+                    PlayerElementalAilments.Kind.Chill, s => PlayerStat(player, s));
+            int scaled = ScaleGroundStat(chill, effect, 30);
+            if (scaled == 0) return null;
+            if (scaled == chill) return stats;
+            return ReuseOrScaleGroundStats(player, holder, row, stats, Stat.ActionSpeedMinusPctFromChill, scaled);
+        }
+        if (row == ShockedGroundBuff)
+        {
+            if (!stats.TryGetValue(Stat.BaseDamageTakenPlusPctFromShock, out int shock)) return stats;
+            long effect = (long)PlayerStat(player, Stat.ShockedGroundEffectOnSelfPlusPct)
+                + PlayerElementalAilments.EffectOnSelfPct(
+                    PlayerElementalAilments.Kind.Shock, s => PlayerStat(player, s));
+            int cap = PlayerShockCap(player);
+            int scaled = ScaleGroundStat(shock, effect, cap);
+            if (scaled == 0) return null;
+            if (scaled == shock) return stats;
+            return ReuseOrScaleGroundStats(player, holder, row, stats, Stat.BaseDamageTakenPlusPctFromShock, scaled);
+        }
+        return stats;
+    }
+
+    static IReadOnlyDictionary<uint, int> ReuseOrScaleGroundStats(Player player, object? holder, ushort row,
+        IReadOnlyDictionary<uint, int> stats, uint statKey, int scaled)
+    {
+        if (holder is not null && DebuffsOf.TryGetValue(player, out var set)
+            && ReferenceEquals(set.Area, player.Layout))
+        {
+            for (int i = 0; i < set.Active.Count; i++)
+            {
+                var held = set.Active[i];
+                if (!ReferenceEquals(held.Holder, holder) || held.Row != row) continue;
+                var existing = held.RawHinderStats ?? held.Stats;
+                if (existing.Count == stats.Count && MatchesWithOverride(existing, stats, statKey, scaled))
+                    return existing;
+                break;
+            }
+        }
+        return new Dictionary<uint, int>(stats) { [statKey] = scaled };
+    }
+
+    static bool MatchesWithOverride(IReadOnlyDictionary<uint, int> existing, IReadOnlyDictionary<uint, int> stats,
+        uint overrideKey, int overrideValue)
+    {
+        if (stats.Count == 1)
+            return existing.TryGetValue(overrideKey, out int only) && only == overrideValue;
+        foreach (var (key, value) in stats)
+        {
+            int expected = key == overrideKey ? overrideValue : value;
+            if (!existing.TryGetValue(key, out int current) || current != expected) return false;
+        }
+        return true;
+    }
+
+    internal static bool HostileGroundBlocked(Player player, ushort row, double now)
+    {
+        var unaffected = UnaffectedByGround(player);
+        return row switch
+        {
+            BurningGroundBuff => unaffected.Burning,
+            ChilledGroundBuff => unaffected.Chilled
+                || player.ElementalAilments.IsImmune(PlayerElementalAilments.Kind.Chill)
+                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Chill, now)
+                || PlayerStat(player, Stat.AvoidChillPct) >= 100
+                || PlayerStat(player, Stat.AvoidAllElementalStatusPct) >= 100,
+            ShockedGroundBuff => unaffected.Shocked
+                || player.ElementalAilments.IsImmune(PlayerElementalAilments.Kind.Shock)
+                || player.ElementalAilments.IsProtected(PlayerElementalAilments.Kind.Shock, now)
+                || PlayerStat(player, Stat.AvoidShockPct) >= 100
+                || PlayerStat(player, Stat.AvoidAllElementalStatusPct) >= 100,
+            _ => false,
+        };
+    }
+
+    internal static double BurningGroundEffectFactor(Player player) =>
+        DamageFactor(PlayerStat(player, Stat.BurningGroundEffectOnSelfPlusPct));
+
+    public static Task SyncHostileGroundBuff(Player player, object holder, ushort row, uint owner,
+        IReadOnlyDictionary<uint, int>? stats)
+    {
+        if (stats is null || player.Closed || player.LeavingArea || player.Paused || player.PlayerLife == 0
+            || player.Immune || player.PendingTransfer is not null || InGracePeriod(player)
+            || HostileGroundBlocked(player, row, AreaTime(player))
+            || ScaleHostileGroundStats(player, row, stats, holder) is not { } scaled)
+            return ReleasePlayerDebuff(player, holder);
+        return HoldPlayerDebuff(player, holder, row, owner, scaled);
     }
 
     // A ground's strength: its damage a minute of every type, chill magnitude, or shock magnitude.

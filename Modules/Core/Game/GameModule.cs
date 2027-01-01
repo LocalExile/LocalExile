@@ -88,9 +88,11 @@ public sealed class GameModule : IModule, IDisposable
         global::Game.ClearAllLockstepPreFramesOnUnload();
         global::Game.FlushEnergyBladeIntentsOnUnload();
         global::MapStrongboxes.RetireWaves();
+        global::MapEssences.RetireGroundZones();
         global::Game.RemoveArcaneNovaEffectsOnUnload();
         Rules.ReleaseUnshownSwingsOnUnload();
         global::Game.BugReports.RegisterHandlers(null, null);
+        Rules.ClearAllHostileGroundsOnUnload();
         RuleTables.Empty();
     }
 

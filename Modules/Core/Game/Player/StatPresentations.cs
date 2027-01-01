@@ -211,7 +211,7 @@ public static partial class Game
             presenting.AilmentUntil = (double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity, double.NegativeInfinity);
             presenting.AilmentsArea = player.Area;
         }
-        var next = player.ElementalAilments.Snapshot(now);
+        var next = player.ElementalAilments.EffectSnapshot(now);
         static double NormalizeUntil(bool active, bool sameMagnitude, double beforeUntil, double nextUntil) =>
             active && sameMagnitude && double.IsFinite(beforeUntil) && double.IsFinite(nextUntil)
                 && Math.Abs(nextUntil - beforeUntil) < .25 ? beforeUntil : nextUntil;

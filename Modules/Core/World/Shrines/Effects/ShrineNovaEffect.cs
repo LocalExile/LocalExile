@@ -106,7 +106,7 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
             }
             if (elapsed >= spell.CastSeconds + (cold ? IceNovaRing.Seconds(0) : 0)) casts.Remove(cast);
         }
-        MaintainGround(player, standing, now);
+        await MaintainGround(player, standing, now);
     }
 
     async Task<bool> Start(Player player, ShrineInstance shrine, ShrineNovaRules.Spell spell, (int X, int Y) at, double now)
@@ -167,9 +167,11 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
     }
     }
 
-    void MaintainGround(Player player, bool standing, double now)
+    readonly Dictionary<Player, object> groundHolders = [];
+
+    async Task MaintainGround(Player player, bool standing, double now)
     {
-        if (grounds.Count == 0) return;
+        if (grounds.Count == 0 && groundHolders.Count == 0) return;
         for (int i = grounds.Count - 1; i >= 0; i--)
         {
             var ground = grounds[i];
@@ -179,7 +181,11 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
                 player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), null, WorldId: ground.Object, RemovesObject: true));
             }
         }
-        if (grounds.Count == 0) return;
+        if (grounds.Count == 0)
+        {
+            await ReleaseGroundHolders();
+            return;
+        }
         var kind = cold ? MonsterElementalAilments.Kind.Chill : MonsterElementalAilments.Kind.Shock;
         int magnitude = cold ? 10 : 15;
         if (!standing)
@@ -216,31 +222,101 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
             }
         }
         else
+        {
+            int generation = groundGeneration;
+            if (grounds.Count == 0 || daemon == 0) return;
+            ushort row = cold ? ChilledGroundBuff : ShockedGroundBuff;
+            var groundStats = cold ? ChilledGroundStats : ShockedGroundStats;
+            HashSet<Player> present = [];
             foreach (var peer in ShrineManager.NearbyPlayers(player, (0, 0), double.MaxValue))
             {
+                if (groundGeneration != generation || grounds.Count == 0 || daemon == 0) return;
+                present.Add(peer);
                 // Each player's ailments and walk run on that player's own clock.
                 double at = AreaTime(peer);
                 var pos = peer.Walk.Position(at);
                 bool inside = false;
                 for (int g = 0; g < grounds.Count; g++)
                     if (Dist(grounds[g].At, pos) <= grounds[g].Radius) { inside = true; break; }
-                if (!inside) continue;
-                var unaffected = UnaffectedByGround(peer);
-                if (cold ? unaffected.Chilled : unaffected.Shocked) continue;
-                var stats = PlayerStatValues(peer);
-                var playerKind = cold ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock;
-                if (peer.ElementalAilments.Magnitude(playerKind, at) >= magnitude) continue;
-                ApplyPlayerAilmentsLocked(peer, at, ailments => ailments.Inflict(playerKind, magnitude, .3, at,
-                    name => stats.GetValueOrDefault(name), peer.IncomingHitRandom));
+                if (inside)
+                {
+                    var holder = groundHolders.TryGetValue(peer, out var existing)
+                        ? existing : groundHolders[peer] = new object();
+                    try { await SyncHostileGroundBuff(peer, holder, row, daemon, groundStats); }
+                    catch (Exception ex) when (IsOutputFailure(peer, ex))
+                    {
+                        groundHolders.Remove(peer);
+                        RetireHeldDebuff(peer, holder);
+                        continue;
+                    }
+                    if (groundGeneration != generation || grounds.Count == 0 || daemon == 0)
+                    {
+                        groundHolders.Remove(peer);
+                        if (peer.Closed || peer.LeavingArea) RetireHeldDebuff(peer, holder);
+                        else
+                        {
+                            try { await ReleasePlayerDebuff(peer, holder); }
+                            catch (Exception ex) when (IsOutputFailure(peer, ex))
+                            {
+                                RetireHeldDebuff(peer, holder);
+                            }
+                        }
+                        return;
+                    }
+                }
+                else if (groundHolders.Remove(peer, out var holder))
+                {
+                    try { await ReleasePlayerDebuff(peer, holder); }
+                    catch (Exception ex) when (IsOutputFailure(peer, ex)) { RetireHeldDebuff(peer, holder); }
+                    if (groundGeneration != generation || grounds.Count == 0 || daemon == 0) return;
+                }
             }
+            if (groundHolders.Count > 0)
+            {
+                List<Player>? stale = null;
+                foreach (var peer in groundHolders.Keys)
+                    if (!present.Contains(peer)) (stale ??= []).Add(peer);
+                if (stale is not null)
+                    for (int i = 0; i < stale.Count; i++)
+                        if (groundHolders.Remove(stale[i], out var holder))
+                            RetireHeldDebuff(stale[i], holder);
+            }
+        }
+    }
+
+    static bool IsOutputFailure(Player peer, Exception ex) =>
+        ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || ((ex is OperationCanceledException or InvalidOperationException) && Program.OutputEnded(peer));
+
+    static readonly IReadOnlyDictionary<uint, int> ChilledGroundStats =
+        new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = 10 };
+    static readonly IReadOnlyDictionary<uint, int> ShockedGroundStats =
+        new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 };
+    int groundGeneration;
+
+    async Task ReleaseGroundHolders(bool retiring = false)
+    {
+        if (groundHolders.Count == 0) return;
+        foreach (var (peer, holder) in groundHolders.ToArray())
+        {
+            groundHolders.Remove(peer);
+            if (retiring || peer.Closed || peer.LeavingArea) RetireHeldDebuff(peer, holder);
+            else
+            {
+                try { await ReleasePlayerDebuff(peer, holder); }
+                catch (Exception ex) when (IsOutputFailure(peer, ex)) { RetireHeldDebuff(peer, holder); }
+            }
+        }
     }
 
     public Task OnActivation(ShrineContext ctx, ShrineInstance shrine) => Clear(ctx.Player);
     public Task OnExpired(ShrineContext ctx, ShrineInstance shrine) => Clear(ctx.Player);
-    public Task OnMapUnload(ShrineContext ctx, ShrineInstance shrine) => Clear(ctx.Player);
+    public Task OnMapUnload(ShrineContext ctx, ShrineInstance shrine) => Clear(ctx.Player, retiring: true);
 
-    Task Clear(Player player)
+    async Task Clear(Player player, bool retiring = false)
     {
+        groundGeneration++;
+        await ReleaseGroundHolders(retiring);
         foreach (var ground in grounds)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), null, WorldId: ground.Object, RemovesObject: true));
         grounds.Clear(); casts.Clear(); nextCast = 0;
@@ -252,6 +328,5 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
                 PlayerMinions.OutputKind.Remove, WorldId: daemon, RemovesObject: true));
         }
         daemon = 0;
-        return Task.CompletedTask;
     }
 }

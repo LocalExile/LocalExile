@@ -168,12 +168,12 @@ public static partial class Game
         if (Get(Stat.PhasingOnRampageThresholdMs) is int phasingMs and > 0) GainPhasing(player, phasingMs / 1000.0);
         if (Get(Stat.DispelStatusAilmentsOnRampageThreshold) != 0)
         {
-            var before = player.ElementalAilments.Snapshot(now);
-            player.ElementalAilments.Clear();
+            var before = player.ElementalAilments.EffectSnapshot(now);
+            player.ElementalAilments.ClearEffects();
             player.ApplyMovementSpeed();
             if (player.Connection.Connected)
             {
-                _ = SendPlayerAilmentBuffs(player, before, player.ElementalAilments.Snapshot(now));
+                _ = SendPlayerAilmentBuffs(player, before, player.ElementalAilments.EffectSnapshot(now));
             }
         }
     }

@@ -755,6 +755,7 @@ public static partial class MapEssences
     {
         Presented.Remove(player);
         LeaveEffects(player);
+        LeaveGroundZones(player);
         // The last player out tears the instance down: its Misery shields must not leave the hot-path counter raised.
         if (!player.Instance.PlayersExcept(player.Id).Any(p => !p.Closed && !p.LeavingArea)) ClearProximityShields(player);
     }

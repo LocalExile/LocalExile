@@ -792,8 +792,8 @@ public static partial class Game
     internal static void CleanseTimeOfNeedElementalAilmentsLocked(Player player, double now)
     {
         double previousAction = player.ElementalAilments.ActionFactor(now);
-        var before = player.ElementalAilments.Snapshot(now);
-        player.ElementalAilments.Clear();
+        var before = player.ElementalAilments.EffectSnapshot(now);
+        player.ElementalAilments.ClearEffects();
         player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
         if (before != default)
             PlayerAilmentBuffs(player, before, default);

@@ -416,7 +416,11 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Native keystone damage shifts, charge replacement and Ward rules have server consumers.
 - Hostile ground debuffs shift damage over time before the destination resistance. Elemental ground uses the ordinary
   Energy Shield and Mana-before-Life rules, including Eldritch Battery, Divine Flesh and Lightning-specific mana
-  mitigation. Legacy chaos ground uses the chaos resource path.
+  mitigation. Legacy chaos ground uses the chaos resource path. Map/monster, Essence, Strongbox, and Shrine hostile
+  grounds emit single-winner `ground_fire_burn` (166), `ground_ice_chill` (168), and `ground_lightning_shock` (232)
+  buffs with `*_ground_effect_on_self_+%` scaling, non-stacking ground chill/shock, and no duplicate generic icons
+  (`ground_ice_chill` 168 + immunity live-verified on 3.29.3d DX12; `ground_fire_burn` 166 and
+  `ground_lightning_shock` 232 offline-verified; exact-HEAD live check pending for all three rows).
 
 - Limit-exempt hexes keep their own expiry and source when the same caster applies a regular hex.
 - Cursed and ignited kill effects use the accepted hit and corpse state. Retained hexes support Asenath's corpse effects.

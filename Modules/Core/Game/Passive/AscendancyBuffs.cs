@@ -639,7 +639,7 @@ public static partial class Game
     {
         if (stats.GetValueOrDefault(Stat.RemoveAilmentsAndBurningOnGainingAdrenaline) != 0)
         {
-            player.ElementalAilments.Clear();
+            player.ElementalAilments.ClearEffects();
             player.IncomingAilments.Clear();
             RemovePlayerAlternateElementalAilments(player, now);
         }

@@ -1506,11 +1506,13 @@ public static partial class MapStrongboxes
     {
         if (player.Closed || player.LeavingArea || await EnsureAreaAsync(player) is not { Boxes: { } boxes } area) return;
         if (area.Zones.Count > 0 || ZoneShare.TryGetValue(player, out var share) && share.Dps > 0
-            || Game.HasGroundContact(player, Game.GroundContactSource.Strongbox)) TickZones(player, area);
+            || Game.HasGroundContact(player, Game.GroundContactSource.Strongbox)) await TickZones(player, area);
+        if (retired || player.Closed || player.LeavingArea) return;
         if (!boxes.Any(b => b.Phase == 1)) return;
         await area.Gate.WaitAsync();
         try
         {
+            if (retired || player.Closed || player.LeavingArea) return;
             foreach (var waiting in area.Boxes!.Where(b => b.Phase == 1).ToArray())
             {
                 bool weylamCleared = waiting.WeylamGuards is { } pirates && !pirates.Any(id =>
