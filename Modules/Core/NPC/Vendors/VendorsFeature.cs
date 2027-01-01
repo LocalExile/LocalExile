@@ -137,7 +137,8 @@ static class VendorsFeature
             || HideoutCatalog.ByArea(player.Layout.Hash) is null || IsGuildHideoutInstance(player) || OwnHideout(player))
             return null;
         string? account = HideoutOwnerAccount(player);
-        if (string.IsNullOrEmpty(account) || Saves.SaveNames.Equals(account, player.Character.Account ?? CharacterName(player))) return null;
+        if (string.IsNullOrEmpty(account)
+            || Saves.SaveNames.Equals(account, player.Character.Account ?? CharacterName(player))) return null;
         var owner = InGame.Keys.FirstOrDefault(p => p.Listed && !p.Closed && !p.LeavingArea
             && Saves.SaveNames.Equals(CharacterName(p), player.InstanceOwner));
         if (owner is not null && (owner.Character.Ssf || owner.Character.Hardcore != player.Character.Hardcore

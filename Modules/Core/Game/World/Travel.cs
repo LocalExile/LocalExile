@@ -1479,7 +1479,8 @@ public static partial class Game
 
     static bool CanVisitHideout(Player visitor, Player owner)
     {
-        if (visitor.Character.Account is not null && Saves.SaveNames.Equals(visitor.Character.Account, owner.Character.Account))
+        if (visitor.Character.Account is not null
+            && Saves.SaveNames.Equals(visitor.Character.Account, owner.Character.Account))
             return true;
         return GameEvents.CanVisitHideout(visitor, owner);
     }

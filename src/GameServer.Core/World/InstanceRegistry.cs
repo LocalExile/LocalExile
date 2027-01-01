@@ -22,7 +22,8 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     private readonly Dictionary<ulong, AreaInstanceState> _instances = [];
     private readonly Dictionary<(string Character, string League, ushort Area), ulong> _last = new(
         EqualityComparer<(string Character, string League, ushort Area)>.Create(
-            (a, b) => a.Area == b.Area && a.League == b.League && SaveNameComparer.Instance.Equals(a.Character, b.Character),
+            (a, b) => a.Area == b.Area && a.League == b.League
+                && SaveNameComparer.Instance.Equals(a.Character, b.Character),
             k => HashCode.Combine(SaveNameComparer.Instance.GetHashCode(k.Character), k.League, k.Area)));
     private ulong _nextId = 1;
     private int _holderCount;

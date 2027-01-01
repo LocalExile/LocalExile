@@ -357,7 +357,8 @@ public sealed partial class DeepwaterModule
     {
         if (player.Instance is not { } instance) return false;
         string me = PlayerOf(player).Character;
-        bool OwnerHere(string owner) => DeepwaterLoot.Members(player).Any(m => Saves.SaveNames.Equals(CharacterName(m), owner));
+        bool OwnerHere(string owner) =>
+            DeepwaterLoot.Members(player).Any(m => Saves.SaveNames.Equals(CharacterName(m), owner));
         lock (_hubOwners)
         {
             string owner = _hubOwners.GetValue(instance, _ => me);

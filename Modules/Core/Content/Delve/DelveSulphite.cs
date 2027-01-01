@@ -149,7 +149,8 @@ public sealed partial class DelveModule
                 ["amount"] = Sulphite(player, WorldOf(PlayerOf(player))),
                 ["capacity"] = Capacity(WorldOf(PlayerOf(player))),
                 ["owner"] = encounter.Owner,
-                ["yield"] = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods, Saves.SaveNames.Equals(CharacterName(player), encounter.Owner)),
+                ["yield"] = MapSulphite.Yield(encounter.AreaLevel, encounter.Mods,
+                    Saves.SaveNames.Equals(CharacterName(player), encounter.Owner)),
                 ["fumes"] = MapSulphite.Fumes(encounter.Mods),
                 ["enraged"] = new JsonArray(player.Area.Monsters.Keys.Where(id => MapSulphite.Enraged(player.Instance, id))
                     .Select(id => (JsonNode)JsonValue.Create(id)!).ToArray()),

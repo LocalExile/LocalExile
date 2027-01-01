@@ -40,7 +40,8 @@ public sealed partial class DelveModule
     }
     readonly ConcurrentDictionary<Guid, Attempt> _attempts = new();
     static Dictionary<int, int> CatchupDepths = [];
-    static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _charactersWithoutPendingIntro = new(Saves.SaveNames);
+    static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _charactersWithoutPendingIntro =
+        new(Saves.SaveNames);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ISavedData, string> _savedDataAccountKeys = new();
     static int Price(int depth) => DelveMine.Scaling(depth).SulphiteCost;
 

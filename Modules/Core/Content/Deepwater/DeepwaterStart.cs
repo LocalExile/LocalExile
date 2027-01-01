@@ -473,7 +473,8 @@ public sealed partial class DeepwaterModule
     {
         lock (_runs)
             foreach (var (_, run) in _runs)
-                if (run.Plan is { Voyage: false, Finished: false } p && p.ChartItem == chart && Saves.SaveNames.Equals(p.Owner, owner))
+                if (run.Plan is { Voyage: false, Finished: false } p && p.ChartItem == chart
+                    && Saves.SaveNames.Equals(p.Owner, owner))
                     return true;
         return false;
     }
