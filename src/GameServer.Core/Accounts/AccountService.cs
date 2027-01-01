@@ -29,15 +29,17 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
     {
         if (!ValidName(name, 3, 32)) return Result<Account>.Fail(AuthError.InvalidName);
         if (password is null || password.Length < 4) return Result<Account>.Fail(AuthError.WeakPassword);
+        // Hashed before the store is locked: hashing is slow on purpose.
+        var salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
+        var acc = new Account(Guid.NewGuid(), name, Hash(password, salt), salt, _clock.GetUtcNow(),
+            DigestHash(ClientPasswordDigest(password), salt));
         lock (_gate)
-        {
-            if (store.AccountNameTaken(name)) return Result<Account>.Fail(AuthError.NameTaken);
-            var salt = Convert.ToBase64String(RandomNumberGenerator.GetBytes(16));
-            var acc = new Account(Guid.NewGuid(), name, Hash(password, salt), salt, _clock.GetUtcNow(),
-                DigestHash(ClientPasswordDigest(password), salt));
-            store.AddAccount(acc);
-            return Result<Account>.Success(acc);
-        }
+            return store.Atomically(() =>
+            {
+                if (store.AccountNameTaken(name)) return Result<Account>.Fail(AuthError.NameTaken);
+                store.AddAccount(acc);
+                return Result<Account>.Success(acc);
+            });
     }
 
     private static readonly byte[] EmptyPasswordDigest = ClientPasswordDigest("");
@@ -210,15 +212,18 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         if (!Enum.IsDefined(cls)) return Result<Character>.Fail(AuthError.InvalidClass);
         if (level is < 1 or > 100) return Result<Character>.Fail(AuthError.InvalidLevel);
         lock (_gate)
-        {
-            if (store.GetAccount(accountId) is null) return Result<Character>.Fail(AuthError.NotFound);
-            if (store.CharactersOf(accountId).Count >= maxCharacters) return Result<Character>.Fail(AuthError.LimitReached);
-            if (store.CharacterNameTaken(name)) return Result<Character>.Fail(AuthError.CharacterNameTaken);
-            var now = _clock.GetUtcNow();
-            var c = new Character(Guid.NewGuid(), accountId, name, cls, level, inLeague ?? league, StartingArea, now, now);
-            store.AddCharacter(c);
-            return Result<Character>.Success(c);
-        }
+            return store.Atomically(() =>
+            {
+                if (store.GetAccount(accountId) is null) return Result<Character>.Fail(AuthError.NotFound);
+                if (store.CharactersOf(accountId).Count >= maxCharacters)
+                    return Result<Character>.Fail(AuthError.LimitReached);
+                if (store.CharacterNameTaken(name)) return Result<Character>.Fail(AuthError.CharacterNameTaken);
+                var now = _clock.GetUtcNow();
+                var c = new Character(Guid.NewGuid(), accountId, name, cls, level, inLeague ?? league, StartingArea,
+                    now, now);
+                store.AddCharacter(c);
+                return Result<Character>.Success(c);
+            });
     }
 
     public Result<Character> RenameCharacter(Guid accountId, Guid characterId, string newName)
@@ -228,7 +233,8 @@ public sealed class AccountService(IAccountStore store, TimeProvider? clock = nu
         {
             var c = store.GetCharacter(characterId);
             if (c is null || c.AccountId != accountId) return Result<Character>.Fail(AuthError.NotFound);
-            if (store.CharacterNameTaken(newName, except: c.Id)) return Result<Character>.Fail(AuthError.CharacterNameTaken);
+            if (store.CharacterNameTaken(newName, except: c.Id))
+                return Result<Character>.Fail(AuthError.CharacterNameTaken);
             if (!store.RenameCharacter(c.Id, newName))
                 return Result<Character>.Fail(AuthError.CharacterNameTaken);
             return Result<Character>.Success(c with { Name = newName });

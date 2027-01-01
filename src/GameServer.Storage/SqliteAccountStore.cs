@@ -49,8 +49,8 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
     public bool AccountNameTaken(string name) => NameTaken("accounts", name, null);
     public bool CharacterNameTaken(string name, Guid? except = null) => NameTaken("account_characters", name, except);
 
-    // NOCASE folds only ASCII A-Z. No other letter folds to one of those, so an ASCII name needs only the index; any other
-    // is compared with every name.
+    // NOCASE folds only ASCII A-Z. No other letter folds to one of those, so an ASCII name needs only the index; any
+    // other is compared with every name.
     bool NameTaken(string table, string name, Guid? except) => db.Read(() =>
     {
         string sql = $"SELECT name FROM {table} WHERE id <> $except";
@@ -107,20 +107,22 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
 
     static string Text(DateTimeOffset date) => date.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 
+    public T Atomically<T>(Func<T> work) => db.Atomically(work);
+
     public void AddAccount(Account a) => Upsert(a);
     public void UpdateAccount(Account a) => Upsert(a, onlyIfThere: true);
     public void AddCharacter(Character c) => Upsert(c);
     public void UpdateCharacter(Character c) => Upsert(c, onlyIfThere: true);
 
     /// <summary>Renames the character and its live save row together in one transaction. Returns false and rolls back
-    /// on missing character, live save name collision or database constraint failure.</summary>
+    /// on missing character, taken name, live save name collision or database constraint failure.</summary>
     public bool RenameCharacter(Guid id, string newName)
     {
         try
         {
             return db.Atomically(() =>
             {
-                if (GetCharacter(id) is not { } character) return false;
+                if (GetCharacter(id) is not { } character || CharacterNameTaken(newName, id)) return false;
                 using var c = db.Command("UPDATE account_characters SET name = $new WHERE id = $id",
                     ("$new", newName), ("$id", id.ToString()));
                 if (c.ExecuteNonQuery() == 0) return false;

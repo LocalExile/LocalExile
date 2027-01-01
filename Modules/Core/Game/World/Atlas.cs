@@ -188,9 +188,11 @@ public static partial class Game
                 if (seen.Add(ch.Name)) candidates.Add(ch.Name);
         }
         if (candidates.Count == 0) return;
-        // A name listed in another case is this character's, renamed, once no save has it: a rename moves the save along.
+        // A name listed in another case is this character's, renamed, once no character and no save has it: a rename
+        // moves the save along.
         bool Migrated(HashSet<string> names, string c) => names.Contains(c)
-            || names.Any(n => string.Equals(n, c, StringComparison.OrdinalIgnoreCase) && !CharacterSaves.EverSaved(n));
+            || names.Any(n => string.Equals(n, c, StringComparison.OrdinalIgnoreCase) && !seen.Contains(n)
+                && !CharacterSaves.EverSaved(n));
 
         var stash = PersonalStashOf(player);
         var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), Saves.SaveNames);

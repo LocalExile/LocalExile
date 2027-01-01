@@ -29,15 +29,19 @@ public sealed class JsonAccountStore : IAccountStore
     /// <summary>Every account and character (the import into the save database, <see cref="SqliteAccountStore.ImportJson"/>).</summary>
     public (IReadOnlyList<Account> Accounts, IReadOnlyList<Character> Characters) All() { lock (_gate) return ([.. _s.Accounts], [.. _s.Characters]); }
 
-    public Account? FindAccount(string name) { lock (_gate) return _s.Accounts.FirstOrDefault(a => a.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); }
-    public bool AccountNameTaken(string name) => FindAccount(name) is not null;
+    public Account? FindAccount(string name)
+    {
+        lock (_gate) return _s.Accounts.FirstOrDefault(a => SaveNameComparer.Instance.Equals(a.Name, name));
+    }
     public Account? GetAccount(Guid id) { lock (_gate) return _s.Accounts.FirstOrDefault(a => a.Id == id); }
     public IReadOnlyList<Account> Accounts() { lock (_gate) return [.. _s.Accounts.OrderBy(a => a.Name, StringComparer.OrdinalIgnoreCase)]; }
     public void AddAccount(Account a) { lock (_gate) { _s.Accounts.Add(a); Save(); } }
     public void UpdateAccount(Account a) { lock (_gate) { var i = _s.Accounts.FindIndex(x => x.Id == a.Id); if (i >= 0) { _s.Accounts[i] = a; Save(); } } }
     public IReadOnlyList<Character> CharactersOf(Guid id) { lock (_gate) return _s.Characters.Where(c => c.AccountId == id).OrderBy(c => c.CreatedUtc).ToList(); }
-    public Character? FindCharacter(string n) { lock (_gate) return _s.Characters.FirstOrDefault(c => c.Name.Equals(n, StringComparison.OrdinalIgnoreCase)); }
-    public bool CharacterNameTaken(string name, Guid? except = null) { lock (_gate) return _s.Characters.Any(c => c.Id != except && c.Name.Equals(name, StringComparison.OrdinalIgnoreCase)); }
+    public Character? FindCharacter(string name)
+    {
+        lock (_gate) return _s.Characters.FirstOrDefault(c => SaveNameComparer.Instance.Equals(c.Name, name));
+    }
     public Character? GetCharacter(Guid id) { lock (_gate) return _s.Characters.FirstOrDefault(c => c.Id == id); }
     public void AddCharacter(Character c) { lock (_gate) { _s.Characters.Add(c); Save(); } }
     public void UpdateCharacter(Character c) { lock (_gate) { var i = _s.Characters.FindIndex(x => x.Id == c.Id); if (i >= 0) { _s.Characters[i] = HardcoreDeathRules.PreserveCommittedDeath(c, _s.Characters[i]); Save(); } } }

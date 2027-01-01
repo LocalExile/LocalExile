@@ -41,7 +41,7 @@ public sealed partial class HeistModule
 
     sealed record Marker(InstanceState Instance, int X, int Y, ushort Harbour, uint Viewer, uint Id);
 
-    static string MarkerKey(Player player) => $"Heist.marker.{CharacterName(player)}";
+    static string MarkerKey(Player player) => $"Heist.marker.{Saves.SaveNames.Key(CharacterName(player))}";
 
     static Marker? MarkerIn(InstanceState instance, string key) =>
         instance.ContentState.TryGetValue(key, out var value) && value.Split(',') is [var x, var y, var h, var v, var i]

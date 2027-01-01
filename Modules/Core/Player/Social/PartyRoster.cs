@@ -330,7 +330,7 @@ public static class PartyRoster
                 if (!PublicDescriptions.TryGetValue(partyId, out description)
                     || !Humans.TryGetValue(partyId, out var list) || list.Count == 0
                     || !Available(list[0]) || !Compatible(list[0], viewer)
-                    || !string.Equals(list[0].Character.Account, leaderAccount, StringComparison.OrdinalIgnoreCase))
+                    || !Saves.SaveNames.Equals(list[0].Character.Account, leaderAccount))
                     return;
                 humans = [.. list];
                 guests = Companions.TryGetValue(partyId, out var extra) ? [.. extra] : [];
@@ -373,7 +373,8 @@ public static class PartyRoster
                 foreach (var c in removed.Concat(humans))
                     if (c.MapPortalRun is { Entrance.Personal: true } run
                         && !Saves.SaveNames.Equals(CharacterName(c), run.Owner)
-                        && (!humans.Contains(c) || !humans.Any(m => Saves.SaveNames.Equals(CharacterName(m), run.Owner))))
+                        && (!humans.Contains(c)
+                            || !humans.Any(m => Saves.SaveNames.Equals(CharacterName(m), run.Owner))))
                         await Deliver(c, () => global::Game.RemoveMapPortals(c, run));
             foreach (var c in removed)
                 await Deliver(c, async () =>
@@ -509,7 +510,7 @@ public static class PartyRoster
                 if (Available(to) && PublicDescriptions.ContainsKey(party)
                     && Humans.TryGetValue(party, out var members) && members.Count > 0
                     && Available(members[0]) && Compatible(members[0], to)
-                    && string.Equals(members[0].Character.Account, publicLeaderAccount, StringComparison.OrdinalIgnoreCase)
+                    && Saves.SaveNames.Equals(members[0].Character.Account, publicLeaderAccount)
                     && Find(to) == 0 && Count(party) < Capacity)
                 {
                     // Noticeboard "Join" sends C→S 0x0095 with the public party's id directly (no prior invite).

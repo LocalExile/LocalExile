@@ -63,7 +63,7 @@ public sealed partial class MercenaryModule
     /// <summary>The encounters <see cref="PlanTerrain"/> decided, by character and area, until <see cref="Place"/> takes them.</summary>
     static readonly ConcurrentDictionary<(string Character, ushort Area), Plan> Plans = new();
 
-    static (string, ushort) PlanKey(string character, ushort area) => (character, area);
+    static (string, ushort) PlanKey(string character, ushort area) => (Saves.SaveNames.Key(character), area);
 
     /// <summary>Decides whether an instance holds a mercenary encounter, honoring retail 3.29 Act 3+ campaign rules, Warrant
     /// calls, map chances, and <see cref="GameEvents.EncounterSpawn"/> overrides (for Phase 2 mods), and picks its class.</summary>
