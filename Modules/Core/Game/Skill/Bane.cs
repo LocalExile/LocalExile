@@ -168,7 +168,9 @@ public static partial class Game
         var loot = KillLootSupport.Read(gem.Stats);
         var chillStats = Get(Stat.EnemiesChilledByBaneAndContagion) != 0 ? MergeSkillStats(playerStats, gem.Stats) : null;
         // The end trigger depends only on the hex gem, not on the monster, so build it once per hex before the loop.
-        var hexTriggers = hexes.Select(h => (Id: h.Item1, Hex: h.Item2, Trigger: DoomBlastForCastLocked(player, h.Item2))).ToList();
+        var hexTriggers = hexes
+            .Select(h => (Id: h.Item1, Hex: h.Item2, Trigger: DoomBlastForCastLocked(player, h.Item2)))
+            .ToList();
         foreach (var monster in player.Area.Monsters.Values)
         {
             if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null || monster.NonTargetable
