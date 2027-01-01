@@ -603,7 +603,7 @@ public static partial class Game
     /// <summary>Map-boss currency, uniques, extra cards and maps, Singularity unique maps, and master scarabs.
     /// The Atlas drop event handles adjacent maps, guardian maps, Synthesis maps, and Chittering Champions.</summary>
     static IEnumerable<ItemDrops.Drop> AtlasBossExtraDrops(Player player, int monsterLevel, int mapTier, string? areaId,
-        Random rng, DropWeights? weights, MapDropEquity? equity)
+        Random rng, DropWeights? weights, DropContext context, MapDropEquity? equity)
     {
         if (mapTier <= 0 || MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
@@ -627,7 +627,8 @@ public static partial class Game
 
         int cardPermillage = mods.Get(Stat.MapBossChanceToDropAdditionalDivinationCardPermillage);
         if (cardPermillage > 0 && rng.Next(1000) < cardPermillage
-            && drops.Card(rng, monsterLevel, areaId, mapTier, weights, null, MapRunOf(player)?.Area.SecondaryDivinationCardArea) is { } card)
+            && drops.Card(rng, monsterLevel, areaId, mapTier, weights, context,
+                MapRunOf(player)?.Area.SecondaryDivinationCardArea) is { } card)
             yield return card;
 
         int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10;

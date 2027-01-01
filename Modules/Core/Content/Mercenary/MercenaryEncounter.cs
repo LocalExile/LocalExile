@@ -449,11 +449,21 @@ public sealed partial class MercenaryModule
         Func<bool> still = () => SameOpenArea(player, area, epoch);
         if (!still()) return;
 
-        var dataToken = new object();
-        lock (sentEncounterData)
+        var dataToken = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        while (true)
         {
-            if (sentEncounterData.TryGetValue(player, out _)) return;
-            sentEncounterData.Add(player, dataToken);
+            TaskCompletionSource<bool> inFlight;
+            lock (sentEncounterData)
+            {
+                if (!sentEncounterData.TryGetValue(player, out var current))
+                {
+                    sentEncounterData.Add(player, dataToken);
+                    break;
+                }
+                inFlight = current;
+            }
+            if (await inFlight.Task) return;
+            if (!still()) return;
         }
         object? encounterToken = null;
         bool encounterSent = false;
@@ -504,6 +514,7 @@ public sealed partial class MercenaryModule
                         sentEncounterData.Remove(player);
                 }
             }
+            dataToken.TrySetResult(completed);
         }
     }
 

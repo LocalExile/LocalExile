@@ -513,6 +513,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   A released monster left alive returns on re-entry with its essence spells and drops (not checked in the client).
   Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
+- Strongbox, memory petal, vault pile and Beyond demon area cards are rolled from the same sources as monster kills'
+  cards, including a Scrying Orb's source map.
 - A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new
   observers. If a spirit has marked the monster, its saved stat update is refreshed too. Checked with two
   3.29.3d clients joining the same instance after possession and aura removal.

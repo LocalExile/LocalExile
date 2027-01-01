@@ -187,6 +187,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nova daemons play their native actions; Ice Nova contacts follow the expanding ring. Standing and claimed Shocking
   Shrines use their separate radii and ground counts. The Gull triggers lesser shrines with an initial cooldown and
   recovery paused while the object is active; their buffs accept shrine effect and duration modifiers.
+  Allflame encounter areas roll no random shrines.
+  A Brine King's Domain room's three placed shrines appear unguarded (3.29.3d, room forced by a bench-only change;
+  summoned creatures and entry from a chart not checked).
   Special shrine rooms share the generated room budget and guard plan; Conqueror buffs can roll influenced rare gear.
   Retained shrines bind to each joining connection without granting spent buffs again.
   Evolution and Apparition Scarabs open their encounters.
@@ -244,6 +247,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).
 
 - Strongboxes: the Maelström Cell's daemon summons Void Constructs ([03](../docs/protocol/03-area-and-world.md)).
+  Its final Dario summons them too: element from the summon rows' register keys, variant 1 or 2 at random.
 - Strongboxes: the Maelström Cell drops its divination cards ([03](../docs/protocol/03-area-and-world.md)).
 - Strongboxes: Grandmaster's Trove and Corrupted Cache extras drop ([03](../docs/protocol/03-area-and-world.md)).
 - Lockstep is served whenever the client picks it (no server setting; the log notes Predictive is preferred). The

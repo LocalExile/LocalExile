@@ -2019,6 +2019,10 @@ public sealed class SkillCatalog
         /// <summary>The share of the summoner's maximum life, per ten thousand, it loses when one of these minions dies
         /// (<c>remove_parent_life_on_death_permyriad</c>).</summary>
         public int RemoveParentLifeOnDeathPermyriad { get; init; }
+        /// <summary>The skill's <c>active_skill_minion_life_+%_final</c>.</summary>
+        public int LifeMorePct { get; init; }
+        /// <summary>The summon is centred on its caster, not on the cast's aim.</summary>
+        public bool AtCaster { get; init; }
         /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
         public bool KeepsAttack { get; init; }
     }

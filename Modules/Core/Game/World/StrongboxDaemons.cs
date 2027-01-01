@@ -54,7 +54,7 @@ public static partial class MapStrongboxes
     /// <summary>Summons whose SummonedSpecificMonsters row names no monster: the monsters of the same family stand in.
     /// OUR choice by name (the spiders' middle and large sizes for the barrel's magic and rare waves, the ghost pirates of
     /// Weylam's chest for its magic wave, the elemental Void Constructs for the Maelström Cell's waves).</summary>
-    static readonly Dictionary<string, string[]> SummonStandIns = new(StringComparer.Ordinal)
+    internal static readonly Dictionary<string, string[]> SummonStandIns = new(StringComparer.Ordinal)
     {
         // Ossified: its alternate_minion does not resolve to a skeleton (as for the shrine's summon); the skeleton its
         // ActiveSkill summon_skeletons raises stands in.

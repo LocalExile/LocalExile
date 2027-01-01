@@ -326,25 +326,38 @@ public static partial class Game
             var shatterArea = player.Area;
             var shatterInstance = player.Instance;
             int shatterEpoch = player.ProjectileEpoch;
-            session.Enqueue(() => SendShatter(player, id, monster, position, shatterArea, shatterInstance, shatterEpoch));
+            // SendShatter picks a viewer still in the area; the killer's queue would drop it before it could.
+            StartPastDeparture(() =>
+                SendShatter(player, id, monster, position, shatterArea, shatterInstance, shatterEpoch));
         }
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
         bool corpseDestroyed = !shattered && destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
         if (corpseDestroyed)
-            session.Enqueue(async () =>
+        {
+            // Art and 0x02bd removal must reach a player still here when the killer has left (#2771): re-select
+            // a viewer still in the area the way DeathBursts does.
+            var corpseArea = player.Area;
+            var corpseInstance = player.Instance;
+            StartPastDeparture(async () =>
             {
-                await SendDestroyedCorpseArt(player, position);
-                await SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
+                if (!CurrentGameRules) return;
+                bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
+                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
+                    await SendDestroyedCorpseArt(artActor, position);
+                await RemoveThroughPlayersHere(player, corpseArea, corpseInstance, id,
+                    $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
             });
+        }
         // Devour consumes the killing blow's corpse: its object leaves before the kill's loot and quest work.
         bool devoured = !corpseDestroyed
             && ConsumeDevouredCorpseLocked(player, id, monster, now, playerConsumes: !IsTotemKill(monster));
         if (devoured)
-            session.Enqueue(() => SendWorldRemoval(player, id,
-                $"0x02bd corpse 0x{id:x} ({monster.Label}) devoured by the supported skill"));
+            RemoveCorpsePastDeparture(player, id,
+                $"0x02bd corpse 0x{id:x} ({monster.Label}) devoured by the supported skill");
         else if (!corpseDestroyed && ConsumeVoidSphereCorpseLocked(player, id, monster, now))
-            session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+            RemoveCorpsePastDeparture(player, id, $"0x01a8+0x02bd corpse 0x{id:x} consumed by Void Sphere",
+                destroy: true);
         // The mods (Program.Mods.cs) as in MonsterKilled: their modifiers here, inside the commit; the kill after it.
         var killer = PlayerOf(player);
         var modMonster = DescribeMonster(monster, position, recipients);

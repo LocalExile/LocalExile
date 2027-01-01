@@ -301,7 +301,8 @@ public static partial class Game
         }
         hitCode = HitCode(mitigated);
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
-        double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+        double stunning = attack.Secondary || attack.CannotStun || effects[Stat.CannotStun] != 0
+            || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
         int threshold = effects[Stat.BaseStunThresholdReductionPlusPct];
         bool companionHit = player.Companion?.EntityId == sourceId && ReferenceEquals(player.Companion.Monster, source);
@@ -315,6 +316,8 @@ public static partial class Game
         };
         if (companionHit)
             stun = AllyStunModifiers(stun, effects, skillStats, MonsterLifeIsFull(target, target.Life), critical);
+        stun = stun with { ThresholdReductionPct =
+            ActorScale.Saturate((long)stun.ThresholdReductionPct + attack.StunThresholdReductionPct) };
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);

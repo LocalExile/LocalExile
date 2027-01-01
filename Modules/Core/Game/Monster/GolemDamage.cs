@@ -1242,7 +1242,7 @@ public static partial class Game
         if (blocked && !partialBlock)
         {
             ChargeSpectreMoltenShell(player, g, moltenShell, physicalPreventedByArmour + mitigated[DamageType.Physical].Min, now);
-            if (unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
+            if (attack.CannotStun || unwavering || stunImmuneWhileBleeding || source.Effects[Stat.CannotStun] != 0
                 || effects[Stat.CannotBeStunnedByBlockedHits] != 0) return false;
             long preBlockDamage = (long)Math.Round(mitigated.MinTotal);
             if (preBlockDamage > 0
@@ -1583,8 +1583,10 @@ public static partial class Game
     {
         bool melee = !attack.Spell && !attack.Ranged;
         return new(HitReaction.StunningDamage(damage, taken[DamageType.Physical].Min / Math.Max(1, taken.MinTotal), melee),
-            source.Effects[Stat.BaseStunThresholdReductionPlusPct], source.Effects[Stat.BaseStunDurationPlusPct],
-            Melee: melee, Guaranteed: attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0)
+            ActorScale.Saturate((long)source.Effects[Stat.BaseStunThresholdReductionPlusPct]
+                + attack.StunThresholdReductionPct),
+            source.Effects[Stat.BaseStunDurationPlusPct], Melee: melee,
+            Guaranteed: attack.AlwaysStuns || source.Effects[Stat.AlwaysStun] != 0)
         {
             Blocked = blocked,
             MonsterAttacker = true,

@@ -369,11 +369,20 @@ public static partial class Game
         if (!state.Rewarded.Add(monster) || HardcoreProgressBlocked(player) || monster.Variety is not { } variety || !monster.Hostile) return;
         bool corpseDestroyed = destroyCorpse && !monster.Ailments.Shattered && DestroyHitKillCorpseLocked(player, victimId, monster);
         if (corpseDestroyed)
-            ProjectilesFor(player).EnqueueLater(async () =>
+        {
+            // Same as the projectile site: re-select a viewer still in the area (#2771).
+            var corpseArea = player.Area;
+            var corpseInstance = player.Instance;
+            StartPastDeparture(async () =>
             {
-                await SendDestroyedCorpseArt(player, at);
-                await SendWorldRemoval(player, victimId, $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
+                if (!CurrentGameRules) return;
+                bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
+                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
+                    await SendDestroyedCorpseArt(artActor, at);
+                await RemoveThroughPlayersHere(player, corpseArea, corpseInstance, victimId,
+                    $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
             });
+        }
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);
         if (playerKill) RecordVaalDeathFortification(player, monster);
         playerKill |= creditedByGravebind;
@@ -394,7 +403,7 @@ public static partial class Game
         if (ShatterCorpseLocked(player, victimId, monster))
         {
             var (area, instance, epoch) = (player.Area, player.Instance, player.ProjectileEpoch);
-            ProjectilesFor(player).EnqueueLater(() => SendShatter(player, victimId, monster, at, area, instance, epoch));
+            StartPastDeparture(() => SendShatter(player, victimId, monster, at, area, instance, epoch));
         }
         SoulEaterSoul(player, victimId, at);
         MinionSoulEaterSoulLocked(player, monster, at, now);
