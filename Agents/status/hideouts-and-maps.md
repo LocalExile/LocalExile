@@ -937,6 +937,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Completion keeps a permanent endpoint light and plays the native checkpoint activation animation with its success sound.
     The Crawler's own forward axis leads each rail segment; rounded cells do not change its heading, and only clear
     sleeve connections are smoothed; each generated route stays on player-walkable cells. Lamps cover the exact start and finish.
+    Rails cross walkability 2 and up (2 to 4 not seen live); mine-side gates outside the Mine biome use the hub model.
     Wheels, engine, torch, checkpoint pads, 30-cell lamps and cables remain in place.
     Supported Weta/Spider packs
     scale with depth (up to 100 per authored pack); levels rise from 34 at depth 1 to 86 at depth 150, then stay 86.
