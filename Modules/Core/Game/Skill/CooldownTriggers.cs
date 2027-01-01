@@ -543,9 +543,7 @@ public static partial class Game
         if (supportCooldownMs > 0)
         {
             var stats = CharacterPlayerStats(player);
-            double recovery = Math.Max(0.01, 1 + ((long)stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
-                + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
-                + WardCooldownRecoveryPct(player, stats, gem.Stats)) / 100.0);
+            double recovery = TriggerCooldownRate(player, stats, gem);
             state.NextTriggerAt[id] = now + SingleUseCooldown.EffectiveSeconds(supportCooldownMs, recovery, uses: 1);
         }
         // Self-buffs and Bladefall's righteous_blades already carry their visuals. The native

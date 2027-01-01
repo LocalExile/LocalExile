@@ -63,7 +63,8 @@ public static partial class Game
             if (skills.CooldownMs(effect, level) <= 0 || !IsDashMovementEffect(skills.EffectId(effect))) return null;
             var fallback = SingleUseCooldown.ForSkill(skills, Stats, effect, level,
                 CharacterPlayerStats(player), skills.EffectStats(effect, level, quality).ToDictionary(s => s.Item1, s => s.Item2));
-            return WithMapCooldown(player, fallback is { } dash ? dash with { SharedGroup = 9 } : null);
+            return fallback is { } dash
+                ? WithAreaCooldown(player, dash with { SharedGroup = 9 }, CharacterPlayerStats(player)) : null;
         }
         ushort source = player.CooldownSources.GetValueOrDefault(effect);
         return CooldownForSkill(player, sources.FirstOrDefault(g => g.Id == source).Name is not null ? source : sources[0].Id);
@@ -190,7 +191,8 @@ public static partial class Game
                 own = new Dictionary<uint, int>(own) { [Stat.BaseCooldownSpeedPlusPct] =
                     ActorScale.Saturate(scoped + own.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)) };
         }
-        int addedMilliseconds = skills.EffectId(effect) == "SummonSkeletons"
+        int addedMilliseconds = skills.EffectId(effect) is "SummonSkeletons" or "SummonSkeletonsAltX" or
+            "SummonSkeletonsAltY"
             ? ActorScale.Saturate((long)playerStats.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs)
                 + own.GetValueOrDefault(Stat.SummonSkeletonsCooldownModifierMs))
             : focus ? ActorScale.Saturate(Bonus(Stat.FocusCooldownModifierMs))
@@ -246,15 +248,10 @@ public static partial class Game
             MineDetonationCooldownGroup when IsMineDetonation(skills.EffectId(effect)) => MineDetonationCooldownGroup,
             _ => null
         };
-        var mapped = WithMapCooldown(player, plan with { SharedGroup = shared });
         long more = retaliation ? Bonus(Stat.SupportExpertRetaliationCooldownSpeedPlusPctFinal) : 0;
         if (frozenLegion || IsGeneralsCryEffect(skills.EffectId(effect)))
             more += Bonus(Stat.FrozenLegionAndGeneralsCryActiveSkillCooldownSpeedPlusPctFinalFromSkillSpecificStat);
-        int ultimatum = GolemStat(playerStats, Stat.UltimatumCooldownSpeedPlusPctFinal);
-        if (more == 0 && ultimatum == 0 || mapped is not { } current) return mapped;
-        double rate = current.RecoveryRate * Math.Max(0, 1 + more / 100.0) * Math.Max(0, 1 + ultimatum / 100.0);
-        int finalRecovery = (int)Math.Clamp(Math.Round((rate - 1) * 100), -100, int.MaxValue - 100);
-        return current with { RecoveryPercent = finalRecovery };
+        return WithAreaCooldown(player, plan with { SharedGroup = shared }, playerStats, Math.Max(0, 1 + more / 100.0));
     }
 
     // A regular guard's cooldown is owned by the group, with the last used guard's base and recovery rate.

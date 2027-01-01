@@ -1909,7 +1909,7 @@ public static partial class Game
         return shot.Attack with
         {
             Damage = damage.Scale(multiplier),
-            Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
+            Debuffs = TethersThePlayer(shot.Attack.Effect)
                 ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
             AreaRadius = isArea ? areaRadius : shot.Attack.AreaRadius,
             ProjectileFormCriticalIncreasePct = projectile.Form == 0 ? 0 : shot.SecondFormCriticalIncreasePct,
@@ -1924,7 +1924,7 @@ public static partial class Game
         return shot.Attack with
         {
             Damage = damage.Scale(multiplier),
-            Debuffs = shot.Attack.Effect == ExileEnsnaringArrow
+            Debuffs = TethersThePlayer(shot.Attack.Effect)
                 ? shot.Attack.Debuffs.Where(debuff => debuff.Row != BuffRows.Find("tethered_debuff")).ToArray() : shot.Attack.Debuffs,
             AreaRadius = radius,
             ProjectileFormCriticalIncreasePct = 0,

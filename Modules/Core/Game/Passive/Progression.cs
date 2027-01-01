@@ -414,7 +414,10 @@ public static partial class Game
         AddCorpsewalkerStats(player, sources);
         AddFragileRegrowthStats(player, sources);
         int beforeOnslaughtBonus = sources.GetValueOrDefault(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught);
-        sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStatsInPlace(player, WithWardBreak(player, WithFortification(player, WithChargesInPlace(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
+        sources = GameHooks.ApplyBeforeCharges(player, WithSupportGemBuffs(player, sources));
+        sources = WithFortification(player, WithChargesInPlace(player, sources));
+        sources = WithQuestStatsInPlace(player, WithWardBreak(player, sources, equipment, inactive));
+        sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, sources));
         if (sources.GetValueOrDefault(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught) - beforeOnslaughtBonus is int addedOnslaughtBonus and not 0
             && player.StatSourcesCache?.Key.Flags?.GetValueOrDefault("_while_have_onslaught") == true)
         {

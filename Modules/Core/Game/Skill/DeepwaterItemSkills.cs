@@ -84,7 +84,8 @@ public static partial class Game
         var skills = SkillsFor(player);
         var playerStats = CharacterPlayerStats(player);
         var cooldown = CooldownPlan(player, gem, playerStats)
-            ?? new SingleUseCooldown(GhostCannonsCooldownMs, playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct));
+            ?? WithAreaCooldown(player, new SingleUseCooldown(GhostCannonsCooldownMs,
+                playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)), playerStats);
         var cd = GhostCannonCooldowns.GetOrCreateValue(player);
         if (cd.Epoch != player.ProjectileEpoch || cd.Use is null)
         {

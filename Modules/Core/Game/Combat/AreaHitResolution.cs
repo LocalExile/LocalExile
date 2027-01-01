@@ -88,6 +88,15 @@ public static partial class Game
             }
     }
 
+    // The helmet enchant's stat names these gems (Stats.BelongsActiveSkillsKey), not Heavy Strike alone.
+    static int HeavyStrikeDoubleDamageChance(string? effectId, IReadOnlyDictionary<uint, int> playerStats) =>
+        effectId is "HeavyStrike" or "HeavyStrikeAltX" or "HeavyStrikeAltY" or "VaalHeavyStrike"
+            ? playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
+
+    static HitRollModifiers WithAddedDoubleDamage(HitRollModifiers rolls, int chance) =>
+        chance == 0 ? rolls : rolls with { DoubleDamageChance = ActorScale.Saturate(
+            (long)rolls.DoubleDamageChance + chance) };
+
     static AreaSweepSnapshot? BuildSweepOffensiveSnapshotLocked(AreaHitExecutionState state, SpawnedMonster firstVictim,
         bool forceArea = false)
     {
@@ -426,8 +435,7 @@ public static partial class Game
             };
 
         bool hasElusiveCrit = skillStats.GetValueOrDefault(global::Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) != 0;
-        int heavyStrikeDoubleDamage = state.EffectId == "HeavyStrike"
-            ? playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
+        int heavyStrikeDoubleDamage = HeavyStrikeDoubleDamageChance(state.EffectId, playerStats);
         Func<uint, int> playerGet = key => playerStats.GetValueOrDefault(key);
         Func<uint, int> skillGet = key => skillStats.GetValueOrDefault(key);
         var sweepBlind = WithWeaponHandBlind(
@@ -486,8 +494,10 @@ public static partial class Game
                 OnHitChargeBuffStats),
             CritParams = CaptureSweepCritical(player, playerStats, skillStats, state.Spell, state.FinalSpellRepeat),
             CritRequiresShock = playerStats.GetValueOrDefault(global::Stat.CannotCritNonShockedEnemies) != 0,
+            // An off-hand-only splash stuns with the off hand's weapon, not the main hand's.
             SweepStun = CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
-                sweepWeaponClass, skillGet, local ?? EmptySweepLocal),
+                onlyOff ? bothOff?.ItemClass ?? "" : sweepWeaponClass, skillGet,
+                onlyOff ? bothOff?.LocalSources : local),
             OffSweepStun = offInputs is not null
                 ? CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
                     !state.Spell ? (secondSweepWeaponClass ?? "") : null, skillGet,
@@ -921,8 +931,7 @@ public static partial class Game
             }
 
             var damageRoll = snap.SweepDamageRoll.Against(m, hitAt);
-            if (snap.HeavyStrikeDoubleDamage != 0)
-                damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance + snap.HeavyStrikeDoubleDamage) };
+            damageRoll = WithAddedDoubleDamage(damageRoll, snap.HeavyStrikeDoubleDamage);
             damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, hitAt, playerStats);
             bool cannotSuppress = snap.CannotSuppressSpell
                 || (snap.MarkedCannotBlockOrSuppress && TargetStateModifiers.CannotBeBlockedOrSuppressed(m, hitAt, player.Id, playerStats, skillStats));

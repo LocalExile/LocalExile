@@ -153,6 +153,7 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         if (SingleUseCooldown.ForSkill(skills, Stats, grant.Effect, grant.Level, playerStats, own) is { } plan)
         {
+            plan = WithAreaCooldown(player, plan, playerStats);
             var cd = CooldownStateLocked(player, grant.Effect, plan, now);
             if (!cd.Ready) return false;
             if (!CooldownResetTriggered(player, grant.Effect, null, AreaRng(player)) && !cd.TryUse(now, plan)) return false;
@@ -162,7 +163,10 @@ public static partial class Game
         {
             int cdMs = skills.CooldownMs(grant.Effect, grant.Level);
             if (cdMs <= 0) cdMs = 1000;
-            player.SkillReadyAt[grant.Effect] = now + cdMs / 1000.0;
+            player.SkillReadyAt[grant.Effect] = now + SingleUseCooldown.EffectiveSeconds(cdMs,
+                TriggerRecoveryRate(player, playerStats,
+                    (long)own.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct) +
+                    own.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)));
         }
 
         var origins = grant.FromItem && HasActiveTriggerbots(player) ? TriggerbotPositions(player, now) : [];
@@ -280,7 +284,7 @@ public static partial class Game
         var weapon = WeaponFor(player);
         bool slam = Supports.Of(gem.Effect)?.Types.Contains(SlamActiveSkillType) == true;
         int reach = slam ? SkillRadius(player, gem.Stats, spell: false, gem.Effect)
-            : Math.Max(MeleeSkillReach(player, weapon, gem.Effect, gem.Stats) + 2, 8) + 2;
+            : MirageChieftainStrikeReach(player, weapon, gem.Effect, gem.Stats);
         if (Dist(here, at) <= reach + Math.Max(0, LivingCollision.Size(target)) && MeleeArcSight(player, here, at))
         {
             actor.Monster.Walk.Cancel(now);
@@ -297,6 +301,11 @@ public static partial class Game
         moves.Add((actor, at));
         return null;
     }
+
+    // How far from a target, before its size, the approach stops and starts an attack that is not a Slam.
+    static int MirageChieftainStrikeReach(Player player, SkillCatalog.Unarmed weapon, int effect,
+        IReadOnlyDictionary<uint, int> skillStats) =>
+        Math.Max(MeleeSkillReach(player, weapon, effect, skillStats) + 2, 8) + 2;
 
     static async Task SpawnMirageChieftainAsync(Player player, TawhoaState state, ushort skillId,
         (int X, int Y) from, (int X, int Y) to, uint targetId, TawhoaGrant grant)
@@ -478,7 +487,7 @@ public static partial class Game
             var catalog = SkillsFor(player);
             var skillAction = catalog.ActionHash(gem.Effect);
             var effect = catalog.EffectId(gem.Effect);
-            if (effect == "Earthshatter")
+            if (skillAction == EarthshatterFissures.Action)
             {
                 ScheduleEarthshatterLocked(player, skillId, gem, admittedGem, origin, aim, 0xffff, repeats: 0,
                     AttackHand.Main, weapon, offCritical: null, criticalRoll, radiusMore: 1, damageMore: factor,
@@ -486,7 +495,7 @@ public static partial class Game
                     mirage: chieftain.Id);
                 return;
             }
-            if (skillAction == GroundSlamWave.Action && effect == "GroundSlam")
+            if (skillAction == GroundSlamWave.Action)
             {
                 ScheduleMirageGroundSlam(player, session, chieftain.Id, gem, AttackHand.Main, admittedGem, weapon,
                     criticalRoll, origin, aim, now, factor);
@@ -529,6 +538,8 @@ public static partial class Game
             bool directContact = false;
             bool frostBlades = IsFrostBlades(gem.Effect);
             ProjectileStrikeContact? frostContact = null;
+            bool moltenStrike = GatewayProjectileSkillProfiles.IsMoltenStrike(effect);
+            List<ProjectileVector> moltenContacts = [];
 
             if (SupportedHitInputsFor(player, skillId, weapon: weapon, capturedGem: admittedGem,
                 area: IsSmite(gem.Effect) ? true : null) is { } capturedInputs)
@@ -567,10 +578,15 @@ public static partial class Game
                 List<(uint Id, SpawnedMonster Monster, (int X, int Y) At)> victims;
                 if (isArea)
                 {
+                    // A Strike's area can stop short of a large target the approach already started on.
+                    int ownReach = SkillsFor(player).IsStrike(gem.Effect)
+                        ? MirageChieftainStrikeReach(player, weapon, gem.Effect, skillStats) : 0;
                     victims = [.. player.Area.Monsters
                         .Where(e => MirageMeleeVictim(e.Value))
                         .Select(e => (e.Key, e.Value, At: e.Value.Walk.Position(now)))
-                        .Where(e => Dist(e.At, centre) <= radius + Math.Max(0, LivingCollision.Size(e.Value)))];
+                        .Where(e => Dist(e.At, centre) <= radius + Math.Max(0, LivingCollision.Size(e.Value))
+                            || ownReach > 0 && e.Key == chieftain.TargetId
+                                && Dist(origin, e.At) <= ownReach + Math.Max(0, LivingCollision.Size(e.Value)))];
                 }
                 else
                 {
@@ -617,9 +633,11 @@ public static partial class Game
                 bool elementalRadiusBonus = SkillStat(Stat.ElementalHitAreaOfEffectPlus100PctFinalVsEnemyWithAssociatedAilment) != 0;
                 var damageRoll = (hitRolls with { DamageMorePct = 0 }).ForSkill(SkillStat, spell: false,
                     area: SkillsFor(player).IsArea(gem.Effect)).ForWeapon(local);
+                damageRoll = WithAddedDoubleDamage(damageRoll, HeavyStrikeDoubleDamageChance(effect, playerStats));
                 long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(playerStats, skillStats);
                 var dualStrikeBonuses = DualStrikeBonuses.From(skillStats);
                 int contactCount = victims.Count;
+                bool targetSwept = victims.Any(v => v.Id == chieftain.TargetId);
                 for (int i = 0; i < victims.Count; i++)
                 {
                     var (id, m, targetAt) = victims[i];
@@ -734,7 +752,12 @@ public static partial class Game
                     if (wildStrikeFollowup is not null && wildStrikeContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
                         wildStrikeContact = new(id, targetAt, session.ActorKey(id, m), 0);
                     if (frostBlades && frostContact is null && !m.Invulnerable && !splashMore.ContainsKey(id))
-                        frostContact = new(id, targetAt, session.ActorKey(id, m), 0);
+                        frostContact = new(
+                            id, targetAt, session.ActorKey(id, m), 0);
+                    // An area sweep hits neighbours too; only the struck target launches balls then, as for the player.
+                    if (moltenStrike && direct && (!isArea || id == chieftain.TargetId || !targetSwept) &&
+                        !m.Invulnerable)
+                        moltenContacts.Add(ProjectileSession.Vector(targetAt));
                     hits.Add((id, m, applied, damage, HitCode(mitigated), targetAt, critical, stun, knockback));
                     if (!direct || !elementalHit || m.Invulnerable) continue;
                     int burstRadius = elementalRadiusBonus
@@ -752,6 +775,12 @@ public static partial class Game
                             splashMore[nearId] = burstSplash.More;
                     }
                 }
+                // A sweep without its target still launches from one hit, the one nearest the aim.
+                if (isArea && moltenContacts.Count > 1)
+                {
+                    var aimed = ProjectileSession.Vector(aim);
+                    moltenContacts = [moltenContacts.MinBy(at => (at - aimed).Length)];
+                }
             }
 
             if (directContact && IsStaticStrike(gem.Effect) && !IsGatheringLightning(gem.Effect))
@@ -762,6 +791,7 @@ public static partial class Game
             }
 
             if (hasProjectiles && session.Active && (!frostBlades || frostContact is not null)
+                && (!moltenStrike || moltenContacts.Count > 0)
                 && (wildStrikeFollowup is null || wildStrikeContact is not null))
             {
                 var use = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, weaponHand: null, from: origin,
@@ -795,6 +825,11 @@ public static partial class Game
                 if (wildStrikeElement is { } wildElement && wildStrikeFollowup is { } wildSource
                     && wildStrikeContact is { Excluded: { } wildPrimary } strike)
                     ReleaseWildStrikeFollowup(player, session, volley, mirageShot, wildSource, playerStats, origin, wildPrimary, strike.At, wildElement);
+                else if (moltenStrike)
+                    EmitMoltenStrikeBallsLocked(player, session, skillId, gem, origin, aim, criticalRoll,
+                        sequence: 0xffff, repeatsLeft: 0, releaseDelay: 0, repeatMore: 1, moltenContacts,
+                        AreaRng(player), fifthAttack: false, cryExerted: false, otherWarcryExertions: 0,
+                        rallyingDamage: null, ancestralExerted: false, prepared: volley);
                 else
                     session.ReleaseNow(volley);
             }

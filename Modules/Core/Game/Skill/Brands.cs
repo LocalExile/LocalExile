@@ -2253,8 +2253,7 @@ public static partial class Game
                 brandCdMs = (long)catalog.CooldownMs(spellGem.Effect, spellGem.Level) + extraMs;
                 if (brandCdMs > 0)
                 {
-                    brandRate = Math.Max(0.05, 1 + (BrandStat(playerStats, "virtual_cooldown_speed_+%")
-                        + BrandStat(playerStats, "base_spell_cooldown_speed_+%") + BrandStat(spellGem.Stats, "base_cooldown_speed_+%")) / 100.0);
+                    brandRate = TriggerCooldownRate(player, playerStats, spellGem);
                     StoreBrandReadyAt(now + SingleUseCooldown.EffectiveSeconds((int)Math.Min(int.MaxValue, brandCdMs), brandRate, uses: 1));
                 }
             }

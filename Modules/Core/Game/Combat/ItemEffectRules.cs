@@ -546,7 +546,7 @@ public static partial class Game
             var cooldown = CooldownForSkill(player, source.Skill);
             if (!PayMana(player, source.Skill, out uint mana, out uint life, 100, triggered: true)) continue;
             int ms = cooldown?.BaseMilliseconds ?? SkillsFor(player).CooldownMs(effect, gem.Level);
-            double rate = cooldown?.RecoveryRate ?? 1;
+            double rate = cooldown?.RecoveryRate ?? TriggerRecoveryRate(player, CharacterPlayerStats(player));
             player.SkillReadyAt[effect] = ms == 0 ? now : rate > 0 ? now + ms / (1000d * rate) : double.PositiveInfinity;
             ApplyCurseDataLocked(player, target, source.Skill, ItemEffectRules.MarkFamily(source.Grant.EffectId)!,
                 gem.Stats, now, false, null, 0, 1);

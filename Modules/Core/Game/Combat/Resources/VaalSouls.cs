@@ -92,7 +92,13 @@ public static partial class Game
     // park their stored souls in dormant state (preserving them within the instance without gaining new souls while inactive).
     public static void RefreshVaalSouls(Player player) => RefreshVaalSouls(player, onlyWhenChanged: false);
 
-    static void RefreshVaalSouls(Player player, bool onlyWhenChanged)
+    static bool PendingUtilityFlaskStats(Player player) =>
+        FrameStatsOf.TryGetValue(player, out var frame) && PendingUtilityFlaskStats(frame);
+
+    static bool PendingUtilityFlaskStats(FrameStats? frame) =>
+        frame is { ByFrame: true, Graph: { } graph } && graph.RulePending((int)PlayerStatStep.UtilityFlasks);
+
+    static void RefreshVaalSouls(Player player, bool onlyWhenChanged, bool freshStats = false)
     {
         if (player.VaalSoulsRetired || player.Closed) return;
         var items = ItemsOf(player);
@@ -114,7 +120,9 @@ public static partial class Game
             && (!cache.HasCandidates && !player.VaalSouls.HasSources
             || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
                 && (!cache.Shepherd || cache.RecentUses == RecentVaalUseCount(player)))) return;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = freshStats || PendingUtilityFlaskStats(frame)
+            ? CharacterPlayerStatsSnapshot(player, out _, out _)
+            : CharacterPlayerStats(player);
         var requirements = CurrentGemRequirements(player);
         var skills = SkillsFor(player);
         var sources = new List<(uint, uint)>();

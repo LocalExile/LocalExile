@@ -188,7 +188,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   message began `008F02`. See [21](../docs/protocol/21-hideouts.md) §5.
 
 - Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
-  Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
+  Precinct and Whakawairua Tuahu use their boss rooms, and Whakawairua Tuahu's cliff portal reaches the upper strand.
+  Olmec waits for all wings and the Infector for the last wave.
 - Hideout editor supports in-place variations (`0x02bc`), mirroring (`0x01bf`), `0x5d` reclaim by record ID, and
   singleton station/NPC placement and skin replacement (verified live in 3.29.3d, including cold re-entry).
 
@@ -223,6 +224,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Built, not checked live: Breach's Foulborn uniques, Abyss's pit surprises and eye-jewel Stygian Vise, the Deserter's
   Debilitate and equipment-to-gold drops, and the hourglass chance of a recreated area's ores.
 
+- Twinned maps (`map_spawn_two_bosses`) double the area's own bosses, sub-area and layout ones included; uniques
+  that map mods add and uniques a room or fight script places later (Olmec totems, Vinktar guardians) stay single.
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
@@ -445,6 +448,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Elder moves it and every party member to the next platform (late joiners and resurrects follow). Its death plays the
   Elder drain; the 66/33 thresholds are not in the client data. A module reload cleans the scene and retries it.
   Code: `ElderGuardianMaps.cs`, `ElderGuardianArena.cs`, `ElderGuardianShared.cs`.
+  The atlas "additional Watcher's Eye" chance adds one roll when The Elder himself dies (`KillRewards`), not in the
+  guardian arenas. Not checked with a real client.
 - The Shaper's Realm Nexus opens each return portal on a boss kill and the way to the Shaper after all four.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
   world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with

@@ -312,7 +312,8 @@ public static partial class Game
                     var support = linkedGem.Supports.FirstOrDefault(s => IsSnipeSupportEffect(s.Effect.Id));
                     int cooldownMs = Math.Max(SkillsFor(player).CooldownMs(linkedGem.Effect, linkedGem.Level),
                         support is null ? 50 : SkillsFor(player).CooldownMs(support.Gem.Effect, support.Gem.Level));
-                    triggers.ReadyAt[linkedGem.Effect] = now + SingleUseCooldown.EffectiveSeconds(cooldownMs, 1.0, uses: 1);
+                    triggers.ReadyAt[linkedGem.Effect] = now + SingleUseCooldown.EffectiveSeconds(cooldownMs,
+                        TriggerCooldownRate(player, CharacterPlayerStats(player), linkedGem), uses: 1);
                     release();
                     if (!released) continue;
                     fired++;

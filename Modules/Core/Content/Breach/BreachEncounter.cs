@@ -99,6 +99,7 @@ public sealed class BreachWorldHost
         Hives.Clear();
         Fortresses.Clear();
         Bosses.Clear();
+        if (ReferenceEquals(Current, this)) BreachBosses.ClearWildStates();
     }
 
     void Flush(InstanceState? instance)
@@ -126,8 +127,15 @@ public sealed class BreachWorldHost
     // shatter removes it, then credit it outside the combat lock through the same gate and death set as a direct kill.
     internal void OnIndirectKill(KillContext kill)
     {
-        if (Current != this || kill.PlayerKill || kill.Player.Instance is not { } instance) return;
+        if (Current != this || kill.Player.Instance is not { } instance) return;
         uint id = kill.Monster.ObjectId;
+        if (kill.VarietyId == WildBossId && !Bosses.TryMarkWildBossKilled(instance, id))
+            kill.Later(() =>
+            {
+                if (Current == this) Bosses.MarkWildBossKilled(instance, id);
+                return Task.CompletedTask;
+            });
+        if (kill.PlayerKill) return;
         if (Unstable.Of(instance) is { } encounter && encounter.AllMonsterIds.ContainsKey(id))
         {
             var death = new MonsterKill(kill.Player, ModMonster(kill.Monster, kill.At));
@@ -904,10 +912,8 @@ public sealed class BreachEncounter
             drop.Rarity *= Math.Max(0.25, 1.0 + atlas.MonsterUniqueItemDropChancePct / 200.0);
         // League monsters drop fewer maps: Mods LeagueDropPenalty, map_related_item_drop_chance_+%_final_from_league -50.
         drop.MapRelated *= 1 + LeagueMapDropPct / 100.0;
-        // A Breach's monsters drop nothing where they die: it is kept and, once the Breach has closed (collapsed or
-        // won), falls around the player (3.27 wiki: "whether it was stabilized or not,
-        // loot will drop in a spiral near the character's current location").
-        // Only committed drops, after map suppression, corruption and identification have run.
+        // A Breach's monsters drop nothing where they die: it is kept and, once the Breach has closed, falls in a
+        // spiral around the player. Only committed drops, after map suppression, corruption and identification run.
         drop.AddPlacing(drops =>
         {
             // After an unload nothing reads HeldLoot any more: let the drops fall where the monster died.
@@ -938,10 +944,8 @@ public sealed class BreachEncounter
         }, items: true);
     }
 
-    /// <summary>Drops the held loot that is due: all of it over <see cref="LootSeconds"/> from a frame after the closed
-    /// line, one item at a time, walking
-    /// round the player's cell where the close ended (<see cref="LootPerTurn"/> a turn, <see cref="LootRadius"/> out and
-    /// <see cref="LootTurnStep"/> further each turn). True once all of it has fallen.</summary>
+    /// <summary>Drops the held loot that is due over <see cref="LootSeconds"/> from a frame after the closed line,
+    /// walking around the player. True once all fell.</summary>
     async Task<bool> DropFallingLoot(Player player, Encounter encounter, Breach breach, double now)
     {
         if (breach.Falling is not { } falling) return false;
@@ -1014,7 +1018,8 @@ public sealed class BreachEncounter
             breach.Falling = null;
             PublishLoot(encounter, breach);
         }
-        if (falling.Count > 0) Console.WriteLine($"[breach] Breach {breach.Index}: {falling.Count} held item(s) fell around the player ({at.X}, {at.Y})");
+        if (falling.Count > 0)
+            Console.WriteLine($"[breach] Breach {breach.Index}: {falling.Count} held item(s) fell at ({at.X}, {at.Y})");
         return true;
     }
 
@@ -1250,8 +1255,8 @@ public sealed class BreachEncounter
 
                 default:
                     // The close (3.30 capture): the ring shrinks, then the closed line; the monsters still standing go
-                    // with it and the held loot starts falling around the player a frame later. The hand stays. Close
-                    // keeps the shrink in Shown (from) and Ease (seconds).
+                    // with it and the held loot starts falling around the player a frame later. The hand stays.
+                    // Close keeps the shrink in Shown (from) and Ease (seconds).
                     if (breach.Line != Closing)
                     {
                         if (now - breach.Since < breach.Ease) break;
@@ -1353,10 +1358,13 @@ public sealed class BreachEncounter
         var rng = new Random(unchecked((int)(runner.Seed ^ (uint)(breach.Index * 4999) ^ 0x454e5247u)));
         var extra = atlas.BuildMonsterMods(level, isBoss: false, breachesOpened: breach.OpenedOrder, enraged: true);
 
-        // Spawn enraged rare monsters (2 base + map_unstable_breach_enrage_x_additional_rare_monsters + AdditionalRareMonsters;
-        // Clawed Open's +2 makes the four a stabilised Breach releases).
+        // Spawn enraged rare monsters (4 base + map_unstable_breach_enrage_x_additional_rare_monsters
+        // + AdditionalRareMonsters), additive and bounded to [4, 32].
+        // Retail 3.30 (no Clawed Open 45606): 7/7 lvl-83 map Breaches (S6 p2/p3, S7 p5) spawned 4;
+        // lvl-65 S2 p2 spawned 3. Base floor is fixed at 4 across all area levels for now;
+        // scaling below lvl 83 is deferred pending more samples.
         int rares = (int)Math.Clamp(
-            2L + Math.Max(0, atlas.EnrageAdditionalRareMonsters) + Math.Max(0, atlas.AdditionalRareMonsters), 2, 32);
+            4L + Math.Max(0, atlas.EnrageAdditionalRareMonsters) + Math.Max(0, atlas.AdditionalRareMonsters), 4, 32);
         var pools = BreachTables.Packs
             .Select(p => p.Entries
                 .Select(e => Monsters.Find(e.Variety.ToString()))

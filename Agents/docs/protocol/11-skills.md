@@ -219,6 +219,11 @@ rule with stage 0 for a new use; skills with `skill_double_hits_when_dual_wieldi
 Strike, Riposte, Whirling Blades and their variants) swing both at once.
 Open: when `0x141b725a0` is called and what `+0x120` holds then (Multistrike repeats and channel stages may advance it).
 
+Server rule for on-hit weapon values: a hit reads `local_stun_threshold_reduction_+%` from the weapon that swings,
+also in Dual Strike's off-hand-only splash. A Mirage Warrior's hit takes that weapon's class for stun and critical
+multiplier. Shield hits take no weapon value, and a both-hand hit's stun uses the main hand's, unless only the off
+hand landed.
+
 `CharacterStats`/`PassiveBonus` compute the final attack speed from the player's passives: generic
 `attack_speed_+%`, `melee_attack_speed_+%`, one-/two-handed melee, all one-handed, `axe_` / `sword_` / `mace_` /
 `claw_` / `dagger_` / `wand_` / `bow_` / `staff_attack_speed_+%`, shield and dual-wield stats. Dual wielding (and
@@ -4724,6 +4729,10 @@ to the same packet writer. Native icon was confirmed; corrected countdown awaits
   serialize with `NonBlocking` `Positioned` flags (`flags1 = 0x0a`, trailing `1` → `+0x1e6` bit `0x40`, matching
   `PetObject`) so the client never blocks player movement on the warrior's cell, and render via `BuffDefinitions`
   `1748` with `BuffVisuals` `1215` (`mirage_warrior_visual`).
+- **Molten Strike and Zenith balls of Mirage Warriors and Tawhoa's Chosen** (server rule): they launch from the struck
+  target only, none if it evades or blocks, even when other enemies are hit. If the sweep does not reach that target,
+  they launch from the enemy hit nearest the aim. The player's extra Strike targets also launch balls; the mirages pick
+  no extra ones.
 
 ### Channel release, action updates and combat deltas (3.29.3c client findings)
 
