@@ -1390,12 +1390,16 @@ public sealed partial class DelveModule : IModule
     {
         startBiome = byte.MaxValue;
         (int X, int Y)? node = null;
+        (int X, int Y)? cell = null;
         if (ServerLevels.DelveTerrain(seed) is { } terrain
-            && DelveTerrain.Anchor(terrain, destination: false, out startBiome) is { } cell)
+            && DelveTerrain.Anchor(terrain, destination: false, out startBiome) is { } anchor)
+        {
+            cell = anchor;
             node = level.RoomObjects
                 .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
                 .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
                 .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
+        }
         if (node is null)
             // The ??= below picks the first DelveNode anywhere, not one in the Anchor
             // cell: startBiome then describes a cell the gate does not stand next to,
@@ -1405,15 +1409,20 @@ public sealed partial class DelveModule : IModule
             .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
         if (node is not { } n) return null;
         int preferredY = n.Y + 30;
-        if (WalkableCell(level, n.X, preferredY)) return (n.X, preferredY);
-        for (int r = 1; r <= 40; r++)
-            for (int dy = -r; dy <= r; dy++)
+        (int X, int Y) point = (n.X, preferredY);
+        bool found = WalkableCell(level, point.X, point.Y);
+        for (int r = 1; r <= 40 && !found; r++)
+            for (int dy = -r; dy <= r && !found; dy++)
                 foreach (int dx in new[] { -r, r })
                 {
-                    if (WalkableCell(level, n.X + dx, preferredY + dy)) return (n.X + dx, preferredY + dy);
-                    if (WalkableCell(level, n.X + dy, preferredY + dx)) return (n.X + dy, preferredY + dx);
+                    if (WalkableCell(level, n.X + dx, preferredY + dy)) { point = (n.X + dx, preferredY + dy); found = true; break; }
+                    if (WalkableCell(level, n.X + dy, preferredY + dx)) { point = (n.X + dy, preferredY + dx); found = true; break; }
                 }
-        return (n.X, n.Y);
+        // The chosen point may leave the start cell whose biome picked the model: the caller
+        // then takes byte.MaxValue as "use the hub entrance model", not the biome-0 mine tileset.
+        if (cell is { } c && (point.X < c.X || point.X >= c.X + 575 || point.Y < c.Y || point.Y >= c.Y + 575))
+            startBiome = byte.MaxValue;
+        return point;
     }
 
     static bool WalkableCell(ServerLevels.Level level, int x, int y) =>
