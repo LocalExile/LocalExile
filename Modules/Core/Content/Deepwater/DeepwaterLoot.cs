@@ -16,6 +16,7 @@ internal static class DeepwaterLoot
     {
         Node, SunkenLoot, GoldPile, Clam, Bottle, GoldenLantern, SoothingCoral, Kindling, PiratesLocker,
         DrownedOffering, RotmothersStash, TormentCage, IzaroAltar, TreasureAnchor, Prop, WealthyBarrel, Altar,
+        EldritchAltar,
     }
 
     /// <summary>A node, chest or interactable of the run: its type and place, its object id now (an opened chest is created
@@ -44,15 +45,13 @@ internal static class DeepwaterLoot
     const string RotmothersStashType = Chests + "DeepwaterChestHazardBoat";
     const string TormentCageType = Objects + "DeepwaterTormentedSpiritEncounter";
     const string IzaroAltarType = Objects + "DeepwaterIzaroObject";
+    /// <summary>Eldritch Depths' Unspeakable Flesh (DeepwaterRooms 44/45 place one): used once, it drops Ukatoa's Ducat
+    /// (the wiki). One Ducat (G: how many is not sourced).</summary>
+    const string EldritchAltarType = Objects + "EldritchRoom/EldritchAltar";
     const string IzaroChestFallback = "Metadata/Chests/Labyrinth/Izaro/IzaroChest1";
-    /// <summary>Room props the server must create (BaseEvents server_only) and nothing uses: Hazardous Depths' barnacle
-    /// clusters (BarnacleTrapPlacementController: <c>TriggerBracket( set_animated, this.RandomAO )</c> over
-    /// GiantBarnaclesBlocking01-04 and a random yaw) and Lost Shipment's crate (LostShipmentProxy,
-    /// arms_supply_crate_v04_01.ao). The traps the barnacle and sea-mine controllers stand for are Actor objects with a
-    /// skill (DeepwaterBarnacleTrap's GSBarnacleTrapChomp), which this module does not write.</summary>
-    const string BarnacleController = Objects + "BarnacleTrapPlacementController", LostShipment = Objects + "LostShipmentProxy";
-    const int BarnacleModels = 4;
-    static readonly uint RandomAOVariable = QuestObject.VariableHash("RandomAO");
+    /// <summary>A room prop the server must create (BaseEvents server_only) and nothing uses: Lost Shipment's crate
+    /// (LostShipmentProxy, client-side art). Placed as a plain object.</summary>
+    const string LostShipment = Objects + "LostShipmentProxy";
     const string OfferingToTheGoddessId = "Metadata/Items/MapFragments/CurrencyOfferingToTheGoddess";
     const string LeagueMonsters = "Metadata/Monsters/DeepwaterLeague/";
     const string BottleItem = "Metadata/Items/Deepwater/DeepwaterBottledItem";
@@ -201,6 +200,7 @@ internal static class DeepwaterLoot
             .Append(RotmothersStashType)
             .Append(TormentCageType)
             .Append(IzaroAltarType)
+            .Append(EldritchAltarType)
             .ToHashSet(StringComparer.Ordinal);
         foreach (var row in ChestRows.Values)
             if (row.InheritsFrom is { Length: > 0 } parent) wanted.Add(parent);
@@ -279,6 +279,44 @@ internal static class DeepwaterLoot
         .Prepend(player)
         .Where(p => !p.Closed && !p.LeavingArea && p.Instance == player.Instance).Distinct();
 
+    /// <summary>Sends records about object <paramref name="id"/>. One made in each member's view at entry is that
+    /// member's own copy, and one area send reaches only the first framed member's, so it goes to each who holds one,
+    /// under that view (one whose create is still in flight is skipped and can keep the old object or state). A shared
+    /// object's records go as <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
+    internal static async Task SendAbout(IEnumerable<Player> members, uint id, Func<Player, Task> send)
+    {
+        var list = members.ToArray();
+        if (!list.Any(m => m.Area.Delta.ViewerOf(id, m) is not null))
+        {
+            await global::Game.SendToAreaMembers(list, send);
+            return;
+        }
+        await SendOwn(list, m => m.Area.Delta.ViewerOf(id, m) is not null, $"send about 0x{id:x}",
+            DeepwaterClientCalls.Log, send);
+    }
+
+    /// <summary>Sends to each live member that <paramref name="takes"/> it, under that member's view (a record about
+    /// its own copy of an object); a member's disconnect does not stop the others' (any other failure is thrown).
+    /// </summary>
+    internal static async Task SendOwn(IEnumerable<Player> members, Func<Player, bool> takes, string what,
+        Action<string> log,
+        Func<Player, Task> send)
+    {
+        var previousView = Program.ViewOf.Value;
+        try
+        {
+            foreach (var member in members)
+            {
+                if (member.Closed || member.LeavingArea || !takes(member)) continue;
+                Program.ViewOf.Value = member;
+                try { await send(member); }
+                catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, member))
+                { log($"{CharacterName(member)}: Allflame {what} failed: {ex.Message}"); }
+            }
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
     // ---- the plan ----
 
     /// <summary>The run's nodes and objects: the rooms' own chests (Level.RoomObjects), then per cell (not Kishara's Rest,
@@ -306,6 +344,12 @@ internal static class DeepwaterLoot
         var barrelRequests = new List<(DeepwaterBoard.Cell Cell, int Count)>();
         var vessels = new List<MapStrongboxes.SpawnRequest>();
 
+        // Whatever a room places itself (chests, traps, shrines, totems, monoliths...) keeps the scattered ones away.
+        // MiscellaneousObjects are doodads and triggers.
+        taken.AddRange((layout.Level?.RoomObjects ?? [])
+            .Where(o => !o.Type.StartsWith("Metadata/MiscellaneousObjects/", StringComparison.Ordinal))
+            .Select(o => (o.X, o.Y)));
+
         foreach (var o in layout.Level?.RoomObjects ?? [])
         {
             // Lost Ruins' rooms (CoralForest_VaalRuins_01 / _02) place seven Vaal Vessels each (the wiki: "Contains
@@ -316,21 +360,20 @@ internal static class DeepwaterLoot
                 vessels.Add(new MapStrongboxes.SpawnRequest(o.X, o.Y, null, run.Level,
                     new MapMods(run.Plan?.Effective(ruins.Index) ?? []), ruins.BiomeArea)
                     { TypeId = o.Type, Corrupted = true });
-                taken.Add((o.X, o.Y));
                 continue;
             }
             Kind kind;
             string type = o.Type;
             if (o.Type == RotmothersStashType) kind = Kind.RotmothersStash;
+            else if (o.Type == EldritchAltarType) kind = Kind.EldritchAltar;
             else if (Scattered.FirstOrDefault(s => s.Type == o.Type) is { Type: not null } s && (!s.VoyageOnly || run.Voyage)) kind = s.Kind;
             // An anchor spawn point holds its chest (G: every one of the room's anchors does).
             else if (AnchorChest(o.Type, hardMode, random) is { } chest) (kind, type) = (AnchorKind(chest), chest);
-            else if (o.Type is BarnacleController or LostShipment) kind = Kind.Prop;
+            else if (o.Type == LostShipment) kind = Kind.Prop;
             else continue;
             if (run.Board.CellAt((o.X, o.Y)) is not { } cell || Info(type) is null) continue;
             things.Add(new Thing { Kind = kind, Type = type, X = o.X, Y = o.Y, Cell = cell.Index, Rotation = o.Rotation, Model = ModelOf(type, random), FromRoom = true,
-                Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : type == BarnacleController ? poses.Next(BarnacleModels) : 0, Id = player.TakeObjectId() });
-            taken.Add((o.X, o.Y));
+                Pose = IsCorpse(type) ? poses.Next(PosesOf(type)) : 0, Id = player.TakeObjectId() });
         }
         if (things.Count > 0) notes.Add($"{things.Count} from rooms");
 
@@ -463,6 +506,7 @@ internal static class DeepwaterLoot
             + (strongboxes.Count > 0 ? $", {strongboxes.Count} strongboxes" : "")
             + (monoliths.Count > 0 ? $", {monoliths.Count} monoliths" : "")
             + "; " + string.Join("; ", notes));
+        DeepwaterTraps.Plan(player, run);
         DeepwaterSpawners.Plan(player, run, log);
         return (strongboxes, monoliths);
     }
@@ -569,8 +613,6 @@ internal static class DeepwaterLoot
         if (thing.Kind == Kind.Altar) obj = DeepwaterAltars.Describe(obj, thing.Type, hardMode);
         if (IsCorpse(thing.Type))
             obj = obj with { IntVariables = new Dictionary<uint, int> { [DeepwaterConstants.RandomNumberVariable] = thing.Pose } };
-        else if (thing.Type == BarnacleController)
-            obj = obj with { IntVariables = new Dictionary<uint, int> { [RandomAOVariable] = thing.Pose } };
         return obj.Blob();
     }
 
@@ -604,6 +646,7 @@ internal static class DeepwaterLoot
             // idle orb, untargetable); orb_finish played when it was used.
             if (!(thing.Done && thing.Kind == Kind.GoldenLantern)) await Create(player, thing, thing.Id);
         await DeepwaterSpawners.Show(player, run);
+        await DeepwaterTraps.Show(player, run);
         await SendGauge(player, run);
         GoldenBuffs.Remove(player);
         if (stacks > 0) await SendGoldenBuff(player, stacks);
@@ -656,11 +699,9 @@ internal static class DeepwaterLoot
             total = run.Sulphur;
         }
         var members = Members(player).ToList();
-        await global::Game.SendToAreaMembers(members, async member =>
-        {
-            await DeepwaterLanterns.Flare(member, lantern);
-            foreach (var node in due) await SendStates(member, node);
-        });
+        await global::Game.SendToAreaMembers(members, member => DeepwaterLanterns.Flare(member, lantern));
+        foreach (var node in due)
+            await SendAbout(members, node.Id, member => SendStates(member, node));
         foreach (var member in members)
             await SendGauge(member, run);
         await CollectionBeams(player, run, lantern, due, members);
@@ -786,17 +827,25 @@ internal static class DeepwaterLoot
         module.Log($"{CharacterName(player)} Allflame {thing.Kind} 0x{thing.Id:x} {thing.Type.Split('/')[^1]} at ({thing.X}, {thing.Y}) used");
         if (!info.Components.Contains("Chest"))
         {
-            await global::Game.SendToAreaMembers(Members(player), member => SendStates(member, thing));
-            await Reward(module, player, run, thing);
+            // Picked by the clicker's own Blessings, before a send during which the clicker may leave.
+            int blessing = thing.Kind == Kind.Altar ? DeepwaterAltars.Choose(player, thing.Type) : -1;
+            await SendAbout(Members(player), thing.Id, member => SendStates(member, thing));
+            // A member still here stands in for a user who left (by character: a reload replaces the connection). With
+            // nobody here the departed one is passed on, for the ground and the run's counts.
+            string user = CharacterName(player);
+            var present = Members(player).ToList();
+            await Reward(module, present.FirstOrDefault(m => CharacterName(m) == user) ?? present.FirstOrDefault()
+                ?? player, run, thing, user, blessing);
             return;
         }
         // A chest plays its model's open clip on the closed object; when the clip is over it is created again opened
         // under a new id (Chest has no update reader) and drops its loot. A connection that enters during the clip
-        // gets the old id already opened, which the swap replaces as for everyone else.
+        // gets the old id already opened, which the swap replaces; one whose create is still in flight is skipped and
+        // can keep the old object or state.
         // Its states first (activated and located 1): the closed object leaves the lantern pointer's list
         // (globals.deepwater_poi, which on_state_located_1 empties) before it is removed, and stops being targetable.
         var open = OpenClip(thing.Model ?? info.AnimatedModel, module.Log);
-        await global::Game.SendToAreaMembers(Members(player), async member =>
+        await SendAbout(Members(player), thing.Id, async member =>
         {
             await SendStates(member, thing);
             if (open is { } clip)
@@ -814,11 +863,8 @@ internal static class DeepwaterLoot
             }
             var members = Members(ticking).ToList();
             foreach (var member in members) member.RemoveBlocker(was);
-            await global::Game.SendToAreaMembers(members, async member =>
-            {
-                await global::Game.SendWorldRemoval(PlayerOf(member), was);
-                await Create(member, thing, thing.Id);
-            });
+            await SendAbout(members, was, member => global::Game.SendWorldRemoval(PlayerOf(member), was));
+            await global::Game.SendToAreaMembers(members, member => Create(member, thing, thing.Id));
             if (info.Blocking && thing.Kind != Kind.WealthyBarrel)
                 foreach (var member in members)
                     member.SetObjectBlocker(thing.Id, thing.X, thing.Y, Math.Max(1, info.Size), info.ActorOrChest,
@@ -877,8 +923,12 @@ internal static class DeepwaterLoot
         finally { Program.ViewOf.Value = previousView; }
     }
 
-    static async Task Reward(IModuleContext module, Player player, DeepwaterRun run, Thing thing)
+    // user: who used it, when player may be another. Only the user, still connected here, gets what is their own.
+    static async Task Reward(IModuleContext module, Player player, DeepwaterRun run, Thing thing, string? user = null,
+        int blessing = -1)
     {
+        user ??= CharacterName(player);
+        bool own = !player.Closed && !player.LeavingArea && CharacterName(player) == user;
         var catalog = ItemsFor(player);
         var rng = AreaRng(player);
         int level = Math.Clamp(run.Level, 1, 100);
@@ -940,11 +990,11 @@ internal static class DeepwaterLoot
             case Kind.DrownedOffering:
             {
                 DeepwaterSpawners.CursedDucatAmbush(module, player, run, thing.X, thing.Y);
-                if (await DeepwaterCursedDucats.DropFromOffering(module, player, level) is { } cursedDrop)
+                if (own && await DeepwaterCursedDucats.DropFromOffering(module, player, level) is { } cursedDrop)
                     await Drop(player, thing, [cursedDrop]);
                 else
                 {
-                    // Already unlocked Ducat of the Undead Sea: drop 1 random crafting Ducat instead (G).
+                    // Already unlocked Ducat of the Undead Sea, or the user left: 1 random crafting Ducat instead (G).
                     string id = DeepwaterDucats.AllDucats[rng.Next(DeepwaterDucats.AllDucats.Length)];
                     if (catalog.Find(id) is { Supported: true } ducatType)
                         await Drop(player, thing, [new(ItemCatalog.Create(ducatType) with { StackSize = 1, ItemLevel = (byte)level }, ducatType)]);
@@ -979,14 +1029,14 @@ internal static class DeepwaterLoot
             case Kind.GoldenLantern:
             {
                 int stacks;
-                lock (run.Gate) stacks = run.GoldenLanterns[CharacterName(player)] = run.GoldenLanterns.GetValueOrDefault(CharacterName(player)) + 1;
-                await SendGoldenBuff(player, stacks);
+                lock (run.Gate) stacks = run.GoldenLanterns[user] = run.GoldenLanterns.GetValueOrDefault(user) + 1;
+                if (own) await SendGoldenBuff(player, stacks);
                 break;
             }
             case Kind.Altar:
-                await DeepwaterAltars.Offer(module, player, thing.Type);
+                await DeepwaterAltars.Offer(module, player, blessing);
                 break;
-            case Kind.SoothingCoral:
+            case Kind.SoothingCoral when own:
                 await Refill(player);
                 break;
             case Kind.Kindling:
@@ -1005,6 +1055,11 @@ internal static class DeepwaterLoot
                 module.Log($"{CharacterName(player)}: Torment Cage 0x{thing.Id:x} released {released} Tormented Spirits");
                 break;
             }
+            case Kind.EldritchAltar:
+                if (catalog.Find(DeepwaterDucats.Ukatoa) is { Supported: true } ukatoa)
+                    await Drop(player, thing,
+                        [new(ItemCatalog.Create(ukatoa) with { StackSize = 1, ItemLevel = (byte)level }, ukatoa)]);
+                break;
             case Kind.IzaroAltar:
             {
                 var drops = RollSunkenCurrency(player, level, rng);
@@ -1247,7 +1302,6 @@ internal static class DeepwaterLoot
             {
                 61 or 62 => (DeepwaterDucats.Brinehook, 15),          // Brine King's Domain (room stat 23289 = 15%)
                 42 or 43 => (DeepwaterDucats.Merrick, roomChance),    // Pelagic Abyss (G)
-                44 or 45 => (DeepwaterDucats.Ukatoa, roomChance),     // Eldritch Depths (G)
                 21 or 22 or 46 or 47 => (DeepwaterDucats.Genteel, roomChance), // Infested Bathyspheres / Sea Pillars (G)
                 63 or 64 => (DeepwaterDucats.Cyaxan, roomChance),     // Diving Shoals (G)
                 65 or 66 => (DeepwaterDucats.Katakohi, roomChance),   // Sunken Totems (G)

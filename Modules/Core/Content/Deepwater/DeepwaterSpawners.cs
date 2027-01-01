@@ -10,7 +10,8 @@ namespace GameServer.Modules.Deepwater;
 /// (<c>DeepwaterCrabEggEncounter</c> 1-4), the graves (<c>DeepwaterDrownedGraveEncounter</c>,
 /// <c>DeepwaterMeatSackGraveEncounter</c>), the drowned barrel (<c>DeepwaterDrownedBarrelEncounter</c> with a
 /// <c>DrownedCrew*BarrelEncounter</c> inside), the Offering of the Drowned's ambush (<c>DeepwaterCursedDucatDrop</c>), and
-/// the special rooms' set pieces held after the light releases them (DeepwaterMonsters.AddSetPieces).
+/// the special rooms' set pieces that wait for a trigger after the light releases them
+/// (DeepwaterMonsters.AddSetPieces).
 /// <para>What spawns and how comes from client.db <c>TableMonsterSpawners</c> (rows 2874-2889): SpawnsMonsters and their
 /// weights, the count (<c>__col33..34</c>), the ring of <c>FindRandomLocationNearLocation( min, max, … )</c> and the
 /// grave's <c>SetRotation( spawner.GetOrientation() + 90 )</c>, read at load; the entrance is DeepwaterEntrances'
@@ -117,7 +118,7 @@ internal static class DeepwaterSpawners
 
     /// <summary>The run's spawner objects (once, at the run's start): per cell with packs, one at
     /// <c>deepwater_seabed_spawner_chance</c> percent (G 35), its type uniform over those the server can write (G), on
-    /// walkable ground 15 cells from the run's other objects (G).</summary>
+    /// walkable ground 15 cells from the run's other objects and traps (G).</summary>
     public static void Plan(Player player, DeepwaterRun run, Action<string> log)
     {
         var state = Runs.GetValue(run, _ => new());
@@ -128,7 +129,7 @@ internal static class DeepwaterSpawners
         var random = new Random(AreaPopulation.PopulationSeed(layout.Hash, player.Seed) ^ 0x44575350);
         var start = run.Board.Cells[0].Point("bathysphere") ?? run.Board.Cells[0].Point("default") ?? (layout.SpawnX, layout.SpawnY);
         List<(int X, int Y)> taken;
-        lock (run.Gate) taken = [.. run.Things.Select(t => (t.X, t.Y))];
+        lock (run.Gate) taken = [.. run.Things.Select(t => (t.X, t.Y)), .. run.Traps.Select(t => (t.X, t.Y))];
         var placed = new List<string>();
         foreach (var cell in run.Board.Cells)
         {
@@ -271,7 +272,7 @@ internal static class DeepwaterSpawners
         }
         if (due is null) return;
         module.Log($"{CharacterName(player)}: Allflame seabed spawner {due.Type.Split('/')[^1]} at ({due.X}, {due.Y}) triggered");
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => SendTriggered(member, due));
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), due.Id, member => SendTriggered(member, due));
         if (due.Kind == Kind.DrownedBarrel)
         {
             var random = AreaRng(player);

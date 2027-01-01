@@ -818,6 +818,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   entry capsule, the Bathysphere's staged descent, extraction to the deck's CollectionChest, Dredge) are in
   `Modules/Core/Content/Deepwater`, with its guesses marked G there ([03](../docs/protocol/03-area-and-world.md) §8,
   [12](../docs/protocol/12-quests.md) §5).
+  Hazardous Depths' sea mines explode and barnacles bite (`DeepwaterTraps.cs`). In the client a mine's hit lowered
+  the stepper's energy shield (life not read); earlier, one mine of four took no life, cause unknown.
   In co-op, a lantern dropped in darkness moves near a light when possible. Chat explains how to take control.
   Blessings of the Deep from the five Offerings and the Altar of the Deep
   ([league encounters](../docs/game/league-encounters.md)).
@@ -843,6 +845,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Planned Voyage essence monoliths keep cell effects, wisp stats and Pantheon touch; Treasure Anchor and monster
   currency drops share the Stacked Deck conversion (not checked live).
   Treasure Clams can drop Rotmother's Mutiny alongside their gold, using an estimated container roll.
+  Unspeakable Flesh drops a Ukatoa's Ducat (`DeepwaterLoot.cs`) and Consuming Phantasms burst
+  (`DeepwaterMonsters.cs`, `EssenceDeathEffects.cs`). Seen live: the drop and the burst. Not checked live: a
+  phantasm's chase, an attack on one, its burst's damage, and that the room's rares drop no Ducat.
   Cursed Ducats (inventories 115/116, C→S `0x0115`, area stats on Charts and Voyages, all six drops including Velka's
   `Ducat of Tsoatha's Gift` and Valerie's reclaimable "TAKE ALL" offer via C→S `0x008b`) and Messages in a Bottle
   (`0x0058` → `Cursor1` + `0x7b` kind `0x6d`) work ([05](../docs/protocol/05-inventories-and-ui.md) §3).
@@ -869,6 +874,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Fairgraves' and Velka's lines play from their triggers, the lantern callouts as client Functions (S→C 0x285,
   [17](../docs/protocol/17-npcs.md)). `OpenCurrentVoyage` (`0x7b` `0x72`) is gated off `DeepwaterHub` (prevents client
   crash at `0x140d8a900`), and party broadcasts/owner-leave continuations use `SendToAreaMembers` / `LiveAreaPlayer`.
+  A change common to all goes to each member's own copy of an object (`DeepwaterLoot.SendAbout`; seen live with two
+  clients on the clone vats, its other callers not checked on screen).
   Upgrade pieces wait until Vesper is awake (league flag 1859), as he takes no turn-in before.
   Verified live (3.29.3d, 2026-11-30, one client, sound off): the hub, a Chart and a Voyage, the three encounters,
   Fairgraves and Kishara's Rest; not seen: Cressie's pool leap, the party cases, Fairgraves' waves 2–3, "Keep

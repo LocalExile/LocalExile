@@ -155,7 +155,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
      and account+league shared Chart
      Locker / charted storage (`Inventories.__col6` = 1) once an account-wide inventory store exists.
      Blessing altars left: live checks of the other stat effects, a stat after a reload,
-     co-op, the orb change and the rarity effect.
+     another player's Blessing on a party frame or name bar, and the orb change.
      Also left: calibrating their guessed spawn weights and placement.
      Not built: the combinations that also empower, and mercenaries' Blessings.
      Presentation left: dynamic placement weights for barnacle/sea-mine traps, shrines, and brine coral
@@ -164,9 +164,10 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   3. Deferred niche crafting orbs: Resonator leftovers.
   4. Global `NPCTalk` league-flag enforcement for the other 139 non-Deepwater NPCs (currently opt-in via
      `GameEvents.NpcUsesLeagueFlags` for NPCs 789–795).
-  5. Brine King's Domain shrines: the three placed shrines were seen in the client with the room forced; summoned
-     creatures and entry from a chart are not checked. Their guard packs are not built: the encounter areas have no
-     `MonsterPacks` row (room packs come from the room's biome), and which pack guards a shrine is unknown.
+  5. Brine King's Domain shrines: the three placed shrines were seen in the client with the room forced; two of them
+     were not clicked, and summoned creatures and entry from a chart are not checked. Their guard packs are not
+     built: the encounter areas have no `MonsterPacks` row (room packs come from the room's biome), and which pack
+     guards a shrine is unknown.
 - **Done when:** an Allflame character plays the full league progression (Coast → The Sovereign → Charts & Voyages →
   Ship Upgrades → Fairgraves → Vesper Crafting → Kishara's Rest Velka & Cressie → Velka Bloodline) with live-client
   verification.

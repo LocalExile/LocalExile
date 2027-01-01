@@ -241,31 +241,30 @@ public sealed partial class DeepwaterModule
 
     /// <summary>The deck's Bathysphere <c>ready</c>: 0 closed, 1 opening, 2 open (G for 2's use), with its minimap locator,
     /// for every member on this deck (each has the deck's objects of its own), so a party sees the one Bathysphere open.</summary>
-    internal async Task SetPortalReady(Player player, int ready)
-    {
-        foreach (var member in DeepwaterLoot.Members(player))
+    internal Task SetPortalReady(Player player, int ready) =>
+        ToDeckMembers(player, "deck Bathysphere ready", async (member, state) =>
         {
-            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
             if (state.Portal != 0) await SetState(member, state.Portal, ChartPortal, "ready", ready);
             if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", ready);
-        }
-    }
+        });
 
     /// <summary>Plays the Bathysphere close animation clip (<c>close</c>, clip 0 on <c>MainBathysphere01.ao</c>) on every
     /// member's deck portal without triggering <c>chartportal.ot</c>'s <c>ready = 0</c> <c>GoToAnimationEnd()</c> snap,
     /// while clearing the minimap locator.</summary>
-    internal async Task PlayDeckPortalClose(Player player)
-    {
-        foreach (var member in DeepwaterLoot.Members(player))
+    internal Task PlayDeckPortalClose(Player player) =>
+        ToDeckMembers(player, "deck Bathysphere close", async (member, state) =>
         {
-            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
             if (state.Portal != 0)
                 await global::Game.SendWorldRecord(PlayerOf(member), state.Portal,
                     InstanceProtocol.AnimationUpdate(state.Portal, 0, 0, 1f),
                     $"0x01b2 ChartPortal 0x{state.Portal:x} close clip");
             if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", 0);
-        }
-    }
+        });
+
+    // Each member on this deck, with its own deck objects' state; one's disconnect does not stop the others'.
+    Task ToDeckMembers(Player player, string what, Func<Player, State, Task> send) =>
+        DeepwaterLoot.SendOwn(DeepwaterLoot.Members(player), IsOnDeck, what, DeepwaterClientCalls.Log,
+            member => _states.TryGetValue(PlayerOf(member), out var state) ? send(member, state) : Task.CompletedTask);
 
     /// <summary>A click on the deck's Chart Locker or Bathysphere; false for another object.</summary>
     async Task<bool> UseDeck(IModuleContext module, Player player, InstanceTransfer.UseSkillOnObject use, double at)

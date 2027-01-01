@@ -682,7 +682,8 @@ internal static class DeepwaterExtraction
             await CloseWindow(member, run, capsule);
         AfterWindow(module, player, "the capsule's take-off", async () =>
         {
-            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => Transition(member, capsule!));
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), capsule!.Id,
+                member => Transition(member, capsule!));
         });
         module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface: capsule 0x{capsule!.Id:x} sent "
             + $"{deliveries.Sum(delivery => delivery.Moved.Count)} items for {deliveries.Count} players");
@@ -756,19 +757,17 @@ internal static class DeepwaterExtraction
         AfterWindow(module, player, "the Bathysphere call", async () =>
         {
             var members = DeepwaterLoot.Members(player).ToList();
-            await global::Game.SendToAreaMembers(members, async member =>
-            {
-                await Transition(member, capsule);
-                await Create(member, bathysphere, 0);
-                if (start is not null)
+            await DeepwaterLoot.SendAbout(members, capsule.Id, member => Transition(member, capsule));
+            await global::Game.SendToAreaMembers(members, member => Create(member, bathysphere, 0));
+            if (start is not null)
+                await DeepwaterLoot.SendAbout(members, start.Id, async member =>
                 {
                     await SendLanded(member, start);
                     int miIdx = Info(start.Type)?.Components.ToList().IndexOf("MinimapIcon") ?? -1;
                     if (miIdx >= 0)
                         await global::Game.SendWorldRecord(PlayerOf(member), start.Id, InstanceEntities.HideMinimapIcon(start.Id, (byte)miIdx),
                             $"0x02bc Allflame retired Bathysphere 0x{start.Id:x} hide minimap icon");
-                }
-            });
+                });
             foreach (var member in members)
             {
                 await SetQuestFlags(member, [DeepwaterConstants.VoyageDefend]);
@@ -876,7 +875,8 @@ internal static class DeepwaterExtraction
             }
         if (lower is not null)
         {
-            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => SendDropStage(member, lower, stage));
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), lower.Id,
+                member => SendDropStage(member, lower, stage));
             return;
         }
         if (landed is null) return;
@@ -894,7 +894,7 @@ internal static class DeepwaterExtraction
             await PlayerOf(member).Send(InstanceTimers.HideCountdownTimer(),
                 "0x0162 hide countdown timer (Bathysphere landed)");
         }
-        await global::Game.SendToAreaMembers(members, async member =>
+        await DeepwaterLoot.SendAbout(members, landed.Id, async member =>
         {
             await SendDropStage(member, landed, DropStages);
             await SendLanded(member, landed);
@@ -1287,8 +1287,9 @@ internal static class DeepwaterExtraction
                     ? recipient : current.FirstOrDefault();
             if (module.Lifetime.Stopping.IsCancellationRequested) return [];
             var live = LiveMembers();
-            if (deck is not null && run.DeckChest != 0 && live.Count > 0)
-                await global::Game.SendToAreaMembers(live, member => ShowDeckChest(member, run));
+            // Each member's own, as on entry.
+            if (deck is not null && run.DeckChest != 0)
+                await BroadcastDeviceUpdate(live, member => ShowDeckChest(member, run));
             if (module.Lifetime.Stopping.IsCancellationRequested) return [];
             live = LiveMembers();
             if (deck is not null && sulphur > 0 && SelectRecipient(live) is { } dropTarget)
