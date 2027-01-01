@@ -220,7 +220,8 @@ public static partial class Game
         });
 
     // A consumed corpse leaves through the killer, or through another player still in the area (as DeathBursts does).
-    static void RemoveCorpsePastDeparture(Player killer, uint id, string log)
+    // With destroy, 0x01a8 goes ahead of the 0x02bd, so the client runs the object's end effects.
+    static void RemoveCorpsePastDeparture(Player killer, uint id, string log, bool destroy = false)
     {
         var area = killer.Area;
         var instance = killer.Instance;
@@ -229,7 +230,10 @@ public static partial class Game
             if (!CurrentGameRules) return;
             bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
             if (DeathBursts.Actor(killer, instance?.PlayersExcept(killer.Id) ?? [], Here) is { } viewer)
-                await SendWorldRemoval(viewer, id, log);
+            {
+                if (destroy) await SendWorldDestroy(viewer, id, log);
+                else await SendWorldRemoval(viewer, id, log);
+            }
         });
     }
 

@@ -357,7 +357,8 @@ public static partial class Game
             RemoveCorpsePastDeparture(player, id,
                 $"0x02bd corpse 0x{id:x} ({monster.Label}) devoured by the supported skill");
         else if (!corpseDestroyed && ConsumeVoidSphereCorpseLocked(player, id, monster, now))
-            RemoveCorpsePastDeparture(player, id, $"0x02bd corpse 0x{id:x} consumed by Void Sphere");
+            RemoveCorpsePastDeparture(player, id, $"0x01a8+0x02bd corpse 0x{id:x} consumed by Void Sphere",
+                destroy: true);
         // The mods (Program.Mods.cs) as in MonsterKilled: their modifiers here, inside the commit; the kill after it.
         var killer = PlayerOf(player);
         var modMonster = DescribeMonster(monster, position, recipients);
