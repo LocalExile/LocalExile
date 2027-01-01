@@ -682,7 +682,8 @@ internal static class DeepwaterExtraction
             await CloseWindow(member, run, capsule);
         AfterWindow(module, player, "the capsule's take-off", async () =>
         {
-            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), capsule!.Id, member => Transition(member, capsule!));
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), capsule!.Id,
+                member => Transition(member, capsule!));
         });
         module.Log($"{modPlayer.Character} <= 0x02ca DeepwaterRules SendItemsToSurface: capsule 0x{capsule!.Id:x} sent "
             + $"{deliveries.Sum(delivery => delivery.Moved.Count)} items for {deliveries.Count} players");
@@ -874,7 +875,8 @@ internal static class DeepwaterExtraction
             }
         if (lower is not null)
         {
-            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), lower.Id, member => SendDropStage(member, lower, stage));
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), lower.Id,
+                member => SendDropStage(member, lower, stage));
             return;
         }
         if (landed is null) return;

@@ -279,9 +279,10 @@ internal static class DeepwaterLoot
         .Prepend(player)
         .Where(p => !p.Closed && !p.LeavingArea && p.Instance == player.Instance).Distinct();
 
-    /// <summary>Sends records about object <paramref name="id"/>. One made in each member's view at entry is that member's
-    /// own copy, and one area send reaches only the first framed member's, so it goes to each who holds one, under that
-    /// view (one who does not yet gets its current state with its create). A shared object's records go as <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
+    /// <summary>Sends records about object <paramref name="id"/>. One made in each member's view at entry is that
+    /// member's own copy, and one area send reaches only the first framed member's, so it goes to each who holds one,
+    /// under that view (one who does not yet gets its current state with its create). A shared object's records go as
+    /// <see cref="Game.SendToAreaMembers"/> sends them (kept for later joiners).</summary>
     internal static async Task SendAbout(IEnumerable<Player> members, uint id, Func<Player, Task> send)
     {
         var list = members.ToArray();
@@ -290,12 +291,14 @@ internal static class DeepwaterLoot
             await global::Game.SendToAreaMembers(list, send);
             return;
         }
-        await SendOwn(list, m => m.Area.Delta.ViewerOf(id, m) is not null, $"send about 0x{id:x}", DeepwaterClientCalls.Log, send);
+        await SendOwn(list, m => m.Area.Delta.ViewerOf(id, m) is not null, $"send about 0x{id:x}",
+            DeepwaterClientCalls.Log, send);
     }
 
-    /// <summary>Sends to each live member that <paramref name="takes"/> it, under that member's view (a record about its
-    /// own copy of an object); a member's failed send does not stop the others'.</summary>
-    internal static async Task SendOwn(IEnumerable<Player> members, Func<Player, bool> takes, string what, Action<string> log,
+    /// <summary>Sends to each live member that <paramref name="takes"/> it, under that member's view (a record about
+    /// its own copy of an object); a member's failed send does not stop the others'.</summary>
+    internal static async Task SendOwn(IEnumerable<Player> members, Func<Player, bool> takes, string what,
+        Action<string> log,
         Func<Player, Task> send)
     {
         var previousView = Program.ViewOf.Value;

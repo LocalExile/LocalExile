@@ -367,9 +367,11 @@ internal static class DeepwaterEncounters
     // Every member sees the encounter's states now (the chest and its parts).
     static async Task Broadcast(Player player, Encounter e, string what)
     {
-        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), e.Id, member => SendStates(member, e.Type, e.Id, ChestStates(e), what));
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), e.Id,
+            member => SendStates(member, e.Type, e.Id, ChestStates(e), what));
         foreach (var p in e.Parts)
-            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id, member => SendStates(member, p.Type, p.Id, PartStates(e, p), what));
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id,
+                member => SendStates(member, p.Type, p.Id, PartStates(e, p), what));
     }
 
     // ---- start ----
@@ -389,7 +391,8 @@ internal static class DeepwaterEncounters
         if (e.Kind == EncounterKind.CoralNest)
         {
             foreach (var p in e.Parts)
-                await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id, member => SendStates(member, p.Type, p.Id, PartStates(e, p), "started"));
+                await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id,
+                    member => SendStates(member, p.Type, p.Id, PartStates(e, p), "started"));
             await SwapOpened(player, area, e, "shatter");
         }
         else
@@ -688,7 +691,8 @@ internal static class DeepwaterEncounters
         e.Granted.Add(CharacterName(player));
         Keep(player, area);
         foreach (var p in e.Parts)
-            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id, member => SendStates(member, p.Type, p.Id, PartStates(e, p), "opened"));
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id,
+                member => SendStates(member, p.Type, p.Id, PartStates(e, p), "opened"));
         bool alreadyShattered = e.Kind == EncounterKind.CoralNest && e.Shattered;
         if (e.Kind != EncounterKind.CoralNest) await SwapOpened(player, area, e, "open");
         else if (!e.Shattered)

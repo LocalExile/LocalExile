@@ -243,10 +243,10 @@ internal static class DeepwaterAltars
         }
     }
 
-    /// <summary>The held Blessings' icons, as buffs of the area's <see cref="AreaBuffs"/>: every client there gets them,
-    /// a later joiner too. Stated every tick as well, since a reload, a death or a failed area change drops a player's
-    /// buffs from the component. A player holding none costs a lookup: what removes an icon calls <see cref="Present"/>
-    /// itself.</summary>
+    /// <summary>The held Blessings' icons, as buffs of the area's <see cref="AreaBuffs"/>: every client there gets
+    /// them, a later joiner too. Stated every tick as well, since a reload, a death or a failed area change drops a
+    /// player's buffs from the component. A player holding none costs a lookup: what removes an icon calls
+    /// <see cref="Present"/> itself.</summary>
     public static void State(Player player)
     {
         if (Ended || player.Closed || player.LeavingArea || Of(player) is not { Any: true } held) return;

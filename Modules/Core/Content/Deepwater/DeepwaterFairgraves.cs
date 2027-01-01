@@ -462,7 +462,8 @@ public static class DeepwaterFairgraves
             {
                 corpse.Spawning = 2;
                 spot = player.Layout.Near((corpse.X, corpse.Y));
-                await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), corpse.Id, member => SendSpawnerState(member, corpse));
+                await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), corpse.Id,
+                    member => SendSpawnerState(member, corpse));
             }
             else
             {

@@ -137,15 +137,15 @@ internal static class DeepwaterMonsters
 
     /// <summary>A room's own monsters, at its points named after a variety (the .arm's monster points): the Sea Pillars'
     /// pillar starfish (DeepwaterRooms 46/47: 2 <c>GiantStarfishPillarShort</c>, 3 <c>GiantStarfishPillarTall_</c> on the
-    /// starfish columns), the Infested Bathyspheres' octopuses (21/22: 5 <c>OctopusParasiteBathysphere</c>) and Eldritch
-    /// Depths' Consuming Phantasms (44/45: 12 and 11 <c>ConsumePhantasmDeepwater</c>, Normal, G). Each is
-    /// a one-member pack released by the light like the others. The pillar starfish and the bathysphere octopuses are
+    /// starfish columns), the Infested Bathyspheres' octopuses (21/22: 5 <c>OctopusParasiteBathysphere</c>) and
+    /// Eldritch Depths' Consuming Phantasms (44/45: 12 and 11 <c>ConsumePhantasmDeepwater</c>, Normal, G). Each is a
+    /// one-member pack released by the light like the others. The pillar starfish and the bathysphere octopuses are
     /// then held in their waiting pose for their trigger (DeepwaterSpawners); the phantasms act at once. G: one
     /// bathysphere octopus per room is Rare (the upgrade's Alchemical Exchange drops from a rare Wriggling Horror
     /// there, DeepwaterUpgrades.Drops; the room's Sandy packs have no octopus); the rest are Normal. No random draw
-    /// here, but these points join <paramref name="taken"/>, so packs placed afterwards around it
-    /// (AtPacks, occupied: taken) can move. A phantasm point off the floor moves to the floor beside it (it walks; the
-    /// pillar starfish stand on their columns).</summary>
+    /// here, but these points join <paramref name="taken"/>, so packs placed afterwards around it (AtPacks, occupied:
+    /// taken) can move. A phantasm point off the floor moves to the floor beside it (it walks; the pillar starfish
+    /// stand on their columns).</summary>
     static int AddSetPieces(DeepwaterBoard.Cell cell, List<Pack> plan, List<(int X, int Y)> taken, AreaLayout layout)
     {
         int added = 0;
@@ -361,9 +361,9 @@ internal static class DeepwaterMonsters
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<AreaPopulation.Spawn, System.Runtime.CompilerServices.StrongBox<float>> Angles = new();
 
     // Spawns one monster at the run's level with its more life and the lantern stats (G that the real server set them
-    // so), and plays its entrance: a swarm's wave_monster entrance, else DeepwaterEntrances' (a set piece with an entrance is held for
-    // its trigger, DeepwaterSpawners). Returns its id, 0 when none was spawned. Also the seabed spawners' (DeepwaterSpawners),
-    // which give their own rotation.
+    // so), and plays its entrance: a swarm's wave_monster entrance, else DeepwaterEntrances' (a set piece with an
+    // entrance is held for its trigger, DeepwaterSpawners). Returns its id, 0 when none was spawned. Also the seabed
+    // spawners' (DeepwaterSpawners), which give their own rotation.
     internal static async Task<uint> SpawnOne(Player player, DeepwaterRun run, AreaPopulation.Spawn m, bool wave, float? rotation = null)
     {
         if (player.Closed || player.LeavingArea) return 0;

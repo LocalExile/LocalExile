@@ -11,10 +11,10 @@ namespace GameServer.Modules.Deepwater;
 /// their art is drawn as an effect and the server plays its clips and lands its hit. Client values: the hits
 /// (<c>GSSeamineTrapExplode</c> 40% fire, <c>GSBarnacleTrapChomp</c> 30% cold, at the run's level), their radius
 /// (GeometryAttack of the effect), the clips (rig.ast order) and contacts (the mine's <c>arming</c> 2 s, then
-/// <c>detonate</c> 0.539 s, chained by its .ot; the barnacle's <c>attack_01</c> 0.293 s), the barnacle's 1 s cast time and
-/// the scales (the .ots' <c>Random( 2.0, 2.3 )</c> and <c>Random( 0.6, 0.9 )</c>). G: a player sets one off at its hit
-/// radius (no client file holds a trigger radius), the barnacle bites again as soon as its cast time is over, a mine goes
-/// when its detonate clip ends, and the trap stands where the controller's blocking barnacle was.</summary>
+/// <c>detonate</c> 0.539 s, chained by its .ot; the barnacle's <c>attack_01</c> 0.293 s), the barnacle's 1 s cast time
+/// and the scales (the .ots' <c>Random( 2.0, 2.3 )</c> and <c>Random( 0.6, 0.9 )</c>). G: a player sets one off at its
+/// hit radius (no client file holds a trigger radius), the barnacle bites again as soon as its cast time is over, a
+/// mine goes when its detonate clip ends, and the trap stands where the controller's blocking barnacle was.</summary>
 internal static class DeepwaterTraps
 {
     const string Objects = "Metadata/Terrain/Leagues/Deepwater/Objects/";
@@ -25,7 +25,8 @@ internal static class DeepwaterTraps
     const double ChompContactSeconds = 0.2929, ChompSeconds = 1.0;
     const ushort SkillId = 0x4000;
 
-    public sealed record Kind(string Name, string Controller, string Art, string Effect, DamageType Element, uint Conversion,
+    public sealed record Kind(string Name, string Controller, string Art, string Effect,
+        DamageType Element, uint Conversion,
         float Scale);
 
     static readonly Kind Mine = new("Sea Mine", MineController, Objects + "Deepwaterminebombdetonate.ao",
@@ -35,7 +36,8 @@ internal static class DeepwaterTraps
         "Metadata/Terrain/Leagues/Deepwater/GiantBarnacles/GiantBarnaclesTrapBlocking01.ao",
         "GSBarnacleTrapChomp", DamageType.Cold, Stat.SkillPhysicalDamagePctToConvertToCold, 0.6f);
 
-    /// <summary>A trap of the run: its place, its object, whether a mine went off and when a barnacle bites again.</summary>
+    /// <summary>A trap of the run: its place, its object, whether a mine went off and when a barnacle bites
+    /// again.</summary>
     public sealed class Trap
     {
         public required Kind Kind { get; init; }
@@ -59,9 +61,13 @@ internal static class DeepwaterTraps
         foreach (var o in player.Layout.Level?.RoomObjects ?? [])
         {
             var kind = o.Type == Mine.Controller ? Mine : o.Type == Barnacle.Controller ? Barnacle : null;
-            if (kind is null || run.Board.CellAt((o.X, o.Y)) is null || Radius(player, kind) is not { } radius) continue;
-            var trap = new Trap { Kind = kind, X = o.X, Y = o.Y, Rotation = o.Rotation, Scale = kind.Scale + 0.3f * random.NextSingle(),
-                Radius = radius, Id = player.TakeObjectId() };
+            if (kind is null || run.Board.CellAt((o.X, o.Y)) is null
+                || Radius(player, kind) is not { } radius) continue;
+            var trap = new Trap
+            {
+                Kind = kind, X = o.X, Y = o.Y, Rotation = o.Rotation,
+                Scale = kind.Scale + 0.3f * random.NextSingle(), Radius = radius, Id = player.TakeObjectId(),
+            };
             if (kind == Mine && player.Instance.HasState(Spent(trap))) trap.Triggered = trap.Gone = true;
             traps.Add(trap);
         }
@@ -75,7 +81,8 @@ internal static class DeepwaterTraps
         foreach (var trap in traps)
         {
             if (trap.Gone) continue;
-            var blob = new EffectObject(trap.X, trap.Y, trap.Kind.Art) { Rotation = trap.Rotation, Scale = trap.Scale }.Blob();
+            var blob = new EffectObject(trap.X, trap.Y, trap.Kind.Art)
+                { Rotation = trap.Rotation, Scale = trap.Scale }.Blob();
             if (!await global::Game.SendWorldCreate(player, trap.Id, InstanceEntities.CreateObject(trap.Id,
                     InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
                     $"0x02bb Allflame {trap.Kind.Name} 0x{trap.Id:x} at ({trap.X}, {trap.Y})")) continue;
@@ -88,7 +95,8 @@ internal static class DeepwaterTraps
     public static Task Tick(IModuleContext module, Player player, DeepwaterRun run)
     {
         if (run.Traps.Count == 0 || run.Failed || run.Phase == DeepwaterRun.RunPhase.Ended
-            || player.Closed || player.LeavingArea || player.PlayerLife == 0 || InGracePeriod(player)) return Task.CompletedTask;
+            || player.Closed || player.LeavingArea || player.PlayerLife == 0
+                || InGracePeriod(player)) return Task.CompletedTask;
         double now = AreaTime(player);
         var at = player.Walk.Position(now);
         Trap? due = null;
@@ -125,7 +133,8 @@ internal static class DeepwaterTraps
                 run.After(AreaTime(landing) + DetonateSeconds - ContactSeconds, last =>
                 {
                     due.Gone = true;
-                    return ToMembers(module, last, due, "removal", member => global::Game.SendWorldRemoval(member, due.Id, null));
+                    return ToMembers(module, last, due, "removal",
+                        member => global::Game.SendWorldRemoval(member, due.Id, null));
                 });
                 await Explode(module, landing, run, due);
             });
@@ -136,7 +145,8 @@ internal static class DeepwaterTraps
 
     static Task Play(IModuleContext module, Player player, Trap trap, uint clip) =>
         ToMembers(module, player, trap, "clip", member => global::Game.SendWorldRecord(member, trap.Id,
-            InstanceProtocol.AnimationUpdate(trap.Id, 0, clip, 1), $"0x01b2 Allflame {trap.Kind.Name} 0x{trap.Id:x} clip {clip}"));
+            InstanceProtocol.AnimationUpdate(trap.Id, 0, clip, 1),
+                $"0x01b2 Allflame {trap.Kind.Name} 0x{trap.Id:x} clip {clip}"));
 
     // Each member has its own object of the trap (Show runs in that member's view), so a record about it goes to each
     // under that view.
@@ -168,16 +178,20 @@ internal static class DeepwaterTraps
         byte level = (byte)Math.Clamp(run.Level, 1, 100);
         var native = GolemData.Skill(catalog, effect, level);
         int Get(uint stat) => native.Stats.GetValueOrDefault(stat);
-        var damage = DamagePacket.Of(DamageType.Physical, Get(Stat.SpellMinimumBasePhysicalDamage), Get(Stat.SpellMaximumBasePhysicalDamage))
+        var damage = DamagePacket.Of(DamageType.Physical, Get(Stat.SpellMinimumBasePhysicalDamage),
+            Get(Stat.SpellMaximumBasePhysicalDamage))
             .Scale(native.Multiplier)
-            .Convert(new DamageConversion().AddSkill(DamageType.Physical, trap.Kind.Element, Get(trap.Kind.Conversion)));
-        var attack = new MonsterAttack(SkillId, 1, trap.Radius, damage) { Spell = true, Scripted = true, Effect = effect };
+            .Convert(new DamageConversion().AddSkill(DamageType.Physical, trap.Kind.Element,
+                Get(trap.Kind.Conversion)));
+        var attack = new MonsterAttack(SkillId, 1, trap.Radius, damage)
+            { Spell = true, Scripted = true, Effect = effect };
         var source = new SpawnedMonster(trap.Kind.Name, new(trap.X, trap.Y, 0), 0, 0, 1)
         {
             ObjectId = trap.Id, Level = level, Hostile = true, NoRewards = true, Life = 1,
         };
         // monster_penalty_against_minions_damage_+%_final_vs_player_minions, the effect's own.
-        double minions = Math.Max(0, 1 + Get(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
+        double minions = Math.Max(0, 1 +
+            Get(Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d);
         var instance = player.Instance;
         foreach (var member in DeepwaterLoot.Members(player))
             try
