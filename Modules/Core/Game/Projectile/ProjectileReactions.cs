@@ -487,25 +487,8 @@ public static partial class Game
         session.Create(id, () => GroundItemPresentation(session.Player, id, justDropped: true, expected: ground, includeWake: false),
             wake: true);
 
-    sealed class FlaskLocalEntry(ModCatalog mods, IReadOnlyDictionary<uint, int> local)
-    {
-        public readonly ModCatalog Mods = mods;
-        public readonly IReadOnlyDictionary<uint, int> Local = local;
-    }
-
-    static readonly IReadOnlyDictionary<uint, int> EmptyFlaskLocalStats = new Dictionary<uint, int>();
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ItemMod>, FlaskLocalEntry> FlaskLocalCache = new();
-
-    static IReadOnlyDictionary<uint, int> FlaskLocalStats(Player player, Item item)
-    {
-        if (item.Mods is not { Count: > 0 } itemMods) return EmptyFlaskLocalStats;
-        var catalog = ItemsFor(player).Mods;
-        if (FlaskLocalCache.TryGetValue(itemMods, out var cached) && ReferenceEquals(cached.Mods, catalog))
-            return cached.Local;
-        var local = ItemModStats.Local(item, catalog);
-        FlaskLocalCache.AddOrUpdate(itemMods, new(catalog, local));
-        return local;
-    }
+    static IReadOnlyDictionary<uint, int> FlaskLocalStats(Player player, Item item) =>
+        ItemModStats.LocalReadOnly(item, ItemsFor(player).Mods);
 
     public static void CommitProjectileFlaskGain(ProjectileSession session,
         Func<InventoryItem, IReadOnlyDictionary<uint, int>, double> gain) => CommitProjectileFlaskGain(session, gain, 0);
@@ -517,41 +500,60 @@ public static partial class Game
         if (HardcoreProgressBlocked(player)) return;
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
-        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain)>? gaining = null;
-        foreach (var flask in items.Items(PlayerInventories.Flask))
+        IReadOnlyDictionary<uint, int>? stats = null;
+        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain,
+            bool AlreadyFull)>? gaining = null;
+        var flasks = Flasks.OrderedBar(items);
+        for (int i = 0; i < flasks.Count; i++)
         {
-            if (catalog.ByHash(flask.Item.TypeHash) is not { } type || catalog.FlaskChargesOf(type) is not { } basis) continue;
+            var flask = flasks[i];
+            if (catalog.ByHash(flask.Item.TypeHash) is not { } type
+                || catalog.FlaskChargesOf(type) is not { } basis) continue;
             var local = FlaskLocalStats(player, flask.Item);
             var charges = FlaskCharges.Of(basis, local);
-            if (flask.Item.Charges >= charges.MaxCharges) continue;
+            bool alreadyFull = flask.Item.Charges >= charges.MaxCharges;
+            if (alreadyFull && !ShouldTriggerFullFlask(player, flask, local, ref stats)) continue;
             double amount = gain(flask, local);
-            if (amount > 0) (gaining ??= []).Add((flask, local, charges, amount));
+            if (amount > 0) (gaining ??= []).Add((flask, local, charges, amount, alreadyFull));
         }
         if (gaining is null) return;
         int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + killIncrease);
-        var stats = PlayerStatValues(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        var changed = new List<InventoryItem>(gaining.Count);
-        foreach (var (flask, local, charges, amount) in gaining)
+        var resolved = stats ??= PlayerStatValues(player);
+        int Get(uint key) => resolved.GetValueOrDefault(key);
+        List<InventoryItem>? changed = null;
+        foreach (var (flask, local, charges, amount, alreadyFull) in gaining)
         {
-            if (!CanGainFlaskCharges(player, flask, local, stats)) continue;
-            int whole = player.FlaskChargeCarry.Take(flask.Id, amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
-            if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, value => Flasks.Gain(value, charges, whole)) is { } item)
+            if (!CanGainFlaskCharges(player, flask, local, resolved)) continue;
+            double scaled = amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
+            if (!double.IsFinite(scaled) || scaled <= 0) continue;
+            if (alreadyFull)
             {
-                if (item.Item.Charges >= charges.MaxCharges) player.FlaskChargeCarry.ClearPartial(item.Id);
-                changed.Add(item);
+                QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Full, flask.Id, flask.X);
+                continue;
+            }
+            int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
+            if (whole > 0 && items.ChangeUnsaved(
+                PlayerInventories.Flask, flask.Id, value => Flasks.Gain(value, charges, whole)) is { } item)
+            {
+                if (item.Item.Charges >= charges.MaxCharges)
+                {
+                    player.FlaskChargeCarry.ClearPartial(item.Id);
+                    QueueFullFlaskIfMatching(player, item, local, ref stats);
+                }
+                (changed ??= new List<InventoryItem>(gaining.Count)).Add(item);
             }
         }
-        session.FlaskBarChanged(changed);
+        if (changed is not null) session.FlaskBarChanged(changed);
     }
 
     public static void CommitProjectileCritFlasks(ProjectileSession session, double at, Random random)
     {
         var player = session.Player;
         if (!player.FlaskChargeCarry.CritReady(at)) return;
-        var bar = CritFlaskBar(player);
-        if (bar.All(f => f.Full)) return;
-        var stats = PlayerStatValues(player);
+        IReadOnlyDictionary<uint, int>? stats = null;
+        var bar = CritFlaskBar(player, ref stats);
+        if (bar.TrueForAll(static f => f.Full && !f.TriggerFull)) return;
+        stats ??= PlayerStatValues(player);
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, stats, precision), player.FlaskChargeCarry, at, random.Next);
         if (gains.Count > 0) CommitProjectileFlaskGain(session, (f, _) => gains.GetValueOrDefault(f.Id));

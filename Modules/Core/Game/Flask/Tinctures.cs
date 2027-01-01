@@ -631,19 +631,42 @@ public static partial class Game
             int Get(uint stat) => character.GetValueOrDefault(stat);
             int areaIncrease = MapFlaskChargeGain(player);
             List<InventoryItem> changed = [];
-            foreach (var flask in items.Items(PlayerInventories.Flask).ToArray())
+            List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local)>? fullCandidates = null;
+            var flasks = Flasks.OrderedBar(items);
+            for (int i = 0; i < flasks.Count; i++)
             {
-                if (flask.X > byte.MaxValue || !totals.TryGetValue((byte)flask.X, out int amount) || amount <= 0) continue;
-                if (catalog.ByHash(flask.Item.TypeHash) is not { } type || catalog.FlaskChargesOf(type) is not { } use) continue;
+                var flask = flasks[i];
+                if (flask.X > byte.MaxValue || !totals.TryGetValue((byte)flask.X, out int amount) || amount <= 0)
+                    continue;
+                if (catalog.ByHash(flask.Item.TypeHash) is not { } type
+                    || catalog.FlaskChargesOf(type) is not { } use) continue;
                 var local = FlaskLocalStats(player, flask.Item);
                 var charges = FlaskCharges.Of(use, local);
-                if (flask.Item.Charges >= charges.MaxCharges || !CanGainFlaskCharges(player, flask, local, character)) continue;
-                int whole = player.FlaskChargeCarry.Take(flask.Id, amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
-                if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, i => Flasks.Gain(i, charges, whole)) is { } done)
+                if (flask.Item.Charges >= charges.MaxCharges)
+                {
+                    if (FlaskEnchantments.Matches(local, FlaskEnchantments.Trigger.Full, flask.X, flask.X,
+                        active: false) && CanGainFlaskCharges(player, flask, local, character))
+                    {
+                        double fullScaled = amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
+                        if (double.IsFinite(fullScaled) && fullScaled > 0)
+                            (fullCandidates ??= []).Add((flask, local));
+                    }
+                    continue;
+                }
+                if (!CanGainFlaskCharges(player, flask, local, character)) continue;
+                double scaled = amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
+                if (!double.IsFinite(scaled) || scaled <= 0) continue;
+                int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
+                if (whole > 0 && items.ChangeUnsaved(
+                    PlayerInventories.Flask, flask.Id, i => Flasks.Gain(i, charges, whole)) is { } done)
                     changed.Add(done);
             }
-            return changed.Count == 0 ? null : ([.. changed.Select(c => c.Id)], changed);
-        }, changed => $"0x00c6 adjacent tincture flask charges: {string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}"))}",
+            return changed.Count == 0 && fullCandidates is null
+                ? null
+                : new FlaskBarChange(changed.Count == 0 ? [] : [.. changed.Select(c => c.Id)],
+                    changed, fullCandidates, character);
+        }, changed => "0x00c6 adjacent tincture flask charges: "
+            + string.Join(", ", changed.Select(c => $"{c.X}: {c.Item.Charges}")),
             retainOutput: true);
     }
 
