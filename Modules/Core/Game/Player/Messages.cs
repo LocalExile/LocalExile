@@ -1572,7 +1572,7 @@ public static partial class Game
                     }
                 }
                 if (sourceItemId == 0 && (!sourceSpecified || altSwap
-                    || EmptyRepeatCell(player, items, again)))
+                    || EmptyRepeatCell(player, items, stash, stashUsable, again)))
                 {
                     (int Tab, InventoryItem Item)? inStash = null;
                     if (stashUsable && stash.TabOf(again.TargetInventoryId) is int targetTab
@@ -2185,22 +2185,47 @@ public static partial class Game
     static ushort ClientStringError(string id) =>
         GameServer.Core.ClientTables.TableOrNull("ClientStrings")?.First("Id", id) is { } row ? (ushort)(row.Index + 1) : (ushort)0;
 
-    // Shift can keep naming the cell of the last orb after it was consumed. Only allow a new
-    // source for a vacant backpack cell while the personal stash is open.
-    static bool EmptyRepeatCell(Player player, PlayerInventories items, InstanceItems.UseItemTypeOn use)
+    // Shift can keep naming the cell of the last orb after it was consumed. Allow a new
+    // source for a vacant backpack cell (stash closed or open) or a vacant usable stash tab cell.
+    static bool EmptyRepeatCell(Player player, PlayerInventories items, AccountStash stash,
+        bool stashUsable, InstanceItems.UseItemTypeOn use)
     {
-        if (!player.StashOpen || player.GuildStashOpen || player.TradeStashOpen
-            || PlayerInventories.Row(use.SourceInventoryId) is not byte row
-            || row != PlayerInventories.MainInventory
-                && (row != PlayerInventories.ExpandedInventory || !ExpandedInventoryGranted(player))) return false;
-
-        var slot = PlayerInventories.SlotFor(row);
-        int x = use.SourceCellX, y = use.SourceCellY;
-        if (x >= slot.Width || y >= slot.Height) return false;
-        foreach (var item in items.Items(row))
+        if (PlayerInventories.Row(use.SourceInventoryId) is byte row)
         {
-            if (x < item.X || y < item.Y) continue;
-            if (ShapeOf(item.Item) is not { } shape || x < item.X + shape.Width && y < item.Y + shape.Height)
+            // A backpack cell, whatever stash is open: refused when it is out of bounds, still holds an item, or is in
+            // the expanded backpack without the grant.
+            if (row != PlayerInventories.MainInventory
+                && (row != PlayerInventories.ExpandedInventory || !ExpandedInventoryGranted(player))) return false;
+            var slot = PlayerInventories.SlotFor(row);
+            int x = use.SourceCellX, y = use.SourceCellY;
+            if (x >= slot.Width || y >= slot.Height) return false;
+            foreach (var item in items.Items(row))
+            {
+                if (x < item.X || y < item.Y) continue;
+                if (ShapeOf(item.Item) is not { } shape || x < item.X + shape.Width && y < item.Y + shape.Height)
+                    return false;
+            }
+            return true;
+        }
+        // A stash tab cell: same guards LocateCurrencyCell applies (usable, shown, sent, non-public,
+        // not Trade or Folder), then the vacant in-bounds scan.
+        if (!stashUsable || stash.TabOf(use.SourceInventoryId) is not int tab) return false;
+        if (!stash.IsShownTab(tab) || !HasTabSent(player, stash, tab) || stash.IsPublic(tab)
+            || stash.TabType(tab) is not byte type || type is StashRules.Trade or StashRules.Folder) return false;
+        var (tabSlot, tabItems) = stash.Inventory(tab);
+        int tx = use.SourceCellX, ty = use.SourceCellY;
+        if (tx >= tabSlot.Width || ty >= tabSlot.Height) return false;
+        // In a slotted tab an item fills only its own cell, whatever its size (as AccountStash counts it).
+        bool slotted = ItemsFor(player).Stash.Slotted(type);
+        foreach (var item in tabItems)
+        {
+            if (slotted)
+            {
+                if (item.X == tx && item.Y == ty) return false;
+                continue;
+            }
+            if (tx < item.X || ty < item.Y) continue;
+            if (ShapeOf(item.Item) is not { } shape || tx < item.X + shape.Width && ty < item.Y + shape.Height)
                 return false;
         }
         return true;
