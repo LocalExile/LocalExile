@@ -199,7 +199,8 @@ public static class BossKits
     /// <summary>True when a skill's client handler dereferences the caster's <c>Transitionable</c> component unchecked
     /// and this variety lacks one. In 3.29.3c, <c>AbberathsFury</c> (ActionType 700) calls <c>0x19e8ed0</c>, which
     /// looks up <c>Transitionable</c> and reads <c>+0x120</c> without a null check (crash RVA <c>0x19E9172</c>);
-    /// <c>HellionBestiaryClone</c> (row 6541) has <c>BestiaryModAbberathsFury</c> without <c>Transitionable</c>.</summary>
+    /// <c>HellionBestiaryClone</c> (row 6541) has <c>BestiaryModAbberathsFury</c> without
+    /// <c>Transitionable</c>.</summary>
     internal static bool IsMissingTransitionable(MonsterCatalog.Variety variety, int effect) =>
         SkillCatalog.ActionTypeId(effect) == "AbberathsFury"
         && !variety.ComponentsOrBase.Contains("Transitionable", StringComparer.Ordinal);
