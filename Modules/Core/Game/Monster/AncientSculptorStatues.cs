@@ -14,8 +14,9 @@ using static Program;
 /// beside it below. The spawners are server objects (StatueSpawner.ot), so they are sent here as the
 /// Labyrinth's are, transitioned once the monster stands and then removed from every client so the
 /// pedestal's statue is gone: the instance keeps the opened entry so Place does not recreate it, and a
-/// later joiner is replayed the create and the removal together (no stone). Unlike the Labyrinth's they
-/// stand whole until then, and are sent unblocked: the server keeps no walk block for them.
+/// later joiner is sent no spawner, since the shared removal takes its create out of the area's replay
+/// (no stone). Unlike the Labyrinth's they stand whole until then, and are sent unblocked: the server
+/// keeps no walk block for them.
 /// Half life is poewiki's "about 50%"; the statues are normal monsters without rewards, outside the
 /// remaining count (ours).
 /// </summary>
@@ -212,7 +213,8 @@ public static class AncientSculptorStatues
         // The stone goes once its monster stands: open the spawner's transition, then remove the object
         // itself so the pedestal's statue is gone for every player who has it. A runner that left in
         // between leaves this to the next one. The SceneObjects entry stays Open so Place does not
-        // recreate it, and a later joiner is replayed the create and the removal together (no stone).
+        // recreate it, and a later joiner is sent no spawner: the shared removal takes its create out of the
+        // area's replay (no stone).
         if (at.TransitionState == LabyrinthTrials.Open || !StillRuns(player, instance)) return;
         if (await SendWorldRecord(player, pedestal.Id, () => InstanceEntities.TransitionableUpdate(pedestal.Id,
                 LabyrinthTrials.TransitionableIndex(statue.Spawner), LabyrinthTrials.Open),
