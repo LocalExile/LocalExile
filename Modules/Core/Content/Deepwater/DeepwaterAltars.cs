@@ -54,7 +54,7 @@ internal static class DeepwaterAltars
     internal sealed record Blessing(ushort Row, (uint Stat, int Value)[] Stats)
     {
         public (uint Stat, int Value)[] Kept { get; init; } = [];
-        /// <summary>The Blessing's buff, made once: it is stated every tick.</summary>
+        /// <summary>The Blessing's buff, made once and shared by every holder.</summary>
         public Buff Icon { get; } =
             new(Row, Values: BuffRows.WireValues(BuffRows.Of(Row), [.. Stats.Select(s => unchecked((uint)s.Value))]));
     }
@@ -247,9 +247,9 @@ internal static class DeepwaterAltars
     }
 
     /// <summary>The held Blessings' icons, as buffs of the area's <see cref="AreaBuffs"/>: every client there gets
-    /// them, a later joiner too. Stated every tick as well, since a reload, a death or a failed area change drops a
-    /// player's buffs from the component. A player holding none costs a lookup: what removes an icon calls
-    /// <see cref="Present"/> itself.</summary>
+    /// them, a later joiner too. Checked every tick as well and stated where missing, since a reload, a death or a
+    /// failed area change drops a player's buffs from the component. A player holding none costs a lookup: what removes
+    /// an icon calls <see cref="Present"/> itself.</summary>
     public static void State(Player player)
     {
         if (Ended || player.Closed || player.LeavingArea || Of(player) is not { Any: true } held) return;
