@@ -51,7 +51,7 @@ Use the copy on `main`, not the pull request's own.
 
 | Label | Means |
 |---|---|
-| `BLOCKED` | waits on another pull request, named in a comment |
+| `BLOCKED` | requested changes are pending, another pull request must merge first, or both |
 | `protected-files` | changes a path in `.github/CODEOWNERS`, so it needs that path's owner (managed automatically by `.github/workflows/pr-hygiene.yml`) |
 | `extra-tests` | maintainer override allowing a pull request to add or modify files under `tests/` in `PR hygiene` |
 
@@ -63,8 +63,10 @@ and failing checks, without changing anything:
 
 - A conflict counts when the merge into `main` fails locally and is reported in the queue output. One that GitHub shows
   only in the lists ("Merging lists" below) needs no action.
-- A pull request that contains another open one's head commit is stacked on it and gets `BLOCKED`.
-- A person may have set `BLOCKED` for a reason Git does not show, so look before taking it off.
+- The queue suggests `BLOCKED` when a pull request contains another open pull request's head commit.
+  If another pull request must merge first, name it in a comment.
+- The queue reports requested changes separately. It can say "nothing found" for `BLOCKED` even while a review
+  requests changes. Check the reviews and any dependencies before removing the label.
 
 ## PR hygiene
 
