@@ -1397,7 +1397,7 @@ public sealed partial class DelveModule : IModule
             cell = anchor;
             node = level.RoomObjects
                 .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
-                .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
+                .Where(o => o.X >= cell.Value.X && o.X < cell.Value.X + 575 && o.Y >= cell.Value.Y && o.Y < cell.Value.Y + 575)
                 .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
         }
         if (node is null)
