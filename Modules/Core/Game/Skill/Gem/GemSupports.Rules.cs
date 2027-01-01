@@ -235,14 +235,8 @@ public static partial class Game
         if (PearlSlotOf(selected.Place.Row) is int pearlSlot)
             candidates.AddRange(PearlSupports(player, skillId, pearlSlot, equipment, requirements?.Inactive ?? inactive));
         var extraTypes = GameHooks.ResolveSkillTypes(player, selected.Place.Gem);
-        // Summon Skeletons turned mage by NumberOfMeleeSkeletonsToSummonAsMageSkeletons summons spellcasters
-        // (Summons.cs mage check), whose minion types carry Projectile (2) unlike the base effect's.
-        // Resolve once, against the mage effect's minion types, so projectile supports apply without re-resolving.
-        IReadOnlyList<int>? extraMinionTypes = Supports.Of(selected.Effect)?.Id == "SummonSkeletons"
-            && PlayerStat(player, Stat.NumberOfMeleeSkeletonsToSummonAsMageSkeletons) > 0
-            ? Supports.Of(1292)?.MinionTypes : null;
         var supports = ResolveEquippedSupports(player, selected.Effect, ItemsFor(player).GemLevel(selected.Place.Gem),
-            candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true, extraTypes, extraMinionTypes);
+            candidates, equipment, requirements?.Inactive ?? inactive, sourceIsGem: true, extraTypes);
         supports = GameHooks.ResolveSupports(player, host, supports);
         int Value(uint k) => supports.Sum(s => s.Stats.Where(v => v.Key == k).Sum(v => v.Value));
         // "+1 to Supported <type> Skill Gems" (Awakened supports): active skill gem bonuses apply unconditionally,
@@ -561,8 +555,7 @@ public static partial class Game
 
     static IReadOnlyList<GemSupports.Applied> ResolveEquippedSupports(Player player, int effect, int level,
         List<GemSupports.Candidate> candidates, IReadOnlyList<(byte Row, InventoryItem Item)> equipment,
-        IReadOnlySet<uint>? inactive, bool sourceIsGem, IReadOnlyList<int>? extraSkillTypes = null,
-        IReadOnlyList<int>? extraMinionTypes = null)
+        IReadOnlySet<uint>? inactive, bool sourceIsGem, IReadOnlyList<int>? extraSkillTypes = null)
     {
         // An empty or inactive main hand attacks with the Unarmed class.
         int? weaponClass = UnarmedClassRow;
@@ -578,6 +571,12 @@ public static partial class Game
                 break;
             }
         }
+        // Summon Skeletons turned mage by NumberOfMeleeSkeletonsToSummonAsMageSkeletons summons spellcasters
+        // (Summons.cs mage check), whose minion types carry Projectile (2) unlike the base effect's. Resolve once,
+        // against the mage effect's minion types, so projectile supports apply on every granted path.
+        IReadOnlyList<int>? extraMinionTypes = Supports.Of(effect)?.Id == "SummonSkeletons"
+            && PlayerStat(player, Stat.NumberOfMeleeSkeletonsToSummonAsMageSkeletons) > 0
+            ? Supports.Of(SkillsFor(player).EffectRow("SummonSkeletonsAltY"))?.MinionTypes : null;
         return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level,
             sourceIsGem, allOneHandMelee, extraSkillTypes, extraMinionTypes);
     }
