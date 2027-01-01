@@ -373,7 +373,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   crafts guard flasks, tinctures, `Unmodifiable` bases, unidentified items and socketed gems; weapon swap preserves
   per-set skill bars; currency refuses unidentified targets, respects Jeweller's ilvl cap and Fusing guards, and
   supports Delve Resonators; "of Warding" removes curses, "of Interference/Obstruction/Occlusion" applies Hinder, and
-  town/hideout equip refills flasks; stash operations require an open panel (except source roll-over);
+  town/hideout equip refills flasks; stash operations require an open panel (except backpack source roll-over);
   cluster socket placement/connectivity,
   3.29 Gold Respec (5× Ascendancy / 1× Descendancy) and Pantheon soul league flags are wired.
   Code: `Rules.VendorEquipmentRecipes.cs`, `Rules.VendorRecipes.cs`, `Gambling.cs`, `BenchCrafting.cs`,
@@ -384,7 +384,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   flags (`0x04`/`0x08`/`0x20`/`0x40`) + `0x00bf` Map Device blocked-rect, Unique `FlavourText` HASH16, `SkillGem`
   `+0x40`, `WorldItem` `InteractionAction = 1`, and Mageblood `0x0263` `0x04b3`.
 - Harvest `0x0276`, `0x0072` source cell, Tainted full sockets, Runegraft refund. [13](../docs/protocol/13-items.md)
-- A spent currency cell rolls over to the next stack: backpack under any stash panel, stash tab if usable.
+- A spent currency cell rolls over to the next stack: backpack under any stash panel, stash tab under the personal or guild one.
 
 ## Not working yet
 
