@@ -175,17 +175,7 @@ public sealed partial class DeepwaterModule
         finally { Program.ViewOf.Value = previousView; }
     }
 
-    // Each member's deck objects are its own, as on entry, also when populated from an area tick (riding up): a create
-    // outside a view goes to the whole area, and so would a later record about that member's own bench stage.
     async Task PopulateDeck(IModuleContext module, Player player, State state)
-    {
-        var previousView = Program.ViewOf.Value;
-        Program.ViewOf.Value = player;
-        try { await PopulateDeckObjects(module, player, state); }
-        finally { Program.ViewOf.Value = previousView; }
-    }
-
-    async Task PopulateDeckObjects(IModuleContext module, Player player, State state)
     {
         state.DeckSpawned = true;
         var lines = player.Layout.Level?.RoomObjects ?? [];
