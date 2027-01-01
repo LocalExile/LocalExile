@@ -884,3 +884,37 @@ public sealed class WorldObjectCurrencySource
     public required GameServer.Core.Protocol.Instance.InventoryItem Stack { get; init; }
     public required Func<string, Func<Task>?> Consume { get; init; }
 }
+
+/// <summary>A capturable Bestiary beast being credited to a player (<see cref="GameEvents.BestiaryCapture"/>).
+/// Setting <see cref="SuppressMenagerie"/> skips adding the beast to the Menagerie store, species history,
+/// and client Menagerie notifications (including the Menagerie-full message).</summary>
+public sealed class BestiaryCaptureContext(
+    Player player,
+    SpawnedMonster monster,
+    string varietyId,
+    ushort varietyRow,
+    int capturableRow,
+    byte level,
+    bool red,
+    GameServer.Core.Protocol.Instance.MonsterRarity rarity,
+    (int X, int Y) position,
+    string captureKey,
+    int copies,
+    bool isOwner)
+{
+    public Player Player { get; } = player;
+    public IPlayer ModPlayer => Program.PlayerOf(Player);
+    public SpawnedMonster Monster { get; } = monster;
+    public string VarietyId { get; } = varietyId;
+    public ushort VarietyRow { get; } = varietyRow;
+    public int CapturableRow { get; } = capturableRow;
+    public byte Level { get; } = level;
+    public bool Red { get; } = red;
+    public GameServer.Core.Protocol.Instance.MonsterRarity Rarity { get; } = rarity;
+    public (int X, int Y) Position { get; } = position;
+    public string CaptureKey { get; } = captureKey;
+    public int Copies { get; } = copies;
+    public bool IsOwner { get; } = isOwner;
+    /// <summary>When true, the beast is not added to the Menagerie list and no Menagerie-full notice is sent.</summary>
+    public bool SuppressMenagerie { get; set; }
+}

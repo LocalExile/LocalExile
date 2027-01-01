@@ -1847,6 +1847,16 @@ public static class GameEvents
     public static readonly GameEvent<Func<Player, Task>> PlayerStatsChanged = new();
     /// <summary>Allows modules or mods to adjust whether and at what level an optional area encounter spawns.</summary>
     public static readonly GameEvent<Action<EncounterSpawnRequest>> EncounterSpawn = new();
+    /// <summary>A capturable Bestiary beast is about to be credited to a player's Menagerie. Subscribers may
+    /// inspect the capture and set <see cref="BestiaryCaptureContext.SuppressMenagerie"/> to keep it out of the
+    /// Menagerie store and suppress its client notices (including the Menagerie-full message).</summary>
+    public static readonly GameEvent<Action<BestiaryCaptureContext>> BestiaryCapture = new();
+    /// <summary>True when a league or mod disables Menagerie travel (World panel pin <c>0x017b</c>,
+    /// <c>/menagerie</c>, Einhar's <c>OpenMenageriePortal</c> dialogue option, and party travel <c>0x0092</c>) and
+    /// allows Einhar's intro missions (<c>bestiary1</c> and <c>bestiary2</c>) to complete in-map without visiting
+    /// the Menagerie or crafting at the Blood Altar. Does not restrict <c>BestiaryItemise</c> orb restoration or
+    /// hideout <c>0x0221</c> itemisation.</summary>
+    public static readonly GameEvent<Func<Player, bool>> MenagerieDisabled = new();
     /// <summary>Allows modules or mods to adjust companion follower eligibility and global unique-slot rules.</summary>
     public static readonly GameEvent<Action<CompanionRuleCheck>> CompanionRules = new();
     /// <summary>Allows modules or mods to inspect, waive unique checks for, or refuse a companion item equip.</summary>
@@ -3530,6 +3540,25 @@ public static class GameEvents
         {
             bool blocked = false;
             if (GameEventOwners.Guard(owner, nameof(CheckpointResurrectBlocked), () => blocked = run(player)) && blocked)
+                return true;
+        }
+        return false;
+    }
+
+    public static void RunBestiaryCapture(BestiaryCaptureContext context)
+    {
+        if (!BestiaryCapture.Any) return;
+        foreach (var (owner, run) in BestiaryCapture.Subscribers(context.Player))
+            GameEventOwners.Guard(owner, nameof(BestiaryCapture), () => run(context));
+    }
+
+    public static bool IsMenagerieDisabled(Player player)
+    {
+        if (!MenagerieDisabled.Any) return false;
+        foreach (var (owner, run) in MenagerieDisabled.Subscribers(player))
+        {
+            bool disabled = false;
+            if (GameEventOwners.Guard(owner, nameof(MenagerieDisabled), () => disabled = run(player)) && disabled)
                 return true;
         }
         return false;
