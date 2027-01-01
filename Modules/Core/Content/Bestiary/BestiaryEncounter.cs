@@ -1124,10 +1124,10 @@ public sealed partial class BestiaryEncounter
             if (live.Run.Kill(kill.Monster) is not { } accepted) return;
             capture = accepted;
             if (capture.Last) live.CompletedAt ??= live.Clock;
+            DeadlyPrey.Grant(kill.Player);
             Keep(kill.Player.Instance, live);
         }
         CreditCapture(kill.Player, live, capture, kill.At);
-        DeadlyPrey.Grant(kill.Player);
         kill.Later(() => Taken(kill.Player, live, capture, kill.At));
     }
 
@@ -1144,20 +1144,26 @@ public sealed partial class BestiaryEncounter
         foreach (var peer in Clients(player))
         {
             var missing = new List<int>();
-            // MenagerieUnlocked (409) is granted by Einhar's NPCTalk rows 1560/1572/1593, not on a capture.
-            if (capture.Beast.Red && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharCapturedRedBeast))
-                missing.Add(Quests.League.EinharCapturedRedBeast);
-            if (capture.Last && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete))
+            bool menagerieDisabled = capture.Last && GameEvents.IsMenagerieDisabled(peer);
+            lock (peer.Character.LeagueQuestFlags)
             {
-                missing.Add(Quests.League.EinharMissionComplete);
-                firstMissionComplete = true;
-            }
-            if (capture.Last && GameEvents.IsMenagerieDisabled(peer))
-            {
-                if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
-                    missing.Add(Quests.League.VisitedMenagerie);
-                if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharUsedBloodAltar))
-                    missing.Add(Quests.League.EinharUsedBloodAltar);
+                // MenagerieUnlocked (409) is granted by Einhar's NPCTalk rows 1560/1572/1593, not on a capture.
+                if (capture.Beast.Red && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharCapturedRedBeast))
+                    missing.Add(Quests.League.EinharCapturedRedBeast);
+                if (capture.Last && !peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharMissionComplete))
+                {
+                    missing.Add(Quests.League.EinharMissionComplete);
+                    firstMissionComplete = true;
+                }
+                if (menagerieDisabled)
+                {
+                    if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.MenagerieUnlocked))
+                        missing.Add(Quests.League.MenagerieUnlocked);
+                    if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.VisitedMenagerie))
+                        missing.Add(Quests.League.VisitedMenagerie);
+                    if (!peer.Character.LeagueQuestFlags.Contains(Quests.League.EinharUsedBloodAltar))
+                        missing.Add(Quests.League.EinharUsedBloodAltar);
+                }
             }
             if (missing.Count > 0)
                 await SetLeagueQuestFlags(peer, missing);

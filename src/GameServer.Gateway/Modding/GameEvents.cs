@@ -1851,8 +1851,11 @@ public static class GameEvents
     /// inspect the capture and set <see cref="BestiaryCaptureContext.SuppressMenagerie"/> to keep it out of the
     /// Menagerie store and suppress its client notices (including the Menagerie-full message).</summary>
     public static readonly GameEvent<Action<BestiaryCaptureContext>> BestiaryCapture = new();
-    /// <summary>True when a league or mod disables Menagerie travel and allows Einhar's intro mission chain to
-    /// complete in-map without visiting the Menagerie or crafting at the Blood Altar.</summary>
+    /// <summary>True when a league or mod disables Menagerie travel (World panel pin <c>0x017b</c>,
+    /// <c>/menagerie</c>, Einhar's <c>OpenMenageriePortal</c> dialogue option, and party travel <c>0x0092</c>) and
+    /// allows Einhar's intro missions (<c>bestiary1</c> and <c>bestiary2</c>) to complete in-map without visiting
+    /// the Menagerie or crafting at the Blood Altar. Does not restrict <c>BestiaryItemise</c> orb restoration or
+    /// hideout <c>0x0221</c> itemisation.</summary>
     public static readonly GameEvent<Func<Player, bool>> MenagerieDisabled = new();
     /// <summary>Allows modules or mods to adjust companion follower eligibility and global unique-slot rules.</summary>
     public static readonly GameEvent<Action<CompanionRuleCheck>> CompanionRules = new();
