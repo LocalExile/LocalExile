@@ -222,12 +222,13 @@ public sealed class GemSupports
 
     internal IReadOnlyList<Applied> Resolve(int active, IEnumerable<Candidate> candidates, SkillCatalog skills,
         int? weaponClass, int activeLevel, bool sourceIsGem, bool allOneHandMelee,
-        IReadOnlyList<int>? extraSkillTypes = null)
+        IReadOnlyList<int>? extraSkillTypes = null, IReadOnlyList<int>? extraMinionTypes = null)
     {
         if (Of(active) is not { Support: false, CannotBeSupported: false } target) return [];
         var types = target.Types.ToHashSet();
         if (extraSkillTypes is { Count: > 0 }) types.UnionWith(extraSkillTypes);
         var minionTypes = target.MinionTypes.ToHashSet();
+        if (extraMinionTypes is { Count: > 0 }) minionTypes.UnionWith(extraMinionTypes);
         // Determine whether a compatible hand exists in principle. Equipment gates use, not linking.
         var activeWeapons = skills.WeaponRestrictions(active);
         var all = candidates.Where(c => Of(c.Effect) is { Support: true } support
