@@ -379,10 +379,8 @@ public static partial class Game
                 bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
                 if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
                     await SendDestroyedCorpseArt(artActor, at);
-                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } removeActor)
-                    await SendWorldRemoval(removeActor, victimId,
-                        $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
-                else RemoveFromArea(corpseArea, victimId, player);
+                await RemoveThroughPlayersHere(player, corpseArea, corpseInstance, victimId,
+                    $"0x02bd corpse 0x{victimId:x} destroyed on mercenary hit kill");
             });
         }
         bool creditedByGravebind = !playerKill && GravebindCreditsKill(player, at, now);

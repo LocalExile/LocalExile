@@ -223,8 +223,38 @@ public static partial class Game
             await send();
         });
 
-    // A consumed corpse leaves through the killer, or through another player still in the area (as DeathBursts does).
+    // An object's removal through a player still in the area: <paramref name="first"/>, or the next one when a send is
+    // refused or its output fails. With nobody to send it through, the area and its replay still drop the object.
     // With destroy, 0x01a8 goes ahead of the 0x02bd, so the client runs the object's end effects.
+    internal static async Task RemoveThroughPlayersHere(Player first, GameArea area, InstanceState? instance, uint id,
+        string log, bool destroy = false)
+    {
+        // Not the first player's updates or queue guard: they must not drop sends meant for who is still here.
+        AreaUpdateContext.Value = null;
+        Program.ActingPlayer.Value = null;
+        Program.ProjectileOutputGuard.Value = null;
+        bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
+        foreach (var viewer in (instance?.PlayersExcept(first.Id) ?? []).Prepend(first).Where(Here))
+        {
+            bool sent = false;
+            try
+            {
+                sent = destroy ? await SendWorldDestroy(viewer, id, log)
+                    : await TrySendWorldRemoval(viewer, id, log, still: null, atGate: null, onAdmitted: null,
+                        sendRemaining: false);
+                // Apart from the removal, so that a count that fails to send does not send the removal again.
+                if (sent && !destroy) await SendRemainingMonsters(viewer);
+            }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex))
+            {
+                Console.WriteLine($"[gateway] {viewer.Connection.Remote} removal of 0x{id:x} failed: {ex.Message}");
+            }
+            if (sent) return;
+        }
+        RemoveFromArea(area, id, first, log);
+    }
+
+    // A consumed corpse leaves through the killer, or through another player still in the area.
     static void RemoveCorpsePastDeparture(Player killer, uint id, string log, bool destroy = false)
     {
         var area = killer.Area;
@@ -232,13 +262,7 @@ public static partial class Game
         StartPastDeparture(async () =>
         {
             if (!CurrentGameRules) return;
-            bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
-            if (DeathBursts.Actor(killer, instance?.PlayersExcept(killer.Id) ?? [], Here) is { } viewer)
-            {
-                if (destroy) await SendWorldDestroy(viewer, id, log);
-                else await SendWorldRemoval(viewer, id, log);
-            }
-            else RemoveFromArea(area, id, killer);
+            await RemoveThroughPlayersHere(killer, area, instance, id, log, destroy);
         });
     }
 

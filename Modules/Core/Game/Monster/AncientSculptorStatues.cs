@@ -225,7 +225,7 @@ public static class AncientSculptorStatues
             $"0x02bc statue spawner 0x{pedestal.Id:x} opens", still: () => StillRuns(player, instance)))
         {
             scenes[statue.Spawner] = (pedestal.Id, statue.Spawner, at with { TransitionState = LabyrinthTrials.Open });
-            RemoveFromArea(area, pedestal.Id, player,
+            await RemoveThroughPlayersHere(player, area, instance, pedestal.Id,
                 $"0x02bd statue spawner 0x{pedestal.Id:x} removed once its monster stands");
         }
     }

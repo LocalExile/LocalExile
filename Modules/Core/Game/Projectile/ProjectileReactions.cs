@@ -345,10 +345,8 @@ public static partial class Game
                 bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
                 if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
                     await SendDestroyedCorpseArt(artActor, position);
-                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } removeActor)
-                    await SendWorldRemoval(removeActor, id,
-                        $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
-                else RemoveFromArea(corpseArea, id, player);
+                await RemoveThroughPlayersHere(player, corpseArea, corpseInstance, id,
+                    $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
             });
         }
         // Devour consumes the killing blow's corpse: its object leaves before the kill's loot and quest work.
