@@ -49,6 +49,10 @@ internal sealed class CaptureWire : IDisposable
         }
     }
 
+    /// <summary>Reads and drops what is sent from here on, for a test that sends more than the socket holds.</summary>
+    public void Drain() => _ = reader.GetStream().CopyToAsync(System.IO.Stream.Null)
+        .ContinueWith(copy => copy.Exception, TaskContinuationOptions.OnlyOnFaulted);
+
     public byte[] FinishAndDecrypt()
     {
         writer.Client.Shutdown(SocketShutdown.Send);
