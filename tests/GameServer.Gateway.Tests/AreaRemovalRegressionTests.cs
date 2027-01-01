@@ -246,6 +246,21 @@ public sealed class AreaRemovalRegressionTests
     }
 
     [Fact]
+    public void Area_card_source_keeps_its_least_map_tier()
+    {
+        using var scene = new Scene(second: false);
+        var drops = (ItemDrops)Method("Game", "DropsFor").Invoke(null, [scene.First])!;
+        var data = DropDataProvider.Default.Current;
+        object index = typeof(ItemDrops).GetMethod("GetCardAreaIndex", Any)!.Invoke(drops, [data])!;
+        var areas = (Dictionary<string, List<(string CardId, int MinMapTier)>>)index.GetType()
+            .GetProperty("MapByAreaKey")!.GetValue(index)!;
+        var tiered = data.CardSources.Values.Where(r => r.SourceKind == "area" && r.MinMapTier > 1).ToList();
+
+        Assert.NotEmpty(tiered);
+        Assert.All(tiered, row => Assert.Contains((row.CardId, row.MinMapTier!.Value), areas[row.SourceId]));
+    }
+
+    [Fact]
     public void Redacted_report_hides_an_ipv6_address_that_ends_a_sentence() =>
         Assert.DoesNotContain("fe80", BugReportRedactor.Redact("Connected to fe80::1ff:fe23:4567:890a."));
 }
