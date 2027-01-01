@@ -1910,7 +1910,7 @@ public static partial class Game
             TrackMapBossSpawn(player, id, made);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
                 ?? SareshPhase.Phases(player.Layout.Id, variety)
-                ?? SanctuaryMap.Phases(player.Layout.Id, variety);
+                ?? SanctuaryMap.Phases(player.Layout.Id, made);
             SpawnedMonster? addedMonster = null;
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {

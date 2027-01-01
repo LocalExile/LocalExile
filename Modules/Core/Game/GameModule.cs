@@ -947,6 +947,8 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ClearTimedBuffsOnDeath(player);
         Rules.ForgetGrants(player);
         // The instance keeps its monsters as they are now, for the next connection (#12); the player's minions go with him.
+        if (area is not null && player.MonstersPlaced && player.Layout.Id == SanctuaryMap.Area)
+            SanctuaryMap.BeforeSave(area);
         Rules.KeepInstanceMonsters(player);
     }
 

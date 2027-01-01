@@ -262,10 +262,12 @@ public static partial class Game
     {
         var child = centre.Monster.Kit.FirstOrDefault(skill => skill.Effect == SanctuaryMap.SmallBlast);
         if (child?.Attack.Strike is not { } strike) return;
-        const string art = "Metadata/Effects/Spells/monsters_effects/League_Sanctum/LyciaBoss/ao/delayed_blast/delayed_blast.ao";
+        const string art = "Metadata/Effects/Spells/monsters_effects/League_Sanctum/LyciaBoss/ao/"
+            + "delayed_blast/delayed_blast.ao";
         var payload = MonsterFrenzyAttackDamage(centre.Monster, child.Attack) with { Strike = null };
         strike = strike with { MarkerArt = art };
-        foreach (var at in BossMoves.RingSpots(centre.At, [(centre.Payload.AreaRadius, 4)], player.Layout, player.Barrier))
+        var spots = BossMoves.RingSpots(centre.At, [(centre.Payload.AreaRadius, 4)], player.Layout, player.Barrier);
+        foreach (var at in spots)
         {
             uint id = player.TakeObjectId();
             var marker = new MonsterPlacedObjects.Marker(id, centre.Owner, centre.Monster, child.Effect,

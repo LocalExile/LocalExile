@@ -7,8 +7,34 @@ internal static class SanctuaryMap
     internal const int Lycia = 9782, Beidat = 9414;
     internal const int Blast = 10459, SmallBlast = 10460;
 
-    internal static LifePhaseGate? Phases(string area, MonsterCatalog.Variety variety) =>
-        area == Area && variety.Row == Lycia && Monsters.Find(Beidat) is { Supported: true } ? new([50]) : null;
+    const string Completed = "SanctuaryBeidatCompleted";
+
+    internal static LifePhaseGate? Phases(string area, SpawnedMonster boss)
+    {
+        if (area != Area || boss.Variety?.Row != Lycia || Monsters.Find(Beidat) is not { Supported: true })
+            return null;
+        var gate = new LifePhaseGate([50]);
+        // Older snapshots have no marker. Only life strictly below the integer floor proves it was passed.
+        if (boss.Mods.AppliedSources.Contains(Completed) || boss.Life < boss.MaxLife / 2)
+            CampaignBossHelpers.AdvancePhases(gate, 1);
+        return gate;
+    }
+
+    // SavedMonster retains each actor's roll, but skips summons. Keep the result per Lycia, even for twins
+    // at exactly half life or a last player leaving between Beidat's death and the next area tick.
+    internal static void BeforeSave(GameArea area)
+    {
+        if (Roster(area).Sanctuary is not { } actors) return;
+        foreach (var (id, boss) in actors)
+        {
+            if (boss.Variety?.Row != Lycia || boss.LifePhases is not { } gate || boss.Dead || boss.Life == 0)
+                continue;
+            if (gate.Completed == 0 && (!gate.Active || HasBeidat(actors, id))) continue;
+            var sources = boss.Mods.AppliedSources;
+            if (!sources.Contains(Completed))
+                boss.Mods = boss.Mods with { AppliedSources = [.. sources, Completed] };
+        }
+    }
 
     public static Task Tick(Player player)
     {
@@ -27,7 +53,9 @@ internal static class SanctuaryMap
                 // The gate and summoner id live on the actors, so a new runner or a reloaded module can resume.
                 if (gate.Active)
                 {
-                    if (!HasBeidat(actors, id)) gate.Finish();
+                    if (HasBeidat(actors, id)) continue;
+                    gate.Finish();
+                    CampaignBossHelpers.PublishBossBarProtection(area, id, boss, false);
                 }
                 else if (gate.CanBegin(boss.Life, boss.MaxLife))
                 {
@@ -52,7 +80,7 @@ internal static class SanctuaryMap
     {
         var area = player.Area;
         if (Monsters.Find(Beidat) is not { Supported: true } add) return Task.CompletedTask;
-        var here = boss.Walk.Position(area.Time);
+        var here = boss.Walk.Position(AreaTime(player));
         var at = player.Layout.Near((here.X + boss.Variety!.ObjectSize + add.ObjectSize + 1, here.Y));
         // The life floor holds until admission. Two runners can prepare a spawn, but only one can commit it.
         bool Current() => ReferenceEquals(player.Area, area) && MonsterPresent(player, id, boss)
@@ -67,6 +95,8 @@ internal static class SanctuaryMap
                 child.SummonerId = id;
                 child.CombatParticipants = boss.CombatParticipants;
                 child.NoRewards = true;
+                child.ExcludedFromRemaining = true;
+                CampaignBossHelpers.PublishBossBarProtection(area, id, boss, true);
             });
     }
 }
