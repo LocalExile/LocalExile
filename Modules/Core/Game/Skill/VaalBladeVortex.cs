@@ -5,7 +5,8 @@ public static partial class Game
 {
     const string VaalBladeVortexEffect = "VaalBladeVortex";
 
-    // Art/Models/Effects/dancing_daggers/version_03/rig.amd (0-based order): end (0.541 s), loop (0.958 s), start (0.791 s).
+    // Art/Models/Effects/dancing_daggers/version_03/rig.amd (0-based order):
+    // end (0.541 s), loop (0.958 s), start (0.791 s).
     // sword_combined.ao defaults to danceingdaggers_start (once), so without these the ring freezes after opening.
     internal const uint VaalBladeVortexEndClip = 0, VaalBladeVortexLoopClip = 1, VaalBladeVortexStartClip = 2;
     internal const double VaalBladeVortexStartSeconds = 0.791, VaalBladeVortexEndSeconds = 0.541;
@@ -83,7 +84,8 @@ public static partial class Game
                 double length = direction.Length;
                 if (length > distance || length == distance && nearest != 0 && id > nearest
                     || TraceTerrain(position, aim) is not null) continue;
-                var step = length == 0 ? position : TryStepVaalBladeVortex(position, direction.Unit, Math.Min(length, VaalBladeVortexSeekSpeed * seconds));
+                double move = Math.Min(length, VaalBladeVortexSeekSpeed * seconds);
+                var step = length == 0 ? position : TryStepVaalBladeVortex(position, direction.Unit, move);
                 if (step is not { } chosen) continue;
                 distance = length;
                 nearest = id;
@@ -94,16 +96,37 @@ public static partial class Game
 
         ProjectileVector? TryStepVaalBladeVortex(ProjectileVector position, ProjectileVector unit, double move)
         {
-            if (WalkableStep(position + unit * move) is { } direct) return direct;
-            if (unit.X != 0 && WalkableStep(new(position.X + unit.X * move, position.Y)) is { } slideX) return slideX;
-            if (unit.Y != 0 && WalkableStep(new(position.X, position.Y + unit.Y * move)) is { } slideY) return slideY;
+            var fromCell = ((int)Math.Round(position.X), (int)Math.Round(position.Y));
+            if (WalkableStep(position + unit * move, requireMoved: false) is { } direct) return direct;
+            bool xFirst = Math.Abs(unit.X) >= Math.Abs(unit.Y);
+            ProjectileVector first = xFirst
+                ? new(position.X + unit.X * move, position.Y)
+                : new(position.X, position.Y + unit.Y * move);
+            ProjectileVector second = xFirst
+                ? new(position.X, position.Y + unit.Y * move)
+                : new(position.X + unit.X * move, position.Y);
+            if (WalkableStep(first, requireMoved: true) is { } slideFirst) return slideFirst;
+            if (WalkableStep(second, requireMoved: true) is { } slideSecond) return slideSecond;
             return null;
 
-            ProjectileVector? WalkableStep(ProjectileVector candidate)
+            ProjectileVector? WalkableStep(ProjectileVector candidate, bool requireMoved)
             {
                 var cell = ((int)Math.Round(candidate.X), (int)Math.Round(candidate.Y));
-                return Player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) && !Player.Barrier.Contains(cell)
-                    ? candidate : null;
+                if (requireMoved && cell == fromCell) return null;
+                if (!Player.Layout.WalkableFor(cell.Item1, cell.Item2, 0) || Player.Barrier.Contains(cell))
+                    return null;
+                if (cell != fromCell && TraceTerrain(position, candidate) is not null) return null;
+                int steps = Math.Max(Math.Abs(cell.Item1 - fromCell.Item1), Math.Abs(cell.Item2 - fromCell.Item2));
+                for (int i = 1; i < steps; i++)
+                {
+                    double t = i / (double)steps;
+                    var mid = (
+                        (int)Math.Round(position.X + (candidate.X - position.X) * t),
+                        (int)Math.Round(position.Y + (candidate.Y - position.Y) * t));
+                    if (!Player.Layout.WalkableFor(mid.Item1, mid.Item2, 0) || Player.Barrier.Contains(mid))
+                        return null;
+                }
+                return candidate;
             }
         }
     }

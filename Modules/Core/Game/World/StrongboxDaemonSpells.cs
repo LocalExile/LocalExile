@@ -725,17 +725,30 @@ public static partial class MapStrongboxes
                     {
                         double deadline = start + i * stepSeconds;
                         if (Runner() is not { } current) break;
-                        if (!looping && AreaTime(current) - start >= VaalBladeVortexStartSeconds)
-                        {
-                            looping = true;
-                            try { await SendWorldRecord(current, effectId, InstanceProtocol.AnimationUpdate(effectId, 0, VaalBladeVortexLoopClip, 1), null); }
-                            catch (Exception ex) when (ex is not OperationCanceledException || !stopping.IsCancellationRequested)
-                            { Console.WriteLine($"[map-content] strongbox daemon {skill} vortex loop on {current.Id} failed: {ex.GetType().Name}: {ex.Message}"); }
-                        }
                         // A tick whose next one is already due was missed: it neither walks nor hits, so a finished
                         // duration just ends.
                         if (AreaTime(current) >= deadline + stepSeconds) continue;
                         if (!SourceLive()) break;
+                        if (!looping && AreaTime(current) - start >= VaalBladeVortexStartSeconds)
+                        {
+                            try
+                            {
+                                var clip = InstanceProtocol.AnimationUpdate(effectId, 0, VaalBladeVortexLoopClip, 1);
+                                await SendWorldRecord(current, effectId, clip, null);
+                                looping = true;
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException
+                                || !stopping.IsCancellationRequested)
+                            {
+                                Console.WriteLine(
+                                    $"[map-content] strongbox daemon {skill} vortex loop on {current.Id} failed: "
+                                    + $"{ex.GetType().Name}: {ex.Message}");
+                            }
+                            if (Runner() is not { } nextRunner) break;
+                            current = nextRunner;
+                            if (AreaTime(current) >= deadline + stepSeconds) continue;
+                            if (!SourceLive()) break;
+                        }
                         // First the walk to this tick's spot, so the art has arrived there when the tick hits, as the
                         // player's own Vaal Blade Vortex does.
                         var next = SeekVortexSpot(current, pos, stepSeconds, VaalBladeVortexSeekRange, VaalBladeVortexSeekSpeed);

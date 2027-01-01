@@ -70,7 +70,11 @@ public static partial class Game
         if (startsEmpty) run.Spacing = 0;
         for (int i = 0; i < 1; i++)
         {
-            while (run.Blades.Count >= run.Cap) run.Blades.Dequeue();
+            while (run.Blades.Count >= run.Cap)
+            {
+                ushort dropped = run.Blades.Dequeue();
+                if (run.SentTags.Remove(dropped)) area.Buffs.Clear(actor, row, actor, tag: dropped);
+            }
             ushort tag = ++run.NextTag;
             if (tag == 0) tag = ++run.NextTag;
             run.Blades.Enqueue(tag, now + duration);
@@ -138,8 +142,13 @@ public static partial class Game
 
     static void RemoveExpiredMercenaryBlades(GameArea area, uint actor, MercenaryBladeVortexRun run, double now)
     {
+        ushort row = BuffRows.Find("new_new_blade_vortex");
         int before = run.Blades.Count;
-        while (run.Blades.TryPeek(out _, out double expiry) && expiry <= now) run.Blades.Dequeue();
+        while (run.Blades.TryPeek(out _, out double expiry) && expiry <= now)
+        {
+            ushort dropped = run.Blades.Dequeue();
+            if (row != 0 && run.SentTags.Remove(dropped)) area.Buffs.Clear(actor, row, actor, tag: dropped);
+        }
         if (run.Blades.Count != before) SyncMercenaryBladeVortexBuffs(area, actor, run, now);
     }
 
@@ -168,21 +177,16 @@ public static partial class Game
         }
         if (row != 0)
         {
-            var live = new HashSet<ushort>();
             foreach (var item in run.Blades.UnorderedItems)
             {
-                live.Add(item.Element);
-                if (!run.SentTags.Add(item.Element)) continue;
-                double left = Math.Max(0, item.Priority - now);
-                area.Buffs.Set(actor, BuffRows.Spec(row, actor, null, left, item.Element) with
+                if (run.SentTags.Contains(item.Element)) continue;
+                double left = item.Priority - now;
+                if (left <= 0) continue;
+                var buff = BuffRows.Spec(row, actor, null, left, item.Element) with
                 {
                     SourceSkill = run.ActorSkill, ActiveSkill = run.Active, Stacks = 1, Values = [run.Art], List = [0],
-                });
-            }
-            foreach (var stale in run.SentTags.Where(t => !live.Contains(t)).ToArray())
-            {
-                area.Buffs.Clear(actor, row, actor, tag: stale);
-                run.SentTags.Remove(stale);
+                };
+                if (area.Buffs.TrySet(actor, buff)) run.SentTags.Add(item.Element);
             }
         }
         if (counter == 0) return;
@@ -349,7 +353,11 @@ public static partial class Game
             long expiry = Runtime.Now + pattern.Duration;
             for (int i = 0; i < gained; i++)
             {
-                while (run.Blades.Count >= pattern.Cap) run.Blades.Dequeue();
+                while (run.Blades.Count >= pattern.Cap)
+                {
+                    ushort dropped = run.Blades.Dequeue();
+                    if (run.SentTags.Remove(dropped)) Player.Area.Buffs.Clear(actor, row, actor, tag: dropped);
+                }
                 ushort tag = ++nextBladeVortexTag;
                 if (tag == 0) tag = ++nextBladeVortexTag;
                 run.Blades.Enqueue(tag, expiry);
@@ -399,7 +407,10 @@ public static partial class Game
         {
             int before = run.Blades.Count;
             while (run.Blades.TryPeek(out _, out long expiry) && expiry <= Runtime.Now)
-                run.Blades.Dequeue();
+            {
+                ushort dropped = run.Blades.Dequeue();
+                if (run.SentTags.Remove(dropped)) Player.Area.Buffs.Clear(actor, row, actor, tag: dropped);
+            }
             if (run.Blades.Count != before) SyncBladeVortexBuffs(actor, run);
         }
 
@@ -460,6 +471,7 @@ public static partial class Game
                 run.Blades.Enqueue(tag, expiry);
                 return true;
             }
+            if (run.SentTags.Remove(tag)) Player.Area.Buffs.Clear(actor, row, actor, tag: tag);
             SyncBladeVortexBuffs(actor, run);
             RemoveExpiredBladeVortex(actor, run, row);
             if (run.Blades.Count == 0)
@@ -497,21 +509,16 @@ public static partial class Game
                 run.CounterEnd = 0;
                 return;
             }
-            var live = new HashSet<ushort>();
             foreach (var item in run.Blades.UnorderedItems)
             {
-                live.Add(item.Element);
-                if (!run.SentTags.Add(item.Element)) continue;
-                double left = Math.Max(0, (item.Priority - Runtime.Now) / (double)ProjectileRuntime.QuantaPerSecond);
-                Player.Area.Buffs.Set(actor, BuffRows.Spec(row, actor, null, left, item.Element) with
+                if (run.SentTags.Contains(item.Element)) continue;
+                double left = (item.Priority - Runtime.Now) / (double)ProjectileRuntime.QuantaPerSecond;
+                if (left <= 0) continue;
+                var buff = BuffRows.Spec(row, actor, null, left, item.Element) with
                 {
                     SourceSkill = run.ActorSkill, ActiveSkill = run.Active, Stacks = 1, Values = [run.Art], List = [0],
-                });
-            }
-            foreach (var stale in run.SentTags.Where(t => !live.Contains(t)).ToArray())
-            {
-                Player.Area.Buffs.Clear(actor, row, actor, tag: stale);
-                run.SentTags.Remove(stale);
+                };
+                if (Player.Area.Buffs.TrySet(actor, buff)) run.SentTags.Add(item.Element);
             }
             if (counter == 0) return;
             long last = run.Blades.UnorderedItems.Max(b => b.Priority);
