@@ -178,16 +178,17 @@ internal static class DeepwaterAltars
         }
     }
 
-    // Runs in world's frame: a player who has left it meanwhile keeps nothing of it.
+    // Runs in world's frame: a player who has left it meanwhile keeps nothing of it. One whose move is under way may
+    // stay after all, so the Blessings end for them too, only with no stats sent.
     static async Task EndUnloaded(IModuleContext module, Player player, GameArea world, Held held)
     {
-        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, world) || !held.In(player.Instance))
+        if (player.Closed || !ReferenceEquals(player.Area, world) || !held.In(player.Instance))
             return;
         try
         {
             Changed(player);
             Present(player, new byte[5]);
-            await DeepwaterBuffs.SendStats(player, "module unload");
+            if (!player.LeavingArea) await DeepwaterBuffs.SendStats(player, "module unload");
         }
         catch (Exception e)
         { module.Log($"{CharacterName(player)}: Blessings of the Deep not ended on unload: {e.Message}"); }
