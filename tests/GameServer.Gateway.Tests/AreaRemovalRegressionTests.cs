@@ -9,7 +9,7 @@ namespace GameServer.Gateway.Tests;
 /// <summary>Removals that must reach the players still in an area, and monster, loot and skill rules of the Game
 /// module, reached by reflection as the module is loaded at run time.</summary>
 [Collection("Gateway")]
-public sealed class AreaRemovalRegressionTests
+public sealed partial class AreaRemovalRegressionTests
     : IClassFixture<AreaRemovalRegressionTests.Fixture>
 {
     public sealed class Fixture : IDisposable
@@ -26,10 +26,12 @@ public sealed class AreaRemovalRegressionTests
             WorldLoader.Load();
             Host = new ModHost("Modules", _ => { }, modules: true)
             {
-                Wanted = () => new HashSet<string>(["Game", "Social", "Shrines", "Blight"])
+                Wanted = () => new HashSet<string>(
+                    ["Game", "Social", "Shrines", "Blight", "Atlas", "QuestObjects", "Mercenary"])
             };
             Host.Start(watch: false);
-            Assert.All(Host.Mods().Where(m => m.Id is "Game" or "Social" or "Shrines" or "Blight"),
+            Assert.All(Host.Mods().Where(m => m.Id is "Game" or "Social" or "Shrines" or "Blight" or "Atlas"
+                    or "QuestObjects" or "Mercenary"),
                 status => Assert.True(status.Error is null, $"{status.Id} module failed to load: {status.Error}"));
         }
 
@@ -57,14 +59,20 @@ public sealed class AreaRemovalRegressionTests
     // Two clients of one instance, each on a socket of its own, and one object both have been shown.
     sealed class Scene : IDisposable
     {
-        public readonly InstanceState Instance = new();
+        public readonly InstanceState Instance;
         public readonly CaptureWire FirstWire = new(), SecondWire = new();
         public readonly Player First, Second;
         public const uint ObjectId = 0x04000100;
+        readonly string layout;
 
-        public Scene(bool second = true)
+        // beforeWrite runs ahead of every write to the first player's socket.
+        public Scene(bool second = true, string layout = "RemovalCheck", MapDevice.Run? map = null,
+            Func<Task>? beforeWrite = null)
         {
-            First = NewPlayer("first", 1, FirstWire);
+            this.layout = layout;
+            Instance = new();
+            Instance.OpenedWith(map);
+            First = NewPlayer("first", 1, FirstWire, beforeWrite);
             Second = NewPlayer("second", 2, SecondWire);
             Instance.AddPlayer(First);
             if (second) Instance.AddPlayer(Second);
@@ -82,13 +90,15 @@ public sealed class AreaRemovalRegressionTests
             return this;
         }
 
-        Player NewPlayer(string name, uint ticket, CaptureWire wire) =>
-            new(new(1, "RemovalCheck", 1000, 1000, 100, 100, null, []), ticket, 1)
+        Player NewPlayer(string name, uint ticket, CaptureWire wire, Func<Task>? beforeWrite = null) =>
+            new(new(1, layout, 1000, 1000, 100, 100, null, []), ticket, 1)
             {
                 Instance = Instance,
                 Connection =
                 {
-                    Session = new(name, wire.Stream, wire.ServerCiphers), LockstepClient = false, PlayerSent = true,
+                    Session = new(name, beforeWrite is null ? wire.Stream : wire.Hooked(beforeWrite),
+                        wire.ServerCiphers),
+                    LockstepClient = false, PlayerSent = true,
                 },
             };
 
