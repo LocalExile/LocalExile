@@ -514,7 +514,8 @@ public static partial class Game
             takenRules = new(ensnaredTaken, 0, ignorePhysical);
         }
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
-        double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+        double stunning = a.Secondary || a.CannotStun || effects[Stat.CannotStun] != 0
+            || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
         int thresholdReduction = ActorScale.Saturate((long)effects[Stat.BaseStunThresholdReductionPlusPct]
             + (supported?.Stats.GetValueOrDefault(Stat.BaseStunThresholdReductionPlusPct) ?? 0));
@@ -526,6 +527,8 @@ public static partial class Game
         };
         if (beast is not null && supported is not null)
             stun = AllyStunModifiers(stun, effects, supported.Stats, MonsterLifeIsFull(t, t.Life), critical);
+        stun = stun with { ThresholdReductionPct =
+            ActorScale.Saturate((long)stun.ThresholdReductionPct + a.StunThresholdReductionPct) };
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, t, stun, now, random);
