@@ -373,8 +373,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   crafts guard flasks, tinctures, `Unmodifiable` bases, unidentified items and socketed gems; weapon swap preserves
   per-set skill bars; currency refuses unidentified targets, respects Jeweller's ilvl cap and Fusing guards, and
   supports Delve Resonators; "of Warding" removes curses, "of Interference/Obstruction/Occlusion" applies Hinder, and
-  town/hideout equip refills flasks; stash operations require an open panel;
-  cluster socket placement/connectivity,
+  town/hideout equip refills flasks; stash operations require an open panel; cluster socket placement/connectivity,
   3.29 Gold Respec (5× Ascendancy / 1× Descendancy) and Pantheon soul league flags are wired.
   Code: `Rules.VendorEquipmentRecipes.cs`, `Rules.VendorRecipes.cs`, `Gambling.cs`, `BenchCrafting.cs`,
   `CurrencyEffects.cs`, `SkillBarLayout.cs`, `Items.cs`, `Stash.cs`, `RecoveryAdmission.cs`, `PassiveTree.cs`,
