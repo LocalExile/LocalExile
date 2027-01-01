@@ -270,7 +270,8 @@ internal static class DeepwaterAltars
                 buffs.Clear(player.Id, offering.Plain.Row);
             if (shown != offering.Buffed && buffs.Has(player.Id, offering.Buffed.Row))
                 buffs.Clear(player.Id, offering.Buffed.Row);
-            if (shown is not null) buffs.Keep(player.Id, shown.Icon);
+            // Keep copies the buff before it compares: not every tick for a row that is there.
+            if (shown is not null && !buffs.Has(player.Id, shown.Row)) buffs.Keep(player.Id, shown.Icon);
         }
     }
 
