@@ -131,20 +131,23 @@ internal static class DeepwaterTraps
         module.Log($"{CharacterName(player)}: Allflame {due.Kind.Name} at ({due.X}, {due.Y}) set off");
         run.After(now + ArmingSeconds, async ticking =>
         {
-            if (Over(run)) return;
+            // The mine is spent already: a run that ended meanwhile takes it without its blast.
+            if (Over(run)) { await Remove(module, ticking, due); return; }
             run.After(AreaTime(ticking) + ContactSeconds, async landing =>
             {
-                run.After(AreaTime(landing) + DetonateSeconds - ContactSeconds, last =>
-                {
-                    due.Gone = true;
-                    return Over(run) ? Task.CompletedTask : ToMembers(module, last, due, "removal",
-                        member => global::Game.SendWorldRemoval(member, due.Id, null));
-                });
+                run.After(AreaTime(landing) + DetonateSeconds - ContactSeconds, last => Remove(module, last, due));
                 await Explode(module, landing, run, due);
             });
             await Play(module, ticking, due, DetonateClip);
         });
         await Play(module, player, due, ArmingClip);
+    }
+
+    // Also after the run ended: a death to the mine itself fails a run, and the dead player still holds the object.
+    static Task Remove(IModuleContext module, Player player, Trap trap)
+    {
+        trap.Gone = true;
+        return ToMembers(module, player, trap, "removal", member => global::Game.SendWorldRemoval(member, trap.Id, null));
     }
 
     static Task Play(IModuleContext module, Player player, Trap trap, uint clip) =>
