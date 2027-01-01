@@ -97,8 +97,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Scrying Orbs carry their source map into the Atlas. Applying one changes the destination map’s divination-card pool. An Orb of Scouring clears the link.
   Scrying Orbs drop only from the final map boss on completing a Tier 14+ normal map with Altered Prophecy
   allocated (4%, none in Ruthless); they are not global drops.
-  Incremental Voidstone deltas (0x1a5),
-  Primordial Altar HUD ruleset 99 (0x1f/0x2c9), and 0x18/0x1d5 Atlas notifications are wired (live check pending).
+  Incremental Voidstone deltas (0x1a5), Primordial Altar HUD ruleset 99 (0x1d header + pre-0x21 0x2c9 sub-id 0
+  snapshot; fresh-entry empty snapshot verified live in 3.29.3d; non-empty altar re-entry pending), and 0x18/0x1d5
+  Atlas notifications (live check pending) are wired.
   Map device activations forward eligible primordial boss options (C→S 0xd8 index) to `map_atlas_primordial_boss_influence`
   and handle Memory Line (C→S 0x297) and Maven Invitation (C→S 0x298) receptacles.
   `/atlas_complete <map | all>` and `/atlas_reset` (dev).
