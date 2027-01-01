@@ -32,6 +32,15 @@ public sealed class StoredNameTests : IDisposable
         if (same) Assert.Equal(names.GetHashCode(a), names.GetHashCode(b));
     }
 
+    // Why an ASCII name needs no search for other spellings.
+    [Fact]
+    public void No_other_letter_folds_to_an_ascii_one()
+    {
+        string ascii = string.Concat(Enumerable.Range(0, 128).Select(i => (char)i));
+        for (int c = 128; c <= char.MaxValue; c++)
+            Assert.False(ascii.Contains((char)c, StringComparison.OrdinalIgnoreCase), $"U+{c:X4}");
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -113,35 +122,38 @@ public sealed class StoredNameTests : IDisposable
         Assert.Equal([$"Third: {ChatFrame.Offline} лада"], got);
     }
 
-    // Auth and the dev host can have the file open at once. Each round starts both at the same time.
+    // Auth and the dev host can have the file open at once. Each round releases both requests together.
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Two_processes_cannot_both_take_a_name(bool rename)
+    [InlineData("register")]
+    [InlineData("create")]
+    [InlineData("rename")]
+    public async Task Two_open_databases_cannot_both_take_a_name(string how)
     {
         using var one = new SaveDatabase(DbPath);
         using var two = new SaveDatabase(DbPath);
-        AccountService[] services = [new(new SqliteAccountStore(one)), new(new SqliteAccountStore(two))];
+        var store = new SqliteAccountStore(one);
+        AccountService[] services = [new(store), new(new SqliteAccountStore(two))];
         for (int i = 0; i < 10; i++)
         {
             string tail = "va" + (char)('a' + i);
             string[] names = ["É" + tail, "é" + tail];
-            var owners = new[] { "one", "two" }
+            var owners = how == "register" ? [] : new[] { "one", "two" }
                 .Select(n => services[0].Register(n + tail, "password").Value!).ToArray();
-            var ids = !rename ? null : owners.Select(o =>
+            var ids = how != "rename" ? null : owners.Select(o =>
                 services[0].CreateCharacter(o.Id, o.Name, CharacterClass.Witch).Value!.Id).ToArray();
             using var start = new Barrier(2);
-            var errors = new AuthError[2];
-            var threads = new[] { 0, 1 }.Select(k => new Thread(() =>
+            var errors = await Task.WhenAll(new[] { 0, 1 }.Select(k => Task.Run(() =>
             {
                 start.SignalAndWait();
-                errors[k] = ids is null
-                    ? services[k].CreateCharacter(owners[k].Id, names[k], CharacterClass.Witch).Error
-                    : services[k].RenameCharacter(owners[k].Id, ids[k], names[k]).Error;
-            })).ToArray();
-            foreach (var t in threads) t.Start();
-            foreach (var t in threads) t.Join();
-            Assert.Equal([AuthError.None, AuthError.CharacterNameTaken], errors.Order());
+                return ids is not null ? services[k].RenameCharacter(owners[k].Id, ids[k], names[k]).Error
+                    : how == "create"
+                        ? services[k].CreateCharacter(owners[k].Id, names[k], CharacterClass.Witch).Error
+                        : services[k].Register(names[k], "password").Error;
+            })));
+            Assert.Equal([AuthError.None, how == "register" ? AuthError.NameTaken : AuthError.CharacterNameTaken],
+                errors.Order());
+            Assert.Single(names, n => how == "register" ? store.FindAccount(n) is not null
+                : store.FindCharacter(n) is not null);
         }
     }
 }
