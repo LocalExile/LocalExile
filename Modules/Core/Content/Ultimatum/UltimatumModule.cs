@@ -196,6 +196,7 @@ public sealed partial class UltimatumModule : IModule
         UltimatumTables.LoadData();
         LoadObjectives();
         module.Lifetime.Own(MonsterKitHooks.AddContactOwner(OwnTendrils));
+        module.Lifetime.Own(global::Game.AddCorpseCleanupGuard(ProtectsCorpse));
         string id = module.Manifest.Id;
         bossPause = $"Ultimatum/Trialmaster/{module.Lifetime.Generation}";
         choicePause = $"Ultimatum/Choice/{module.Lifetime.Generation}";

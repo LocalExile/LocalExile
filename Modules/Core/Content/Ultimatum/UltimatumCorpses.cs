@@ -282,6 +282,34 @@ public sealed partial class UltimatumModule
         }
     }
 
+    /// <summary>True when shared area corpse cleanup must leave <paramref name="id"/> to
+    /// <see cref="TrimCorpses"/> or the pending final-loot hold. Read-only: does not mutate
+    /// <see cref="Live.Related"/> so <see cref="NoteRelatedLocked"/> keeps its save trigger.</summary>
+    bool ProtectsCorpse(Player p, uint id, SpawnedMonster monster)
+    {
+        if (stopped || Of(p) is not { } live || live.Members.IsEmpty) return false;
+        lock (live.Checkpoint)
+        {
+            if (live.FinalLootPending && live.FinalLootMonster == id) return true;
+            return IsFromTrialReadOnlyLocked(live, p.Area, id, RelatedDepthLimit, monster);
+        }
+    }
+
+    static bool IsFromTrialReadOnlyLocked(
+        Live live,
+        GameArea area,
+        uint id,
+        int depth,
+        SpawnedMonster? known = null)
+    {
+        if (live.Members.ContainsKey(id) || live.Related.Contains(id)) return true;
+        if (depth <= 0
+            || (BodyOf(area, id) ?? known) is not { OriginallyHostile: true } m
+            || (m.SummonerId ?? m.SpawnedBy) is not uint parent || parent == id)
+            return false;
+        return IsFromTrialReadOnlyLocked(live, area, parent, depth - 1);
+    }
+
     /// <summary>True for a trial member or a monster that came from one; records the latter in
     /// <see cref="Live.Related"/>. Callers hold Checkpoint.</summary>
     static bool FromTrialLocked(Live live, GameArea area, uint id, int depth, SpawnedMonster? known = null) =>

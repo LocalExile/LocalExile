@@ -550,10 +550,16 @@ public static partial class Game
         if (id == 0 || m.CorpseConsumed || m.Effects[Stat.BaseMonsterWillBeDeletedOnDeath] == 0) return;
         // Exclude the body immediately from corpse selection, then remove its object after the lethal frame.
         m.CorpseConsumed = true;
+        var instanceWorld = (reapHitOwner ?? Program.ActingPlayer.Value ?? Program.ViewOf.Value)?.Instance?.World;
         area.Defer(world =>
         {
             if (ReferenceEquals(world.Monsters.GetValueOrDefault(id), m) && m.Dead && m.Life == 0)
+            {
+                world.Monsters.Remove(id);
+                if (instanceWorld is not null && ReferenceEquals(instanceWorld.Frames.Area, world))
+                    instanceWorld.MonsterOrigins.TryRemove(id, out _);
                 world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
+            }
         });
     }
 }

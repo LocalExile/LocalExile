@@ -220,6 +220,12 @@ static class DeliriumDeathStalker
             monster.SetTemporaryStats("VengefulStalker", NoCorpse);
             monster.RebuildStats();   // the cleanup reads it at once
             CleanupDeadMonsterLocked(area, id, monster);
+            if (killer.Instance?.World is { } instanceWorld && ReferenceEquals(instanceWorld.Frames.Area, area))
+                area.Defer(world =>
+                {
+                    if (ReferenceEquals(instanceWorld.Frames.Area, world) && !world.Monsters.ContainsKey(id))
+                        instanceWorld.MonsterOrigins.TryRemove(id, out _);
+                });
             CollectVaalSoulAtDeathLocked(killer, monster);
         }
         SetStats(killer, id, [(Stat.HideMiniLifeBar, 1)]);
