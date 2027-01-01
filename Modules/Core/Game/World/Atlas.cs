@@ -188,21 +188,18 @@ public static partial class Game
                 if (seen.Add(ch.Name)) candidates.Add(ch.Name);
         }
         if (candidates.Count == 0) return;
-        // A name listed in another case is this character's, renamed, once no character and no save has it: a rename
-        // moves the save along.
-        bool Migrated(HashSet<string> names, string c) => names.Contains(c)
-            || names.Any(n => string.Equals(n, c, StringComparison.OrdinalIgnoreCase)
-                && CharacterSaves.LookupCharacter(n) is null && !CharacterSaves.EverSaved(n));
 
+        // A name listed in another case counts as migrated: it can be this character's own from before a rename, whose
+        // respec points would be added twice.
         var stash = PersonalStashOf(player);
-        var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), Saves.SaveNames);
-        var pending = candidates.Where(c => !Migrated(migratedAlready, c)).ToList();
+        var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
+        var pending = candidates.Where(c => !migratedAlready.Contains(c)).ToList();
         if (pending.Count == 0) return;
 
         Saves.Atomically(() =>
         {
-            var migrated = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), Saves.SaveNames);
-            var todo = pending.Where(c => !Migrated(migrated, c)).ToList();
+            var migrated = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
+            var todo = pending.Where(c => !migrated.Contains(c)).ToList();
             if (todo.Count == 0) return;
 
             var completed = ReadCsvSet(stash.ModuleData("completed"), StringComparer.Ordinal);
@@ -361,7 +358,7 @@ public static partial class Game
         });
     }
 
-    static HashSet<string> ReadCsvSet(string? raw, IEqualityComparer<string> comparer) =>
+    static HashSet<string> ReadCsvSet(string? raw, StringComparer comparer) =>
         (raw ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries).ToHashSet(comparer);
 
     // One Atlas preset, sorted (the client diffs and binary-searches the list): u28 the respec points, u2a the points

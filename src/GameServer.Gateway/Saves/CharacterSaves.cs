@@ -657,13 +657,6 @@ public static class CharacterSaves
         });
     }
 
-    /// <summary>Whether a character of this name has a save in any league, a deleted one's included.</summary>
-    public static bool EverSaved(string name) => Saves.IsOpen && Saves.Db.Read(() =>
-    {
-        using var c = Saves.Db.Command("SELECT 1 FROM character_saves WHERE name = $v LIMIT 1", ("$v", name));
-        return c.ExecuteScalar() is not null;
-    });
-
     /// <summary>Read-only character entry for an account's characters in a league, respecting league/SSF/HC-death isolation.</summary>
     public sealed record LeagueCharacterInfo(Guid Id, string Name, CharacterClass Class, int Level, uint Experience,
         string League, string AreaId, string? LastTown, DateTimeOffset CreatedUtc, DateTimeOffset LastPlayedUtc,
