@@ -414,10 +414,7 @@ public static partial class Game
                     if (monster.Dead || monster.Life == 0 || !monster.Hostile || player.PlayerLife == 0
                         || ActorSkillOf(player, grant) is not var (id, gem) || !gem.RequirementsMet
                         || !PayMana(player, id, out uint mana, out uint life, 100, triggered: true)) return;
-                    ApplyCurseLocked(player, monster, id, AreaTime(player), false, gem,
-                        CharacterPlayerStats(player), 0, 1,
-                        endTrigger: CurseCatalog.All[CurseFamily(grant.EffectId)].Mark
-                            ? null : DoomBlastForCastLocked(player, gem));
+                    ApplyCurseLocked(player, monster, id, AreaTime(player), false, gem, CharacterPlayerStats(player));
                     if (mana > 0 || life > 0)
                         ProjectilesFor(player).Enqueue(() => SendSkillCost(player, life, $"{grant.EffectId} cost"));
                 }

@@ -1392,8 +1392,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   corpse explosion art; Exsanguinate chain range uses floating-point scaling; Divine Ire beam includes caster origin,
   Void Sphere skips knockback-immune/untargetable targets, Hydrosphere syncs ailment visuals on hit, and Tornado skips
   untargetable chase targets.
-- Item Impending Doom (Scorn, weapon trees, Hungry Loop): Doom Blast on cast, totem, cursed-ground, trap- or
-  mine-thrown and item-granted hexes; Scorn seen, the last two paths not seen live.
+- Item Impending Doom (Scorn, weapon trees, Hungry Loop): Doom Blast on cast, totem, cursed-ground and trap- or
+  mine-thrown hexes; Scorn seen, the trap and mine paths not seen live.
 - Co-op-broadcast map ground patches (burning, desecrated, chilled, shocked, and Consecrated Ground monster
   regeneration with `CannotRecoverLife` checks and `0x01b1` life updates), Doomsower and socketed-gem elemental
   resistances, Mageblood left+right union with `WithFlaskSlotEffect` and map flask Onslaught through
@@ -1410,8 +1410,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Leap Slam checks both walk and sight barriers.
   Code: `Messages.cs`, `GolemCombat.cs`, `MercenaryCompanion.cs`, `CooldownTriggers.cs`, `CraftedAspects.cs`,
   `LeapSlam.cs`.
-- Projectile supports also link to Summon Skeletons whose mage stat turns skeletons into Skeletal Mages, for socketed
-  and item-granted skills.
+- Projectile supports also link to Summon Skeletons whose mage stat turns skeletons into Skeletal Mages.
 - Cyclone LoS, Echoing Shrine, Flameblast stage-1 tap, Orb of Storms suppression, totem MTX, and Skeletal Mages:
   Cyclone/Tumult/Vaal Cyclone check `MeleeArcSight`; Echoing Shrine repeats Dash and eligible attacks (including
   default attacks) and multiplies `EchoingShrineAttackSpeedPlusPctFinal`; Flameblast starts at stage 1 so early

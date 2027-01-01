@@ -936,10 +936,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Visit Encampment (0x017d) and route (0x0241) run off OnClientMessages; IS_NODE and PlayableSeed keep re-entry valid.
     Completion keeps a permanent endpoint light and plays the native checkpoint activation animation with its success sound.
     The Crawler's own forward axis leads each rail segment; rounded cells do not change its heading, and only clear
-    sleeve connections are smoothed; each generated route stays on player-walkable cells. Routes may cross cells of
-    walkability 2 and up, and the added mine-side gate uses the hub entrance model outside the Mine biome, outside
-    the start cell, or when the start cell has no node or cannot be read (walkability 2 to 4 not yet seen live).
-    Lamps cover the exact start and finish.
+    sleeve connections are smoothed; each generated route stays on player-walkable cells. Lamps cover the exact start and finish.
     Wheels, engine, torch, checkpoint pads, 30-cell lamps and cables remain in place.
     Supported Weta/Spider packs
     scale with depth (up to 100 per authored pack); levels rise from 34 at depth 1 to 86 at depth 150, then stay 86.
