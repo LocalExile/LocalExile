@@ -707,7 +707,7 @@ public sealed partial class AbyssEncounter
         state.Souls++;
         // [ESTIMATE] "increased Monsters per fed Soul" (Multitudes) is read as each soul's own yield. An arm brings one
         // batch here however many souls it takes, so the increase is paid on that batch once: paid again by every kill
-        // beside the arm, the monsters had no upper bound.
+        // that fed the arm (beside a still-open part of it, not a fissure monster), the monsters had no upper bound.
         if (state.Arms[armIndex].SoulsScaled) return;
         state.Arms[armIndex].SoulsScaled = true;
         int percent = Math.Max(0, state.SoulIncrease);
