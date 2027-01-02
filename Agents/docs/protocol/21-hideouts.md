@@ -170,9 +170,10 @@ instance + 8, so its +0xd068 is +0xd070:
 The Atlas Skill Points panel (`0x1409938b0`) and Kirac's shop (`0x140755a00`) count every +0xd070 node as an Atlas
 Objective (size at +0xd080, out of the `AtlasNode.__col29` rows), so the server puts only `__col29` nodes (the 100
 regular maps) in +0xd070; a unique or Nightmare map there showed "107/100". Unique and Nightmare Maps lines count
-+0xd030 instead (`IsUniqueMap` at row +0x7d, `__col36`). The Unique Maps line therefore also counts Cortex and the four
-Distant Memories, but the server gives points only for unique nodes whose area has the `unique_map` tag (theirs have
-`synthesis_area`), so the panel can show more than the points given.
++0xd030 instead (`IsUniqueMap` at row +0x7d, `__col36`).
+The Unique Maps line therefore also counts Cortex and the four Distant Memories, but the server gives points only for
+unique nodes whose area has the `unique_map` tag (theirs have `synthesis_area`), so the panel can show more than the
+points given.
 The Vault Pass count (0x012a `mapCompletionCount`) sends the same
 `__col29` count, out of `BattlePasses.MapCompletionCount` (100).
 
