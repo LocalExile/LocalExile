@@ -5,6 +5,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Works (verified with the real client)
 
+- Mine/trap proxy skill lists load and replay without their owner present (native 3.29.3d fixtures).
 - Direct casts of Summon Raging Spirit and Summon Holy Relic use the caster's position.
   Targeted summons keep their aim.
 - Fresh Raise Zombie and Summon Skeletons minions with a rise clip play it before taking their first action.
@@ -1323,6 +1324,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner (including `defiance_banner_aura_effect_+%`) spend melee Valour to plant a local aura
   for players, minions and mercenaries. Newly spawned enemies in radius receive banner masteries on the next update.
+  Each skill owns its placed banner and icon; Valour and the placed-banner gain restriction remain shared.
 - Brand system: Storm Brand (+ Indecision), Armageddon Brand (+ Volatility, Recall), Penance Brand (+ Dissipation,
   Conduction), Wintertide Brand, Arcanist Brand, Brand Recall and Brandsurge with attachment, limits, Swiftbrand
   cadence, `ActiveSigil`/`magma_pustule`/`immolation_brand_burn` buffs and `SigilDisplay` counters.

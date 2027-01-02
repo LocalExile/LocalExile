@@ -90,6 +90,12 @@ u32, u32, u32 cooldown ms, u8 bypass type          → skill +0xc0, +0xc4, +0xc8
 compact n × (compact stat key, compact value)      the skill's own stats
 per additional stat set: the same stats list
 ```
+Trap and mine Actors serialize their proxy skills without bit0 or its parent fields.
+Their records already carry the proxy's effective parameters; server ownership remains separate.
+A joining client can receive a placed object before its owner, and a spent trap can outlive that owner.
+The native reader resolves a nonzero parent immediately, so retaining that reference makes either case fatal.
+Other Actors retain their parent links, supports, additional stat sets and Vaal resource flags.
+
 At `0x14219df60..0x14219df80`, clear wire bit1 and nonzero raw GEPL +0x2c stored uses set `dil = 1`.
 At `0x14219e058..0x14219e066`, constructor parameter13 is `(wireBit2 * 2) | dil`.
 Constructor `0x141eeddd1..0x141eede1a` zeros soul inputs +0xe8/+0xec/+0xf0 when parameter13 bit0 is set.
@@ -3959,6 +3965,11 @@ evidence and limits: [Paladin](../game/paladin.md#link-skills).
    hash into message +0x74 and skill id into +0x72; `0x141e14d80` copies them to buff +0x4a/+0x48.
    The mandatory source skill (+0x60) alone does not satisfy this check. Automated wire/lookup tests
    cover the change; live icon verification is pending.
+   Banners use a separate branch in `0x140ad2150` (3.29.3d): it finds `has_placed_banner` (row 2482),
+   matches its source to the local player, and compares counted-list element 0 to the displayed skill id.
+   These rows are not `IsSkillBuff`; the ordinary bit3 association does not activate their frame.
+   Each planted skill has a separately tagged marker with `List = [skillId]`; its end removes only that marker.
+   The aura received from the pole is independent of this owner-only marker.
    **Correction to the earlier notes:** 0x25f in `0x140ae1e80`/`0x140ae52a0` refers to Elemental
    Overload (BuffDefinitions row 606, returned one-based by `0x14245b6a0`), not an aura UI event or a
    network opcode. Sending a standalone 0x25f packet is invalid and is not needed for aura indicators.

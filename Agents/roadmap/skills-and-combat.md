@@ -6,6 +6,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ## 1. Quality of life
 
+- Compare weapon-based trap visuals and lingering ground after the owner leaves during a long party encounter.
 - Compare minion spawn positions near obstacles during repeated casts and triggered summons.
 - Check the rise timing of alternate zombie and skeleton models with a second player.
 - Compare Kinetic Rain orb retirement on burst and expiry from a second client.
@@ -16,6 +17,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   damage and who receives each debuff when a projectile lands after its attacker leaves the area.
 
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
+  Check staggered banner expiry and simultaneous range-exit refunds during prolonged party combat.
   Compare Fire Trap's burning radius and expiry on the caster's screen and a party member's screen.
   Check the Berserking ragestorm from a second player's view during movement and area changes.
 

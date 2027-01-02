@@ -104,9 +104,7 @@ public static partial class Game
         int prideChance = stats.GetValueOrDefault(Stat.ExplodeEnemiesFor10PctLifeAsPhysicalOnKillChancePctWhileUsingPride);
         if (prideChance != 0 && ReservationAura(player, "Pride") is null) prideChance = 0;
         int bannerChance = stats.GetValueOrDefault(Stat.BannerAffectedEnemiesExplodeFor10PctLifeAsPhysicalOnKillChancePct);
-        if (bannerChance > 0 && (!Banners.TryGetValue(player, out var owner) || owner.Active is not { } banner
-            || player.Instance is not { } instance || !AreaBanners.TryGetValue(instance, out var placed)
-            || !placed.ContainsKey(banner.Object) || now >= banner.Until || Dist(at, banner.At) > banner.Radius))
+        if (bannerChance > 0 && !OwnBannerAt(player, at, now))
             bannerChance = 0;
         int fungalChance = stats.GetValueOrDefault(Stat.EnemiesKilledOnFungalGroundExplodeFor10PctChaosDamagePctChance);
         if (fungalChance > 0 && !OnFungalGround(player, at, now)) fungalChance = 0;
