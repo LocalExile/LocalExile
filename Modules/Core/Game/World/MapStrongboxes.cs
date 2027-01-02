@@ -96,7 +96,7 @@ public static partial class MapStrongboxes
     internal static bool HasActiveEncounter(Player player)
     {
         if (player.Instance is not { } instance || !Areas.TryGetValue(instance, out var area)) return false;
-        area.Gate.Wait();
+        if (!area.Gate.Wait(0)) return true;
         try
         {
             return area.Explosions.Count > 0 || (area.Boxes is { } boxes && boxes.Any(b => b.Phase == 1));

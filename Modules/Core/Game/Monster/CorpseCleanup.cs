@@ -345,18 +345,22 @@ public static partial class Game
         for (int i = 0; i < ids.Count; i++)
             if (!sent[i]) (left ??= []).Add(ids[i]);
         if (left is not null) RemoveAreaCorpseIdsDeferred(area, left, preferred, label);
-        if (sendRemaining) await SendRemainingMonsters(preferred);
+        if (sendRemaining && LiveInstanceSender(preferred, instance) is { } sender)
+            await SendRemainingMonsters(sender);
     }
+
+    static Player? LiveInstanceSender(Player preferred, InstanceState instance) =>
+        !preferred.Closed && !preferred.LeavingArea && preferred.HasClient
+            && preferred.Connection.PlayerSent && ReferenceEquals(preferred.Instance, instance)
+            ? preferred
+            : instance.World.Frames.Players().FirstOrDefault(p =>
+                !p.Closed && !p.LeavingArea && p.HasClient && p.Connection.PlayerSent
+                && ReferenceEquals(p.Instance, instance));
 
     static async Task<bool> TrySinkAreaCorpse(Player preferred, InstanceState instance, uint id)
     {
         if (!instance.World.Clock.IsRunning) return false;
-        var sender = !preferred.Closed && !preferred.LeavingArea && preferred.HasClient
-            && preferred.Connection.PlayerSent && ReferenceEquals(preferred.Instance, instance)
-            ? preferred
-            : preferred.Frames.Players().FirstOrDefault(p =>
-                !p.Closed && !p.LeavingArea && p.HasClient && p.Connection.PlayerSent
-                && ReferenceEquals(p.Instance, instance));
+        var sender = LiveInstanceSender(preferred, instance);
         if (sender is null) return false;
 
         try
