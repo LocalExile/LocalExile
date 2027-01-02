@@ -269,7 +269,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   `0x015f` trackers and flag cleanup, and Mercenary (`1575`), Sanctum (`416`), Harvest (`1027`), Blight (`2062`).
   Betrayal maps send the full `0x015f` entry set (overall line plus per-division lines 1..4) on zone enter and
   `BetrayalMissionReceivedN` (`done`/`total`) progress updates across all scheduled divisions, deferring
-  `JunMission-FinishedAllEncounters` until every division completes (live pending).
+  `JunMission-FinishedAllEncounters` until every division completes.
   Code: `MissionTrackers.cs`, `ExpeditionEncounter.cs`, `DelveSulphite.cs`, `IncursionEncounter.cs`,
   `BetrayalEncounter.cs`.
 

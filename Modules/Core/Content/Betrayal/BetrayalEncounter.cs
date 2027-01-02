@@ -577,7 +577,7 @@ public sealed partial class BetrayalEncounter
                 if (changed) await Investigation.Show(player, board);
             }
             await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready,
-                complete, scheduled, sendFull: true);
+                complete, AllScheduledOf(player), sendFull: true);
             if (complete) BetrayalReceipts.Settled(player);
         }
         await Investigation.SyncEntry(player);
@@ -595,12 +595,15 @@ public sealed partial class BetrayalEncounter
                 : [ready ? "JunMission-SafehouseDefeated" : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
             return;
         }
-        if (player.Instance.ContentState.ContainsKey(FailedKey)) return;
+        var instance = player.Instance;
+        if (player.Closed || player.LeavingArea || instance.ContentState.ContainsKey(FailedKey)) return;
+        bool StillHere() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
+            && !instance.ContentState.ContainsKey(FailedKey);
         var (jobs, done, total) = MissionProgress(scheduled);
         bool allComplete = total > 0 ? done == total : complete;
-        if (complete) await Investigation.MarkField(player, plan.Job);
         string suffix = JobSuffix(plan.Job);
         List<string> flags = ["JunMission-Received"];
+        List<Job> completedJobs = complete ? [plan.Job] : [];
         if (started)
         {
             flags.Add("JunMission-Seen" + suffix);
@@ -622,12 +625,24 @@ public sealed partial class BetrayalEncounter
                 if (members.All(Settled) && members.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated))
                     flags.Add("JunMission-Defeated" + groupSuffix);
                 if (MissionComplete(members))
+                {
                     flags.Add("JunMission-Completed" + groupSuffix);
+                    completedJobs.Add(group.Key);
+                }
             }
+        }
+        foreach (var job in completedJobs.Distinct())
+        {
+            await Investigation.MarkField(player, job);
+            if (!StillHere()) return;
         }
         if (allComplete) flags.Add("JunMission-FinishedAllEncounters");
         flags = [.. flags.Distinct(StringComparer.Ordinal).Where(f => !ClientHasQuestFlag(player, f))];
-        if (flags.Count > 0) await SetQuestFlags(player, flags);
+        if (flags.Count > 0)
+        {
+            await SetQuestFlags(player, flags);
+            if (!StillHere()) return;
+        }
         ushort junRow = JunWildNpcRow();
         if (junRow == 0) return;
         if (sendFull)
