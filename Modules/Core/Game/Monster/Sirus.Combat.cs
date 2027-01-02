@@ -379,13 +379,17 @@ static partial class Sirus
                 // `7014` its final-phase form, +50% final AoE radius and one stack of Corrupted Blood.
                 int effect = Pick(c, Round == 3 ? 7012 : 7008, Round == 3 ? 7014 : 7013);
                 double started = await Cast(c, id, effect, aim, now);
+                int generation = body.ActionGeneration;
                 if (!IsStopped && CurrentGameWork && stage == 4 && body is { Dead: false, Life: > 0 }
                     && longCooldownVoCount++ % 3 == 1)
                     await Voice(5681);
+                if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
+                    || body.ActionGeneration != generation)
+                    return;
                 double castSeconds = Attack(c, body.Variety!, body.Level, effect).Seconds;
                 var beamEnd = Extend(from, aim, 150);
                 double radius = 3 * (1 + Stat(c, effect, body.Level, global::Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
-                hits.Add(new(started + .672 * castSeconds / 1.5, body.ActionGeneration,
+                hits.Add(new(started + .672 * castSeconds / 1.5, generation,
                     effect, from, beamEnd, radius, Beam: true));
                 ready = Math.Max(now, started) + castSeconds + .3;
             }

@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using GameServer.Core.Protocol.Instance;
@@ -21,26 +22,16 @@ static partial class Sirus
     const string EnvKey = "sirus";
     const ushort EnvIntro = 78, EnvBurning1 = 82, EnvBurning2 = 83, EnvBurning3 = 84, EnvCompleted = 85;
     internal const byte RulesetRow = 101;
-    // Retail Cap #6 (`AtlasExilesBoss5`, conn 18 & 20): S->C 0x02c9 row=101 len=4 [0x0c, 0x03, 0x00, 0x00].
-    static readonly byte[] RulesetPayload = [0x0c, 0x03, 0x00, 0x00];
+    // Retail Cap #6 (`AtlasExilesBoss5`, conn 18 & 20):
+    // S->C 0x02c9 row=101 len=4 [0x0c, 0x03, 0x00, 0x00] (throne u32 LE).
+    internal static byte[] RulesetPacket(uint throneId)
+    {
+        Span<byte> payload = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload, throneId);
+        return InstanceRulesets.Data(RulesetRow, payload);
+    }
     internal static (byte Row, byte? PreloadGroup)? Header(Player player) =>
         player.Layout.Id == Area ? (RulesetRow, null) : null;
-    internal static async Task Enter(Player player)
-    {
-        if (player.Layout.Id != Area) return;
-        var area = player.Area;
-        var instance = player.Instance;
-        bool StillPresent() => area is not null && !player.Closed && !player.LeavingArea
-            && !Program.OutputEnded(player) && ReferenceEquals(player.Area, area)
-            && player.Instance == instance;
-        if (!StillPresent()) return;
-        try
-        {
-            await Send(player, InstanceRulesets.Data(RulesetRow, RulesetPayload), "0x02c9 AtlasOrionFightRules",
-                still: StillPresent);
-        }
-        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex)) { }
-    }
     static readonly string[] OriathCivilians =
     [
         Root + "OrionArenaObjects/OriathCivilianMale1",
