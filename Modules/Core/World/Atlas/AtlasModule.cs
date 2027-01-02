@@ -33,7 +33,8 @@ public sealed class AtlasModule : IModule
     internal const int NightmareMapPoints = 5;
 
     /// <summary>Computes the character's earned Atlas Passive Skill Points from all 3.29 sources:
-    /// normal bonus maps (up to 100) + Atlas unique maps (<see cref="AtlasProgress.Node.GivesUniqueMapPoint"/>, up to <c>GameConstants.NumAtlasPointsFromUniqueMaps</c>, 10)
+    /// normal bonus maps (up to 100) + Atlas unique maps (<see cref="AtlasProgress.Node.GivesUniqueMapPoint"/>,
+    /// up to <c>GameConstants.NumAtlasPointsFromUniqueMaps</c>, 10)
     /// + Nightmare T17 maps (up to 5) + consumed Atlas Books of Skill (6 pinnacle × 1 + 3 memory × 2 = 12)
     /// + completed Maven Invitations (up to 11). Each source goes through <see cref="AtlasPointRules.Points"/>.</summary>
     public static int ExpectedAtlasPassivePoints(Player player, ISavedData data) => ExpectedAtlasPassivePoints(player, data, null);
