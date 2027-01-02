@@ -457,7 +457,7 @@ public static partial class Game
             }
             if (removed is null) return;
             foreach (var debuff in removed)
-                area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster);
+                area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
             any = true;
         }
         if (!any) return;
@@ -1267,6 +1267,13 @@ public static partial class Game
         if (debuff.Row is not (0 or BlightBuffRow) && !IsPlayerCurseRow(debuff.Row)
             && !IsPlayerExposureRow(debuff.Row) && !IsHostileGroundRow(debuff.Row))
             area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
+    }
+
+    static bool HasActivePlayerCurses(Player player)
+    {
+        if (!DebuffsOf.TryGetValue(player, out var set)) return false;
+        lock (set)
+            return ReferenceEquals(set.GameArea, player.Area) && set.ActiveCurses.Count > 0;
     }
 
     internal static bool HasRemovablePlayerCurse(Player player)

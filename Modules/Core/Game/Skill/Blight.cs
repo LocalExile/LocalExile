@@ -72,9 +72,12 @@ public static partial class Game
         {
             if (limit <= 0 || !ReferenceEquals(target.Area, area) || !MonsterActionCurrent(player, id, monster, action)) return;
             double now = AreaTime(target);
-            bool casterHinder = DebuffsOf.TryGetValue(target, out var set)
-                && ReferenceEquals(set.Area, target.Layout)
-                && set.Active.Any(debuff => debuff.Row == HinderedBuffRow && debuff.Caster == id && debuff.Until > now);
+            bool casterHinder = false;
+            if (DebuffsOf.TryGetValue(target, out var set))
+                lock (set)
+                    casterHinder = ReferenceEquals(set.GameArea, target.Area)
+                        && set.Active.Any(debuff => debuff.Row == HinderedBuffRow
+                            && debuff.Caster == id && debuff.Until > now);
             if (!casterHinder)
                 await AddPlayerDebuff(target, HinderedBuffRow, id, slow, hinder, endsOnDeath: true);
             if (!ReferenceEquals(target.Area, area) || !MonsterActionCurrent(player, id, monster, action)) return;

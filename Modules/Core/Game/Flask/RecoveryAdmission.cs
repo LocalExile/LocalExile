@@ -453,10 +453,14 @@ public static partial class Game
 
     static bool HasAnyPlayerCurse(Player player, double now)
     {
-        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return false;
-        foreach (var debuff in set.Active)
-            if (IsPlayerCurseRow(debuff.Row) && debuff.Until > now) return true;
-        return false;
+        if (!DebuffsOf.TryGetValue(player, out var set)) return false;
+        lock (set)
+        {
+            if (!ReferenceEquals(set.GameArea, player.Area)) return false;
+            foreach (var debuff in set.Active)
+                if (IsPlayerCurseRow(debuff.Row) && debuff.Until > now) return true;
+            return false;
+        }
     }
 
     static bool ConditionalFlaskAilmentProtectionTriggered(Player player,

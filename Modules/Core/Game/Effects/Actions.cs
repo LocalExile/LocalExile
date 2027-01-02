@@ -670,15 +670,35 @@ public static partial class Game
                         }
                         else if (DebuffsOf.TryGetValue(recipient, out var dset))
                         {
-                            var hexes = dset.Active.Where(d => d.Holder is null && IsPlayerCurseRow(d.Row)).ToArray();
-                            if (hexes.Length > 0)
+                            GameArea? area;
+                            List<PlayerDebuff>? hexes = null;
+                            lock (dset.BuffCommitGate)
                             {
-                                foreach (var c in hexes)
+                                lock (dset)
                                 {
-                                    dset.Active.Remove(c);
-                                    dset.ActiveCurses.Remove(c.Row);
-                                    if (c.Row != 0) recipient.Area.Buffs.Clear(recipient.Id, c.Row, c.Caster);
+                                    area = dset.GameArea;
+                                    if (area is not null && ReferenceEquals(area, recipient.Area))
+                                    {
+                                        for (int i = dset.Active.Count - 1; i >= 0; i--)
+                                        {
+                                            var c = dset.Active[i];
+                                            if (c.Holder is not null || !IsPlayerCurseRow(c.Row)) continue;
+                                            (hexes ??= []).Add(c);
+                                            dset.Active.RemoveAt(i);
+                                            dset.ActiveCurses.Remove(c.Row);
+                                        }
+                                    }
                                 }
+                                if (hexes is not null && area is not null)
+                                    for (int i = 0; i < hexes.Count; i++)
+                                    {
+                                        var c = hexes[i];
+                                        if (c.Row != 0)
+                                            area.Buffs.Clear(recipient.Id, c.Row, c.Caster, tag: c.Instance);
+                                    }
+                            }
+                            if (hexes is not null)
+                            {
                                 MarkPlayerStats(recipient, PlayerStatStep.Sources);
                                 Automation(recipient).StatRevision++;
                             }

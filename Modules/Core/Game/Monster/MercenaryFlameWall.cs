@@ -237,15 +237,29 @@ public static partial class Game
     {
         foreach (var (player, contact) in MercenaryWallContacts)
         {
-            if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) continue;
+            if (!DebuffsOf.TryGetValue(player, out var set)) continue;
             bool changed = false;
-            for (int i = set.Active.Count - 1; i >= 0; i--)
+            lock (set.BuffCommitGate)
             {
-                var debuff = set.Active[i];
-                if (debuff.Holder is null
-                    || (!ReferenceEquals(debuff.Holder, contact.PrimaryHolder) && !ReferenceEquals(debuff.Holder, contact.SecondaryHolder))) continue;
-                set.Active.RemoveAt(i);
-                ClearPlayerDebuff(player, debuff);
+                GameArea? area;
+                List<PlayerDebuff>? removed = null;
+                lock (set)
+                {
+                    area = set.GameArea;
+                    if (area is null || !ReferenceEquals(area, player.Area)) continue;
+                    for (int i = set.Active.Count - 1; i >= 0; i--)
+                    {
+                        var debuff = set.Active[i];
+                        if (debuff.Holder is null
+                            || (!ReferenceEquals(debuff.Holder, contact.PrimaryHolder)
+                                && !ReferenceEquals(debuff.Holder, contact.SecondaryHolder))) continue;
+                        set.Active.RemoveAt(i);
+                        (removed ??= []).Add(debuff);
+                    }
+                }
+                if (removed is null) continue;
+                for (int i = 0; i < removed.Count; i++)
+                    ClearPlayerDebuff(area, player, removed[i]);
                 changed = true;
             }
             if (!changed) continue;

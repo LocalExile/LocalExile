@@ -106,9 +106,14 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> victimStats)
     {
         var area = player.Area;
-        if (!DebuffsOf.TryGetValue(player, out var debuffs) || !ReferenceEquals(debuffs.Area, player.Layout)
-            || !debuffs.ActiveCurses.TryGetValue(AlchemistsMarkPlayerRow, out var mark) || mark.Until <= now
-            || PlayerUnaffectedByCurse(player, victimStats.GetValueOrDefault, AlchemistsMarkPlayerRow)
+        if (!DebuffsOf.TryGetValue(player, out var debuffs)) return;
+        PlayerDebuff? mark;
+        lock (debuffs)
+        {
+            if (!ReferenceEquals(debuffs.GameArea, area)
+                || !debuffs.ActiveCurses.TryGetValue(AlchemistsMarkPlayerRow, out mark) || mark.Until <= now) return;
+        }
+        if (PlayerUnaffectedByCurse(player, victimStats.GetValueOrDefault, AlchemistsMarkPlayerRow)
             || !area.Monsters.TryGetValue(mark.Caster, out var caster) || !caster.Hostile
             || sourceId != mark.Caster || !area.Monsters.TryGetValue(sourceId, out var source) || !ReferenceEquals(source, caster)
             || !source.Hostile || !source.CanFight(player) || !caster.CanFight(player)

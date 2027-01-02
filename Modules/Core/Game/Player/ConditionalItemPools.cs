@@ -405,11 +405,14 @@ public static partial class Game
     {
         if (player.PlayerLife == 0) return false;
         if (cursedByVulnerability) return true;
-        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout)
-            && set.ActiveCurses.Count > 0)
+        if (DebuffsOf.TryGetValue(player, out var set))
         {
-            foreach (var active in set.ActiveCurses.Values)
-                if (active.Until > now) return true;
+            lock (set)
+            {
+                if (ReferenceEquals(set.GameArea, player.Area) && set.ActiveCurses.Count > 0)
+                    foreach (var active in set.ActiveCurses.Values)
+                        if (active.Until > now) return true;
+            }
         }
         if (MapModsOf(player) is { } map && HasMapHexes(map)
             && !PlayerCurseImmunityAt(player, now, curseInputs.GetValueOrDefault)

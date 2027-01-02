@@ -18,9 +18,12 @@ static partial class Game
         public double DamageCarry, RecoveryCarry;
     }
 
-    static bool HasHostileSiphon(Player player, double now) =>
-        DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout)
-        && set.SiphonUntil > now;
+    static bool HasHostileSiphon(Player player, double now)
+    {
+        if (!DebuffsOf.TryGetValue(player, out var set)) return false;
+        lock (set)
+            return ReferenceEquals(set.GameArea, player.Area) && set.SiphonUntil > now;
+    }
 
     // The mercenary Essence Drain hit's debuff spec: scaled at hit time from the caster's effects (OverTime covers
     // global, chaos, DoT and DoT-multiplier plus the monster's rarity/map modifiers; spell/area/with-spells terms
@@ -63,10 +66,21 @@ static partial class Game
         dealt = chaosHealing = 0;
         if (player.Immune || InGracePeriod(player) || HardcoreProgressBlocked(player)
             || stats.GetValueOrDefault(Stat.BaseCannotBeDamaged) != 0
-            || !DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)
-            || set.SiphonUntil <= from) return 0;
+            || !DebuffsOf.TryGetValue(player, out var set)) return 0;
+        List<PlayerDebuff>? activeSiphons = null;
+        lock (set)
+        {
+            if (!ReferenceEquals(set.GameArea, player.Area) || set.SiphonUntil <= from) return 0;
+            for (int i = 0; i < set.Active.Count; i++)
+            {
+                var debuff = set.Active[i];
+                if (debuff.Siphon is not null && debuff.Until > from)
+                    (activeSiphons ??= []).Add(debuff);
+            }
+        }
+        if (activeSiphons is null) return 0;
         int lifeDamage = 0;
-        foreach (var debuff in set.Active)
+        foreach (var debuff in activeSiphons)
         {
             if (debuff.Siphon is not { } siphon || debuff.Until <= from) continue;
             double start = Math.Max(from, siphon.Started);

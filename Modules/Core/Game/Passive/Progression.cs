@@ -2617,13 +2617,13 @@ public static partial class Game
             || cached.Sources.GetValueOrDefault(Stat.CursedByVulnerability) != 0
             || (cached.AuraMask & StatConditions.VulnerabilityAuraBit) != 0
             || (MapModsOf(player) is { } vulnMap && vulnMap.Get(Stat.MapPlayerHasLevelXVulnerability) > 0)
-            || (DebuffsOf.TryGetValue(player, out var vulnDebuffs) && ReferenceEquals(vulnDebuffs.Area, player.Layout) && vulnDebuffs.ActiveCurses.Count > 0))
+            || HasActivePlayerCurses(player))
         {
             if (WitchbaneImmunityActive(player, conditionNow)
                 || ElementalWardingImmunityActive(player, conditionNow)
                 || KiaraImmunityAt(player, conditionNow)
                 || (MapModsOf(player) is { } m && m.Get(Stat.MapPlayerHasLevelXVulnerability) > 0)
-                || (DebuffsOf.TryGetValue(player, out var vd) && ReferenceEquals(vd.Area, player.Layout) && vd.ActiveCurses.Count > 0))
+                || HasActivePlayerCurses(player))
                 return false;
             if (alive && cached.Sources.GetValueOrDefault(SelfVulnerabilityLevel) > 0
                 && !CurseImmunity(k => cached.Sources.GetValueOrDefault(k)))
