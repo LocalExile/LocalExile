@@ -17,6 +17,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 - Check overlapping ground effects and self-damage in a party as players change areas and minions leave auras.
   Compare Fire Trap's burning radius and expiry on the caster's screen and a party member's screen.
+  Check Blade Trap in game with only an off-hand dagger, then with two weapons swapped before the trap triggers.
   Check the Berserking ragestorm from a second player's view during movement and area changes.
 
 - Verify hybrid flask queues, tincture cooldowns and charge-triggered uses in a party through pauses, belt changes
@@ -98,6 +99,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Spark; these and other Vaal projectile skills on a totem still repeat their plain shot), Withering Step spell-totem
   Elusive/Phasing proxy state, Earthbreaker Vaal slam recipes, and checks for proxy corpse/Cremation/Dark Bargain
   behavior; record Infernal Cry wave-delay policy.
+  Compare Dark Bargain trap and mine hits in game with a skeleton nearby, with and without a marked target.
   Live-check Vaal Lightning Arrow's mine, and Vaal Power Siphon's totem and mine.
   Vaal Power Siphon's volley still drops added projectiles and can aim at untargetable or sleeping monsters, directly
   and from devices.

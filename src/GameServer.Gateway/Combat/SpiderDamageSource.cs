@@ -11,6 +11,7 @@ public sealed record SpiderDamageSource(DamagePacket Raw, DamageConversion Conve
     public bool? Armed { get; init; }
     public bool Claw { get; init; }
     public bool OffHand { get; init; }
+    public string? WeaponClass { get; init; }
     public double HitIntensityMore { get; init; } = 1;
     public int BurningWeaponMeleeBonus { get; init; }
     public double ReleaseAilmentMore { get; init; } = 1;

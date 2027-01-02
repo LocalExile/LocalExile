@@ -549,9 +549,14 @@ public static partial class Game
     }
 
     static PlacedSkills.DamageSnapshot CapturePlacedProfile(Player player, ushort skill, SupportedGem gem,
-        SupportedHitInputs inputs, SkillCatalog.Unarmed? weapon = null, bool offHand = false)
+        SupportedHitInputs inputs, SkillCatalog.Unarmed? weapon, bool offHand)
     {
+        // Profile can run again after a weapon swap. Resolve the default main hand while placing the device.
+        weapon = inputs.Attack ? weapon ?? WeaponFor(player) : null;
+        // A null weapon class lets poison read the live hand. Keep an empty hand empty after a swap.
+        if (weapon is { ItemClass: null }) weapon = weapon with { ItemClass = "" };
         bool nonAttack = !inputs.Attack;
+        string hand = nonAttack ? "spell" : offHand ? "off_hand" : "main_hand";
         bool spell = inputs.Plan.Kind == SkillHitKind.Spell;
         long additionalIncreased = inputs.Get(PlayerHitDamage.VsBlindedDamageStat);
         SupportedHitInputs WithChaos(long baseChaos) => baseChaos <= 0 ? inputs
@@ -561,21 +566,18 @@ public static partial class Game
             var source = WithChaos(baseChaos);
             return new(
                 SupportedHitFrom(source, suppress: true, additionalIncreased: increased),
-                SupportedIgnite(player, skill, nonAttack, inputs.Caster, additionalIncreased: increased,
-                    capturedInputs: source),
-                SupportedBleed(player, skill, nonAttack, inputs.Caster, weapon: weapon, melee: inputs.Melee,
-                    additionalIncreased: increased, capturedInputs: source),
-                SupportedPoison(player, skill, nonAttack, inputs.Caster, weapon: weapon,
-                    additionalIncreased: increased, capturedInputs: source));
+                SupportedHandIgnite(player, skill, nonAttack, hand, inputs.Caster, source, increased),
+                SupportedHandBleed(player, skill, nonAttack, hand, inputs.Caster, weapon, inputs.Melee,
+                    source, increased),
+                SupportedHandPoison(player, skill, nonAttack, hand, inputs.Caster, weapon, source, increased));
         }
         var normal = Profile(0);
         return new(normal, additionalIncreased == 0 ? normal : Profile(additionalIncreased), inputs.Caster, spell)
         {
             Spider = CaptureSpiderDamage(player, inputs, AddedEffectiveness(player, gem.Effect, gem.Level), context: true,
-                local: offHand ? inputs.WeaponStats : inputs.Attack ? MainHandLocalSources(player) : null,
-                bow: false, offHand: offHand, forMarkedTarget: true),
+                local: weapon?.LocalSources, bow: false, offHand: offHand, forMarkedTarget: true),
             WeaponLocal = inputs.Attack ? inputs.WeaponStats : null,
-            WeaponClass = inputs.Attack ? inputs.WeaponClass : null,
+            WeaponClass = weapon?.ItemClass,
             OffHand = offHand,
             NormalWithBaseChaos = paid => Profile(0, paid),
             BlindedWithBaseChaos = paid => Profile(additionalIncreased, paid),
@@ -2363,12 +2365,8 @@ public static partial class Game
                     UsesShield = SkillsFor(player).RequiresShield(placed.Effect),
                 };
                 var tsEffects = TargetStateModifiers.Evaluate(in tsSnapshot, tsContext, spider.Stats, null, spider.Local);
-                // The target-state path rebuilds the hit from the frozen spider source, so it must carry the same
-                // extra raw Chaos the ordinary profile adds for Dark Bargain (added before conversion/scaling).
-                var effectiveSpider = baseChaos > 0
-                    ? spider with { Raw = spider.Raw.Add(DamageType.Chaos, new(baseChaos, baseChaos)) }
-                    : spider;
-                profile = SpiderDamageProfile(effectiveSpider, m.SpiderWebs.Count(now), blinded,
+                // The shared source already includes Dark Bargain's sacrifice, once per blast.
+                profile = SpiderDamageProfile(spider, m.SpiderWebs.Count(now), blinded,
                     m.Ignites.IgnitedAt(now), m.Bleeds.IgnitedAt(now), EnemyOnLowLife(m), EnemyMaimed(m, now),
                     spider.Melee && TargetAccuracy.InCloseRange(Dist(centre, m.Walk.Position(now))),
                     ContactDamage(player, m, now, spider.Stats) with { AddedPhysical = addedPhysical },

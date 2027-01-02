@@ -894,6 +894,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Infernal Blow charges detonate on expiry or the sixth charge, and marked corpses explode in a separate radius;
   Immolation charges the attacker.
 - Poison contact uses the captured damage for the target's active ailments and vines, and reads recent poison at impact.
+  Critical poison chance keeps the attacking weapon's class when a target condition causes a recalculation.
 - Pestilent Strike spreads poison damage left at death as a chaos debuff even if a cleanse follows a lethal ignite.
 - Lightning Strike of Arcing resolves the melee strike and the bolt's escalating chain damage.
   Docs: [11](../docs/protocol/11-skills.md).
@@ -1177,6 +1178,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Skewers impales with its secondary hit and shares the killing-blow reflection.
 - Blade Trap and its variants sweep with two blades, with their own rotation count or duration and a shared
   per-target hit interval.
+  Each blade keeps its hand and weapon at placement for bleed, poison and ignite, even after a weapon swap.
 - Hexes and marks: Punishment Debilitate on cursed enemy hits, elemental hex 20q duration, unique-boss hex effect
   stat (Pinnacle innate penalty removed in 3.20), Marks, Mark on Hit, Impending Doom, Cursed Ground, Hex Bloom,
   Hextoad Bursting Toad and Royale hexes/marks. Docs: [11](../docs/protocol/11-skills.md) §12.
@@ -1319,7 +1321,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Winter Orb and its spell totems build independent stages, use additive-only cast speed for projectile frequency and
   a 16-cell base radius, and fire mortars stopped by terrain. A totem's stages decay when it loses its target. Black
   Zenith starts its cooldown on placement. Docs: [11](../docs/protocol/11-skills.md) §9a.
-- Dark Bargain runs its skeleton-chain path in all cast contexts; placed devices cannot sacrifice their last life point.
+- Dark Bargain runs its skeleton chain in all cast contexts. Placed devices cannot sacrifice their last life point.
+  Each trap or mine blast adds the skeleton's sacrifice once, including hits recalculated for a target.
   Docs: [11](../docs/protocol/11-skills.md) §9a.
 - War, Dread and Defiance Banner (including `defiance_banner_aura_effect_+%`) spend melee Valour to plant a local aura
   for players, minions and mercenaries. Newly spawned enemies in radius receive banner masteries on the next update.
