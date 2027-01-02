@@ -111,14 +111,77 @@ public sealed class PlayerElementalAilments
     double actionFloor, actionCeiling = double.PositiveInfinity, freezeEffect = 1;
     bool chillReversed, unaffectedByChill, unaffectedByFreeze, unaffectedByShock, unaffectedByIgnite;
     readonly bool[] immune = new bool[4];
-    public int GroundShockPct { get; set; }
+    int groundChillPct, groundShockPct;
+    public int GroundChillPct
+    {
+        get { lock (effects) return groundChillPct; }
+        set
+        {
+            bool changed;
+            lock (effects) { changed = groundChillPct != value; groundChillPct = value; }
+            if (changed) Changed?.Invoke();
+        }
+    }
+    public int GroundShockPct
+    {
+        get { lock (effects) return groundShockPct; }
+        set
+        {
+            bool changed;
+            lock (effects) { changed = groundShockPct != value; groundShockPct = value; }
+            if (changed) Changed?.Invoke();
+        }
+    }
+    public void SetGroundAilments(int chill, int shock)
+    {
+        bool changed;
+        lock (effects)
+        {
+            changed = groundChillPct != chill || groundShockPct != shock;
+            groundChillPct = chill;
+            groundShockPct = shock;
+        }
+        if (changed) Changed?.Invoke();
+    }
+
+    /// <summary>Zeroes ground chill and/or shock without invoking <see cref="Changed"/> (safe under unload).</summary>
+    public void ClearGroundAilmentsSilent(bool chill = true, bool shock = true)
+    {
+        lock (effects)
+        {
+            if (chill) groundChillPct = 0;
+            if (shock) groundShockPct = 0;
+        }
+    }
     /// <summary>Optional ambient admission gate (e.g. mastery 1-damaging / 1-non-damaging ailment caps) evaluated for
     /// all elemental ailment entries when set during an application scope.</summary>
     public Func<Kind, bool>? AdmissionGate { get; set; }
 
-    public (bool Ignite, int Chill, bool Freeze, int Shock) Snapshot(double now) =>
-        (Magnitude(Kind.Ignite, now) > 0, (int)Magnitude(Kind.Chill, now), Magnitude(Kind.Freeze, now) > 0,
-            Math.Max(IsProtected(Kind.Shock, now) || immune[(int)Kind.Shock] ? 0 : GroundShockPct, (int)Magnitude(Kind.Shock, now)));
+    public (bool Ignite, int Chill, bool Freeze, int Shock) Snapshot(double now)
+    {
+        lock (effects)
+        {
+            int groundChill = now < protectedUntil[(int)Kind.Chill] || immune[(int)Kind.Chill]
+                ? 0 : Math.Clamp(groundChillPct, 0, 30);
+            int groundShock = now < protectedUntil[(int)Kind.Shock] || immune[(int)Kind.Shock]
+                ? 0 : Math.Max(0, groundShockPct);
+            return ((StrongestActive(Kind.Ignite, now)?.Magnitude ?? 0) > 0,
+                Math.Max(groundChill, (int)(StrongestActive(Kind.Chill, now)?.Magnitude ?? 0)),
+                (StrongestActive(Kind.Freeze, now)?.Magnitude ?? 0) > 0,
+                Math.Max(groundShock, (int)(StrongestActive(Kind.Shock, now)?.Magnitude ?? 0)));
+        }
+    }
+
+    /// <summary>Non-ground elemental ailments only, for generic ailment buff icons (rows 0-3) so ground_ice_chill
+    /// (168) and ground_lightning_shock (232) do not duplicate generic chilled/shocked icons.</summary>
+    public (bool Ignite, int Chill, bool Freeze, int Shock) EffectSnapshot(double now)
+    {
+        lock (effects)
+            return ((StrongestActive(Kind.Ignite, now)?.Magnitude ?? 0) > 0,
+                (int)(StrongestActive(Kind.Chill, now)?.Magnitude ?? 0),
+                (StrongestActive(Kind.Freeze, now)?.Magnitude ?? 0) > 0,
+                (int)(StrongestActive(Kind.Shock, now)?.Magnitude ?? 0));
+    }
 
     public void CollectPeriods(double from, double until, List<(double From, double Until)> periods)
     {
@@ -193,10 +256,28 @@ public sealed class PlayerElementalAilments
         bool had;
         lock (effects)
         {
+            had = effects.Count > 0 || groundChillPct != 0 || groundShockPct != 0;
+            effects.Clear();
+            groundChillPct = 0;
+            groundShockPct = 0;
+            Array.Fill(protectedUntil, double.NegativeInfinity);
+            carry = 0;
+            latestIgniteStart = double.NegativeInfinity;
+            latestShockStart = double.NegativeInfinity;
+            latestShock = default;
+        }
+        if (had) Changed?.Invoke();
+    }
+
+    /// <summary>Removes hit-inflicted elemental ailments without clearing ambient ground chill/shock or
+    /// ailment protection (used by live in-area cleanses such as Time of Need, Rampage, and Adrenaline).</summary>
+    public void ClearEffects()
+    {
+        bool had;
+        lock (effects)
+        {
             had = effects.Count > 0;
             effects.Clear();
-            GroundShockPct = 0;
-            Array.Fill(protectedUntil, double.NegativeInfinity);
             carry = 0;
             latestIgniteStart = double.NegativeInfinity;
             latestShockStart = double.NegativeInfinity;
@@ -222,7 +303,7 @@ public sealed class PlayerElementalAilments
         lock (effects) return now < protectedUntil[(int)kind];
     }
 
-    public bool IsImmune(Kind kind) => immune[(int)kind];
+    public bool IsImmune(Kind kind) { lock (effects) return immune[(int)kind]; }
 
     /// <summary>Ends one elemental ailment kind without granting protection.</summary>
     public bool Remove(double now, Kind kind) => RemoveOrProtect(now, 0, kind);
@@ -252,8 +333,18 @@ public sealed class PlayerElementalAilments
                 effects[i] = e with { Until = now, Holder = null };
                 active = true;
             }
+            bool protect = double.IsFinite(seconds) && seconds > 0;
+            if (protect)
+            {
+                if (Array.IndexOf(kinds, Kind.Chill) >= 0 && groundChillPct > 0
+                    && !immune[(int)Kind.Chill] && now >= protectedUntil[(int)Kind.Chill])
+                    active = true;
+                if (Array.IndexOf(kinds, Kind.Shock) >= 0 && groundShockPct > 0
+                    && !immune[(int)Kind.Shock] && now >= protectedUntil[(int)Kind.Shock])
+                    active = true;
+            }
             if (!active) return false;
-            if (seconds > 0)
+            if (protect)
                 foreach (var k in kinds)
                     protectedUntil[(int)k] = Math.Max(protectedUntil[(int)k], now + seconds);
         }
@@ -372,18 +463,28 @@ public sealed class PlayerElementalAilments
 
     public double TotalActionFactor(double now, double statReduction, int groundChill)
     {
-        double stop;
-        lock (effects) stop = ActionStopUntilLocked(now) > now ? 100 : 0;
-        double freeze = Math.Max(stop, unaffectedByFreeze ? 0 : Magnitude(Kind.Freeze, now) * freezeEffect),
+        double stop, freeze, chill, floor, ceiling;
+        bool reversed;
+        lock (effects)
+        {
+            stop = ActionStopUntilLocked(now) > now ? 100 : 0;
+            freeze = Math.Max(stop, unaffectedByFreeze ? 0
+                : (StrongestActive(Kind.Freeze, now)?.Magnitude ?? 0) * freezeEffect);
             chill = unaffectedByChill || immune[(int)Kind.Chill]
-                ? 0 : Math.Max(IsProtected(Kind.Chill, now) ? 0 : Math.Clamp(groundChill, 0, 30), Magnitude(Kind.Chill, now));
+                ? 0 : Math.Max(now < protectedUntil[(int)Kind.Chill]
+                    ? 0 : Math.Clamp(Math.Max(groundChillPct, groundChill), 0, 30),
+                    StrongestActive(Kind.Chill, now)?.Magnitude ?? 0);
+            reversed = chillReversed;
+            floor = actionFloor;
+            ceiling = actionCeiling;
+        }
         // A hold stops every action whatever else is in the bucket: increased action speed does not lift it, only the floor.
         double change = stop > 0 ? -stop
-            : (chillReversed && freeze <= 0 ? chill : -Math.Max(freeze, chillReversed ? 0 : chill)) - statReduction;
-        double code = Math.Min(actionCeiling, Math.Max(actionFloor, 1 + change / 100));
+            : (reversed && freeze <= 0 ? chill : -Math.Max(freeze, reversed ? 0 : chill)) - statReduction;
+        double code = Math.Min(ceiling, Math.Max(floor, 1 + change / 100));
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("player_ailment_action_factor", code, s_playerAilmentActionFactorInputs,
-                [freeze, chill, chillReversed ? 1 : 0, statReduction, actionFloor, actionCeiling]);
+                [freeze, chill, reversed ? 1 : 0, statReduction, floor, ceiling]);
     }
 
     public double ActionFactor(double now) => TotalActionFactor(now, 0);
@@ -415,8 +516,14 @@ public sealed class PlayerElementalAilments
 
     public double DamageTakenFactor(double now, int increasedPct, bool suppressShock)
     {
-        bool suppressed = unaffectedByShock || immune[(int)Kind.Shock] || suppressShock;
-        double shock = suppressed ? 0 : Math.Max(IsProtected(Kind.Shock, now) ? 0 : GroundShockPct, Magnitude(Kind.Shock, now));
+        bool suppressed;
+        double shock;
+        lock (effects)
+        {
+            suppressed = unaffectedByShock || immune[(int)Kind.Shock] || suppressShock;
+            shock = suppressed ? 0 : Math.Max(now < protectedUntil[(int)Kind.Shock]
+                ? 0 : Math.Max(0, groundShockPct), StrongestActive(Kind.Shock, now)?.Magnitude ?? 0);
+        }
         double code = Math.Max(0, 1 + (shock + increasedPct) / 100);
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("player_ailment_damage_taken_factor", code, s_playerAilmentDamageTakenFactorInputs,
@@ -668,10 +775,13 @@ public sealed class PlayerElementalAilments
 
     // The increased effect of a chill or shock on the player: its own stat plus the non-damaging ailments' one
     // (chill and shock are non-damaging ailments, ReminderTextNonDamagingAilments), which the two add to.
-    static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
-        ActorScale.Saturate((long)get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
-            + get(kind == Kind.Chill ? Stat.ColdAilmentEffectOnSelfPlusPct : Stat.LightningAilmentEffectOnSelfPlusPct)
-            + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf));
+    public static int EffectOnSelfPct(Kind kind, Func<uint, int> get) =>
+        ActorScale.Saturate(EffectOnSelfPctRaw(kind, get));
+
+    public static long EffectOnSelfPctRaw(Kind kind, Func<uint, int> get) =>
+        (long)get(kind == Kind.Chill ? Stat.ChillEffectivenessOnSelfPlusPct : Stat.ShockedEffectOnSelfPlusPct)
+        + get(kind == Kind.Chill ? Stat.ColdAilmentEffectOnSelfPlusPct : Stat.LightningAilmentEffectOnSelfPlusPct)
+        + get(Stat.NonDamagingAilmentEffectPlusPctOnSelf);
 
     /// <summary>Inflicts a non-hit ailment (e.g. Vessel of Vinktar self-shock or Malachai's Loop) on the player,
     /// respecting immunity, avoidance, and self-ailment duration modifiers.</summary>

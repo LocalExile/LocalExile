@@ -48,14 +48,32 @@ public static partial class Game
         foreach (var (player, hold) in HostileVoidSphereHolders.ToArray())
         {
             HostileVoidSphereHolders.Remove(player);
-            if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
-                for (int i = set.Active.Count - 1; i >= 0; i--)
+            if (DebuffsOf.TryGetValue(player, out var set))
+            {
+                lock (set.BuffCommitGate)
                 {
-                    var debuff = set.Active[i];
-                    if (!ReferenceEquals(debuff.Holder, hold.Holder)) continue;
-                    ClearPlayerDebuff(player, debuff);
-                    set.Active.RemoveAt(i);
+                    GameArea? area;
+                    List<PlayerDebuff>? removed = null;
+                    lock (set)
+                    {
+                        area = set.GameArea;
+                        if (area is not null && ReferenceEquals(area, player.Area))
+                        {
+                            for (int i = set.Active.Count - 1; i >= 0; i--)
+                            {
+                                var debuff = set.Active[i];
+                                if (!ReferenceEquals(debuff.Holder, hold.Holder)) continue;
+                                set.Active.RemoveAt(i);
+                                (removed ??= []).Add(debuff);
+                            }
+                            if (removed is not null) set.Revision++;
+                        }
+                    }
+                    if (removed is not null && area is not null)
+                        for (int i = 0; i < removed.Count; i++)
+                            ClearPlayerDebuff(area, player, removed[i]);
                 }
+            }
             MarkPlayerStats(player, PlayerStatStep.Sources);
         }
         HostileVoidSphereHolders.Clear();

@@ -41,11 +41,15 @@ public static partial class Game
     /// <summary>Whether the player is currently affected by at least one active curse (not merely an enemy being cursed).</summary>
     public static bool PlayerIsCursedAt(Player player, double now)
     {
-        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+        if (DebuffsOf.TryGetValue(player, out var set))
         {
-            foreach (var debuff in set.Active)
-                if (debuff.Until > now && IsPlayerCurseRow(debuff.Row))
-                    return true;
+            lock (set)
+            {
+                if (ReferenceEquals(set.GameArea, player.Area))
+                    foreach (var debuff in set.Active)
+                        if (debuff.Until > now && IsPlayerCurseRow(debuff.Row))
+                            return true;
+            }
         }
         var stats = CharacterPlayerStats(player);
         return stats.GetValueOrDefault(Stat.SelfCursedWithLevelXVulnerability) > 0

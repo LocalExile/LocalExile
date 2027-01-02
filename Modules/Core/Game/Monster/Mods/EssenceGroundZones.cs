@@ -20,6 +20,32 @@ public static partial class MapEssences
 
     static readonly RuleTable<Player, ArenaHazards.Exposure> GroundExposures = new();
 
+    sealed class EssenceGroundHolderSet
+    {
+        public readonly object Burn = new(), Chill = new(), Shock = new();
+        int chillMagnitude, shockMagnitude;
+        Dictionary<uint, int>? chillStats, shockStats;
+
+        public IReadOnlyDictionary<uint, int>? ChillStatsFor(int magnitude)
+        {
+            if (magnitude <= 0) return null;
+            if (chillStats is not null && chillMagnitude == magnitude) return chillStats;
+            chillMagnitude = magnitude;
+            return chillStats = new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = magnitude };
+        }
+
+        public IReadOnlyDictionary<uint, int>? ShockStatsFor(int magnitude)
+        {
+            if (magnitude <= 0) return null;
+            if (shockStats is not null && shockMagnitude == magnitude) return shockStats;
+            shockMagnitude = magnitude;
+            return shockStats = new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = magnitude };
+        }
+    }
+    static readonly RuleTable<Player, EssenceGroundHolderSet> EssenceGroundHolders = new();
+    static readonly IReadOnlyDictionary<uint, int> BurningGroundMarkerStats =
+        new Dictionary<uint, int> { [Stat.IsOnGroundFireBurn] = 1 };
+
     /// <summary>Level-scaled spell hit damage for a monster granted effect, reading <see cref="GolemCatalog.Skill"/> so
     /// single-level monster skills scale by actor level rather than staying at level 1.</summary>
     static DamagePacket EssenceSkillDamage(Player conn, int effect, byte level)
@@ -107,14 +133,16 @@ public static partial class MapEssences
         if (evicted != 0) RemoveEffect(conn, evicted);
     }
 
-    static DamagePacket GroundZonesDotAt(GroundZone[] zones, (int X, int Y) pos, bool burning = true)
+    static DamagePacket GroundZonesDotAt(GroundZone[] zones, (int X, int Y) pos, bool burning = true,
+        double burningScale = 1)
     {
         double phys = 0, fire = 0, cold = 0, light = 0, chaos = 0;
         foreach (var z in zones)
         {
             if (z.Dot.IsZero || Dist(pos, z.At) > z.Radius) continue;
             phys = Math.Max(phys, z.Dot[DamageType.Physical].Min);
-            if (burning) fire = Math.Max(fire, z.Dot[DamageType.Fire].Min);
+            if (burning)
+                fire = Math.Max(fire, z.Dot[DamageType.Fire].Min * (z.Burning ? burningScale : 1));
             cold = Math.Max(cold, z.Dot[DamageType.Cold].Min);
             light = Math.Max(light, z.Dot[DamageType.Lightning].Min);
             chaos = Math.Max(chaos, z.Dot[DamageType.Chaos].Min);
@@ -158,7 +186,8 @@ public static partial class MapEssences
                 (goneArts ??= []).Add(ground[i].Art);
                 ground.RemoveAt(i);
             }
-            if (ground.Count == 0 && goneArts is null && !HasGroundContact(conn, GroundContactSource.Essence)) return;
+            if (ground.Count == 0 && goneArts is null && !HasGroundContact(conn, GroundContactSource.Essence)
+                && !EssenceGroundHolders.TryGetValue(conn, out _)) return;
             zones = ground.Count == 0 ? [] : [.. ground];
         }
         if (goneArts is not null)
@@ -166,21 +195,24 @@ public static partial class MapEssences
         if (zones.Length == 0)
         {
             SetGroundContact(conn, GroundContactSource.Essence, GroundContact.None);
-            SetEssenceGroundAilments(conn, now, 0, 0);
+            await SyncEssenceGroundBuffs(conn, burning: false, chill: 0, shock: 0);
             return;
         }
         double at = AreaTime(conn);
         var instance = conn.Instance;
         var unaffected = UnaffectedByGround(conn);
+        double burningScale = BurningGroundEffectFactor(conn);
         if (zones.Any(z => !z.Dot.IsZero))
         {
             var exposure = GroundExposures.GetOrCreateValue(conn);
             await ArenaHazards.Ground(conn, exposure, at,
-                (pos, minion) => GroundZonesDotAt(zones, pos, burning: minion || !unaffected.Burning),
+                (pos, minion) => GroundZonesDotAt(zones, pos, burning: minion || !unaffected.Burning,
+                    burningScale: minion ? 1 : burningScale),
                 () => CurrentGameWork && ReferenceEquals(conn.Instance, instance));
         }
         if (conn.Closed || conn.LeavingArea || !ReferenceEquals(instance, conn.Instance)) return;
         var contact = GroundContact.None;
+        bool burning = false;
         int chill = 0, shock = 0;
         if (conn.PlayerLife > 0 && !conn.Paused && !InGracePeriod(conn))
         {
@@ -188,33 +220,57 @@ public static partial class MapEssences
             foreach (var z in zones)
             {
                 if (Dist(here, z.At) > z.Radius) continue;
-                if (z.Burning) contact |= GroundContact.Burning;
+                if (z.Burning) { contact |= GroundContact.Burning; burning = true; }
                 if (z.Ailment == PlayerElementalAilments.Kind.Chill)
                 {
                     contact |= GroundContact.Chilled;
-                    if (!unaffected.Chilled) chill = Math.Max(chill, z.AilmentMagnitude);
+                    chill = Math.Max(chill, z.AilmentMagnitude);
                 }
                 else if (z.Ailment == PlayerElementalAilments.Kind.Shock)
                 {
                     contact |= GroundContact.Shocked;
-                    if (!unaffected.Shocked) shock = Math.Max(shock, z.AilmentMagnitude);
+                    shock = Math.Max(shock, z.AilmentMagnitude);
                 }
             }
         }
         SetGroundContact(conn, GroundContactSource.Essence, contact);
-        SetEssenceGroundAilments(conn, at, conn.Immune ? 0 : chill, conn.Immune ? 0 : shock);
+        await SyncEssenceGroundBuffs(conn, burning && burningScale > 0, chill, shock);
     }
 
-    static void SetEssenceGroundAilments(Player player, double now, int chill, int shock)
+    static async Task SyncEssenceGroundBuffs(Player player, bool burning, int chill, int shock)
     {
-        var stats = CharacterPlayerStats(player);
-        var defences = PlayerElementalDefencesAt(player, now, stats.GetValueOrDefault);
-        ApplyPlayerAilmentsLocked(player, now, ailments =>
+        if (!burning && chill <= 0 && shock <= 0 && !EssenceGroundHolders.TryGetValue(player, out _)) return;
+        var area = player.Area;
+        bool StillLive() => CurrentGameWork && ReferenceEquals(player.Area, area)
+            && !player.Closed && !player.LeavingArea;
+        if (!StillLive()) return;
+        var holders = EssenceGroundHolders.GetOrCreateValue(player);
+        await SyncHostileGroundBuff(player, holders.Burn, BurningGroundBuff, 0,
+            burning ? BurningGroundMarkerStats : null);
+        if (!StillLive()) return;
+        await SyncHostileGroundBuff(player, holders.Chill, ChilledGroundBuff, 0, holders.ChillStatsFor(chill));
+        if (!StillLive()) return;
+        await SyncHostileGroundBuff(player, holders.Shock, ShockedGroundBuff, 0, holders.ShockStatsFor(shock));
+        if (!StillLive()) return;
+        if (!burning && chill <= 0 && shock <= 0) EssenceGroundHolders.Remove(player);
+    }
+
+    internal static void RetireGroundZones()
+    {
+        foreach (var (player, _) in EssenceGroundHolders.ToArray())
+            LeaveGroundZones(player, unloading: true);
+    }
+
+    static void LeaveGroundZones(Player player, bool unloading = false)
+    {
+        SetGroundContact(player, GroundContactSource.Essence, GroundContact.None);
+        if (!EssenceGroundHolders.TryGetValue(player, out var holders)) return;
+        EssenceGroundHolders.Remove(player);
+        if (!unloading)
         {
-            ailments.HoldNonDamaging(PlayerElementalAilments.Kind.Chill, Stat.ChilledGroundEffectOnSelfPlusPct,
-                chill, chill > 0 ? double.PositiveInfinity : now, now, defences);
-            ailments.HoldNonDamaging(PlayerElementalAilments.Kind.Shock, Stat.ShockedGroundEffectOnSelfPlusPct,
-                shock, shock > 0 ? double.PositiveInfinity : now, now, defences);
-        });
+            RetireHeldDebuff(player, holders.Burn);
+            RetireHeldDebuff(player, holders.Chill);
+            RetireHeldDebuff(player, holders.Shock);
+        }
     }
 }

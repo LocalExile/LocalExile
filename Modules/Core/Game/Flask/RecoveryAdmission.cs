@@ -351,13 +351,13 @@ public static partial class Game
         if (picked < 100)
         {
             var kind = (PlayerElementalAilments.Kind)picked;
-            var before = player.ElementalAilments.Snapshot(now);
+            var before = player.ElementalAilments.EffectSnapshot(now);
             if (!player.ElementalAilments.Remove(now, kind)) return false;
             if (kind == PlayerElementalAilments.Kind.Freeze)
                 player.FreezeHeldUntil = player.ElementalAilments.ActionHeldUntil(now);
             if (kind is PlayerElementalAilments.Kind.Chill or PlayerElementalAilments.Kind.Freeze)
                 player.ApplyMovementSpeedAt(now);
-            PlayerAilmentBuffs(player, before, player.ElementalAilments.Snapshot(now));
+            PlayerAilmentBuffs(player, before, player.ElementalAilments.EffectSnapshot(now));
             return true;
         }
         var altKind = (AlternateKind)(picked - 100);
@@ -453,27 +453,36 @@ public static partial class Game
 
     static bool HasAnyPlayerCurse(Player player, double now)
     {
-        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.Area, player.Layout)) return false;
-        foreach (var debuff in set.Active)
-            if (IsPlayerCurseRow(debuff.Row) && debuff.Until > now) return true;
-        return false;
+        if (!DebuffsOf.TryGetValue(player, out var set)) return false;
+        lock (set)
+        {
+            if (!ReferenceEquals(set.GameArea, player.Area)) return false;
+            foreach (var debuff in set.Active)
+                if (IsPlayerCurseRow(debuff.Row) && debuff.Until > now) return true;
+            return false;
+        }
     }
 
     static bool ConditionalFlaskAilmentProtectionTriggered(Player player,
-        IReadOnlyDictionary<uint, int> local, double now) =>
-        BleedFlaskProtection(local) > 0
-            && (player.IncomingAilments.Bleeding(now) || CorruptedBloodStacks(player, now) > 0)
-        || PoisonFlaskProtection(local) > 0
-            && player.IncomingAilments.PoisonStacks(now) > 0
-        || (ChillFreezeFlaskProtection(local) > 0 || local.GetValueOrDefault(Stat.LocalFlaskDispelsFreezeAndChill) != 0)
-            && (player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Chill, now) > 0
-                || player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Freeze, now) > 0)
-        || IgniteFlaskProtection(local) > 0
-            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Ignite, now) > 0
-        || ShockFlaskProtection(local) > 0
-            && player.ElementalAilments.Magnitude(PlayerElementalAilments.Kind.Shock, now) > 0
-        || local.GetValueOrDefault(Stat.LocalFlaskImmuneToMaimForXSecondsIfMaimed) > 0 && HasPlayerDebuff(player, MaimedBuffRow)
-        || local.GetValueOrDefault(Stat.LocalFlaskImmuneToHinderForXSecondsIfHindered) > 0 && HasPlayerDebuff(player, HinderedBuffRow)
-        || local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0 && (HasAnyPlayerCurse(player, now) || HasRemovablePlayerCurse(player))
-        || DispelsBurning(local) && FlameTouchedActive(player);
+        IReadOnlyDictionary<uint, int> local, double now)
+    {
+        var ailments = player.ElementalAilments.Snapshot(now);
+        return BleedFlaskProtection(local) > 0
+                && (player.IncomingAilments.Bleeding(now) || CorruptedBloodStacks(player, now) > 0)
+            || PoisonFlaskProtection(local) > 0
+                && player.IncomingAilments.PoisonStacks(now) > 0
+            || ChillFreezeFlaskProtection(local) > 0
+                && (ailments.Chill > 0 || ailments.Freeze)
+            || local.GetValueOrDefault(Stat.LocalFlaskDispelsFreezeAndChill) != 0
+                && player.ElementalAilments.EffectSnapshot(now) is { Chill: > 0 } or { Freeze: true }
+            || IgniteFlaskProtection(local) > 0 && ailments.Ignite
+            || ShockFlaskProtection(local) > 0 && ailments.Shock > 0
+            || local.GetValueOrDefault(Stat.LocalFlaskImmuneToMaimForXSecondsIfMaimed) > 0
+                && HasPlayerDebuff(player, MaimedBuffRow)
+            || local.GetValueOrDefault(Stat.LocalFlaskImmuneToHinderForXSecondsIfHindered) > 0
+                && HasPlayerDebuff(player, HinderedBuffRow)
+            || local.GetValueOrDefault(Stat.LocalFlaskRemoveCursesOnUse) != 0
+                && (HasAnyPlayerCurse(player, now) || HasRemovablePlayerCurse(player))
+            || DispelsBurning(local) && FlameTouchedActive(player);
+    }
 }

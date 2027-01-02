@@ -1777,7 +1777,7 @@ public static partial class MapStrongboxes
 
     /// <summary>Called from <see cref="Tick"/>: each player's share of the zones' damage over time (an ailment-free degen,
     /// after resistance, through <c>TrapDegenPerSecond</c>), the zones' ailments, and the expired zones' art removed.</summary>
-    static void TickZones(Player player, Area area)
+    static async Task TickZones(Player player, Area area)
     {
         double now = AreaTime(player);
         Zone[] zones, expired;
@@ -1795,41 +1795,59 @@ public static partial class MapStrongboxes
         bool alive = player.PlayerLife > 0 && !player.Paused && !InGracePeriod(player);
         var inside = alive ? zones.Where(z => Distance(here, z.At) <= z.Radius).ToArray() : [];
         var contact = GroundContact.None;
+        bool burning = false, chilled = false, shocked = false;
         foreach (var zone in inside)
         {
-            if (zone.Type == DamageType.Fire && zone.Dps > 0) contact |= GroundContact.Burning;
-            if (zone.Ailment == "chill") contact |= GroundContact.Chilled;
-            if (zone.Ailment == "shock") contact |= GroundContact.Shocked;
+            if (zone.Type == DamageType.Fire && zone.Dps > 0) { contact |= GroundContact.Burning; burning = true; }
+            if (zone.Ailment == "chill") { contact |= GroundContact.Chilled; chilled = true; }
+            if (zone.Ailment == "shock") { contact |= GroundContact.Shocked; shocked = true; }
         }
         SetGroundContact(player, GroundContactSource.Strongbox, contact);
         if (inside.Length > 0 && UnaffectedByGround(player) is var unaffected)
             inside = [.. inside.Where(z => !(unaffected.Burning && z.Type == DamageType.Fire && z.Dps > 0
                 || unaffected.Chilled && z.Ailment == "chill" || unaffected.Shocked && z.Ailment == "shock"))];
         var immune = inside.Length > 0 ? PlayerImmunities(player) : [];
+        double burningScale = burning ? BurningGroundEffectFactor(player) : 1;
         Span<double> rates = stackalloc double[5];
         rates.Clear();
         foreach (var zone in inside)
         {
             if (zone.Dps <= 0 || zone.Type != DamageType.Chaos && immune.Contains(zone.Type)) continue;
-            double rate = zone.Type is DamageType.Physical or DamageType.Chaos ? zone.Dps
-                : DamageModel.Mitigate(zone.Dps, DamageTakenResistance(player, zone.Type), MaxResistance(player, zone.Type));
+            double raw = zone.Type == DamageType.Fire ? zone.Dps * burningScale : zone.Dps;
+            if (raw <= 0) continue;
+            double rate = zone.Type is DamageType.Physical or DamageType.Chaos ? raw
+                : DamageModel.Mitigate(raw, DamageTakenResistance(player, zone.Type), MaxResistance(player, zone.Type));
             rates[(int)zone.Type] = Math.Max(rates[(int)zone.Type], rate);
         }
         player.Degens.Set(share, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
             rates[(int)DamageType.Lightning], chaos: 0, rawChaos: rates[(int)DamageType.Chaos]);
         share.Dps = player.Degens[share];
-        foreach (var zone in inside.Where(z => z.Ailment is not null))
-        {
-            var kind = zone.Ailment == "chill" ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock;
-            int magnitude = kind == PlayerElementalAilments.Kind.Chill ? 10 : 15;
-            if (player.ElementalAilments.Magnitude(kind, at) >= magnitude) continue;
-            var stats = CharacterPlayerStats(player);
-            var defences = PlayerElementalDefencesAt(player, at, stats.GetValueOrDefault);
-            ApplyPlayerAilmentsLocked(player, at, a => a.Inflict(kind, magnitude, .3, at, defences, player.IncomingHitRandom));
-        }
+        var gameArea = player.Area;
+        bool StillLive() => !retired && CurrentGameWork && ReferenceEquals(player.Area, gameArea)
+            && !player.Closed && !player.LeavingArea;
+        if (!StillLive()) return;
+        await SyncHostileGroundBuff(player, share.BurnHolder, BurningGroundBuff, 0,
+            burning && burningScale > 0 ? StrongboxBurningGroundStats : null);
+        if (!StillLive()) return;
+        await SyncHostileGroundBuff(player, share.ChillHolder, ChilledGroundBuff, 0,
+            chilled ? StrongboxChilledGroundStats : null);
+        if (!StillLive()) return;
+        await SyncHostileGroundBuff(player, share.ShockHolder, ShockedGroundBuff, 0,
+            shocked ? StrongboxShockedGroundStats : null);
     }
 
-    sealed class Exposure { public double Dps; }
+    static readonly IReadOnlyDictionary<uint, int> StrongboxBurningGroundStats =
+        new Dictionary<uint, int> { [Stat.IsOnGroundFireBurn] = 1 };
+    static readonly IReadOnlyDictionary<uint, int> StrongboxChilledGroundStats =
+        new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = 10 };
+    static readonly IReadOnlyDictionary<uint, int> StrongboxShockedGroundStats =
+        new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 };
+
+    sealed class Exposure
+    {
+        public double Dps;
+        public readonly object BurnHolder = new(), ChillHolder = new(), ShockHolder = new();
+    }
     static readonly RuleTable<Player, Exposure> ZoneShare = new();
 
     /// <summary>The zones end with the module, whose next load knows none of them: their share of each player's degen,
@@ -1837,7 +1855,7 @@ public static partial class MapStrongboxes
     static void RetireZones()
     {
         foreach (var (player, _) in ZoneShare)
-            if (!player.Closed) LeaveZones(player);
+            if (!player.Closed) LeaveZones(player, unloading: true);
         foreach (var (_, area) in Areas)
         {
             Zone[] zones;
@@ -1848,11 +1866,17 @@ public static partial class MapStrongboxes
     }
 
     /// <summary>The zones' share of a leaving player's degen goes with them.</summary>
-    static void LeaveZones(Player player)
+    static void LeaveZones(Player player, bool unloading = false)
     {
         SetGroundContact(player, GroundContactSource.Strongbox, GroundContact.None);
         if (!ZoneShare.TryGetValue(player, out var share)) return;
         player.Degens[share] = 0;
         share.Dps = 0;
+        if (!unloading)
+        {
+            RetireHeldDebuff(player, share.BurnHolder);
+            RetireHeldDebuff(player, share.ChillHolder);
+            RetireHeldDebuff(player, share.ShockHolder);
+        }
     }
 }

@@ -668,20 +668,12 @@ public static partial class Game
                             RemovePlayerCurses(recipient);
                             Automation(recipient).StatRevision++;
                         }
-                        else if (DebuffsOf.TryGetValue(recipient, out var dset))
+                        else if (DebuffsOf.TryGetValue(recipient, out var dset)
+                            && RemoveTimedPlayerCurses(recipient, dset, now, out bool lostTemporalChains))
                         {
-                            var hexes = dset.Active.Where(d => d.Holder is null && IsPlayerCurseRow(d.Row)).ToArray();
-                            if (hexes.Length > 0)
-                            {
-                                foreach (var c in hexes)
-                                {
-                                    dset.Active.Remove(c);
-                                    dset.ActiveCurses.Remove(c.Row);
-                                    if (c.Row != 0) recipient.Area.Buffs.Clear(recipient.Id, c.Row, c.Caster);
-                                }
-                                MarkPlayerStats(recipient, PlayerStatStep.Sources);
-                                Automation(recipient).StatRevision++;
-                            }
+                            if (lostTemporalChains) LostTemporalChains(recipient, now);
+                            MarkPlayerStats(recipient, PlayerStatStep.Sources);
+                            Automation(recipient).StatRevision++;
                         }
                     }
                 }

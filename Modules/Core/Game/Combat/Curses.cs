@@ -1060,12 +1060,16 @@ public static partial class Game
     static bool RemoveAllSelfCurseAuras(PlayerDebuffSet set)
     {
         bool removed = false;
-        for (int i = set.Active.Count - 1; i >= 0; i--)
-            if (set.Active[i].Holder is SelfCurseAura)
-            {
-                set.Active.RemoveAt(i);
-                removed = true;
-            }
+        lock (set)
+        {
+            for (int i = set.Active.Count - 1; i >= 0; i--)
+                if (set.Active[i].Holder is SelfCurseAura)
+                {
+                    set.Active.RemoveAt(i);
+                    removed = true;
+                }
+            if (removed) set.Revision++;
+        }
         return removed;
     }
 
@@ -1076,16 +1080,38 @@ public static partial class Game
         if (PlayerRejectsCurse(player, now, stats)) return RemoveAllSelfCurseAuras(set);
 
         bool changed = false;
-        for (int i = set.Active.Count - 1; i >= 0; i--)
+        List<SelfCurseAura>? existingSources = null;
+        lock (set)
         {
-            if (set.Active[i].Holder is not SelfCurseAura source) continue;
-            if (HasSkitterOwnerHex(player, source.Skill)) continue;
-            if (!player.Auras.TryGetValue(source.Skill, out var live)
-                || !CurseCatalog.Hex(live.EffectId) || ExternalTemporalChains(player, live.EffectId)
-                || SupportedSkill(player, live.SkillId).Stats.GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) == 0)
+            for (int i = 0; i < set.Active.Count; i++)
+                if (set.Active[i].Holder is SelfCurseAura source)
+                    (existingSources ??= []).Add(source);
+        }
+        if (existingSources is not null)
+        {
+            HashSet<SelfCurseAura>? toRemove = null;
+            for (int i = 0; i < existingSources.Count; i++)
             {
-                set.Active.RemoveAt(i);
-                changed = true;
+                var source = existingSources[i];
+                if (HasSkitterOwnerHex(player, source.Skill)) continue;
+                if (!player.Auras.TryGetValue(source.Skill, out var live)
+                    || !CurseCatalog.Hex(live.EffectId) || ExternalTemporalChains(player, live.EffectId)
+                    || SupportedSkill(player, live.SkillId).Stats
+                        .GetValueOrDefault(Stat.CurseAurasAlsoAffectYou) == 0)
+                    (toRemove ??= []).Add(source);
+            }
+            if (toRemove is not null)
+            {
+                lock (set)
+                {
+                    for (int i = set.Active.Count - 1; i >= 0; i--)
+                        if (set.Active[i].Holder is SelfCurseAura source && toRemove.Contains(source))
+                        {
+                            set.Active.RemoveAt(i);
+                            changed = true;
+                        }
+                    if (changed) set.Revision++;
+                }
             }
         }
         foreach (var aura in player.Auras.Values)
@@ -1109,23 +1135,39 @@ public static partial class Game
             double more = CurseSupportEffect(curse)
                 * (stats.GetValueOrDefault(Stat.KeystoneHexMaster) + curse.GetValueOrDefault(Stat.KeystoneHexMaster) != 0 ? .8 : 1);
             double factor = PlayerHexMultiplier(effect, curse, stats, increased, more);
-            int oldIndex = -1;
-            SelfCurseAura? held = null;
-            for (int i = 0; i < set.Active.Count; i++)
-                if (set.Active[i].Holder is SelfCurseAura existing && existing.Skill == skill)
-                { oldIndex = i; held = existing; break; }
-            if (held is not null && held.Multiplier == factor && ReferenceEquals(held.Source, curse)) return;
-            var values = PlayerHexStats(effect, curse, factor);
-            if (oldIndex >= 0 && SameStats(set.Active[oldIndex].Stats, values))
+            bool matched = false;
+            lock (set)
             {
-                held!.Source = curse;
-                held.Multiplier = factor;
-                return;
+                for (int i = 0; i < set.Active.Count; i++)
+                    if (set.Active[i].Holder is SelfCurseAura existing && existing.Skill == skill)
+                    {
+                        matched = existing.Multiplier == factor && ReferenceEquals(existing.Source, curse);
+                        break;
+                    }
             }
-            if (oldIndex >= 0) set.Active.RemoveAt(oldIndex);
-            set.Active.Add(new(player.NextBuff++, definition.Buff, player.Id, values, double.PositiveInfinity,
-                new SelfCurseAura(skill, curse, factor)) { EndsOnDeath = true });
-            changed = true;
+            if (matched) return;
+            var values = PlayerHexStats(effect, curse, factor);
+            ushort instance = player.Area.Buffs.NextInstance();
+            lock (set)
+            {
+                int oldIndex = -1;
+                SelfCurseAura? held = null;
+                for (int i = 0; i < set.Active.Count; i++)
+                    if (set.Active[i].Holder is SelfCurseAura existing && existing.Skill == skill)
+                    { oldIndex = i; held = existing; break; }
+                if (held is not null && held.Multiplier == factor && ReferenceEquals(held.Source, curse)) return;
+                if (oldIndex >= 0 && SameStats(set.Active[oldIndex].Stats, values))
+                {
+                    held!.Source = curse;
+                    held.Multiplier = factor;
+                    return;
+                }
+                if (oldIndex >= 0) set.Active.RemoveAt(oldIndex);
+                set.Active.Add(new(instance, definition.Buff, player.Id, values, double.PositiveInfinity,
+                    new SelfCurseAura(skill, curse, factor)) { EndsOnDeath = true });
+                set.Revision++;
+                changed = true;
+            }
         }
     }
 

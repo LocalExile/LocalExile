@@ -796,8 +796,12 @@ public static partial class Game
             || IsGluttonyOfElementsActive(player)))
             caster = 0;
         uint previous = exposure.TemporalChainsCaster;
-        if (previous == caster && (caster == 0 || DebuffsOf.TryGetValue(player, out var debuffs)
-            && debuffs.Active.Any(debuff => ReferenceEquals(debuff.Holder, exposure.TemporalChainsHolder)))) return;
+        bool held = false;
+        if (previous == caster && caster != 0 && DebuffsOf.TryGetValue(player, out var debuffs))
+            lock (debuffs)
+                held = ReferenceEquals(debuffs.GameArea, player.Area)
+                    && debuffs.Active.Any(debuff => ReferenceEquals(debuff.Holder, exposure.TemporalChainsHolder));
+        if (previous == caster && (caster == 0 || held)) return;
         bool replace = previous != 0 && previous != caster;
         exposure.TemporalChainsCaster = caster;
         _ = AreaFrames.Start(async () =>
@@ -822,8 +826,12 @@ public static partial class Game
             || IsGluttonyOfElementsActive(player)))
             caster = 0;
         uint previous = exposure.MercenaryEnfeebleCaster;
-        if (previous == caster && (caster == 0 || DebuffsOf.TryGetValue(player, out var debuffs)
-            && debuffs.Active.Any(debuff => ReferenceEquals(debuff.Holder, exposure.MercenaryEnfeebleHolder)))) return;
+        bool held = false;
+        if (previous == caster && caster != 0 && DebuffsOf.TryGetValue(player, out var debuffs))
+            lock (debuffs)
+                held = ReferenceEquals(debuffs.GameArea, player.Area)
+                    && debuffs.Active.Any(debuff => ReferenceEquals(debuff.Holder, exposure.MercenaryEnfeebleHolder));
+        if (previous == caster && (caster == 0 || held)) return;
         exposure.MercenaryEnfeebleCaster = caster;
         _ = AreaFrames.Start(async () =>
         {
