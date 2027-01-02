@@ -119,10 +119,17 @@ public static class MissionTrackers
 
     /// <summary>Sends a master NPC mission tracker (<c>TrackerKind.MasterNpc</c> = 3) containing multiple entries
     /// (for example, full Betrayal map tracker registration on zone enter).</summary>
+    public static Task SendMasterTrackerEntries(Player player, ushort npcRow,
+        IReadOnlyList<InstanceTimers.TrackerEntry> entries, string? log = null, Func<bool>? still = null) =>
+        entries.Count == 0
+            ? Task.CompletedTask
+            : SendMasterTrackerEntries(player, npcRow, () => (entries, log), still);
+
     public static async Task SendMasterTrackerEntries(Player player, ushort npcRow,
-        IReadOnlyList<InstanceTimers.TrackerEntry> entries, string? log = null)
+        Func<(IReadOnlyList<InstanceTimers.TrackerEntry> Entries, string? Log)?> build, Func<bool>? still = null)
     {
-        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || npcRow == 0 || entries.Count == 0)
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || npcRow == 0
+            || (still is not null && !still()))
             return;
         var instance = player.Instance;
         var gate = TrackerGates.GetValue(player, static _ => new SemaphoreSlim(1, 1));
@@ -130,12 +137,14 @@ public static class MissionTrackers
         try
         {
             if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
-                || !ReferenceEquals(player.Instance, instance)) return;
+                || !ReferenceEquals(player.Instance, instance) || (still is not null && !still())) return;
+            var built = build();
+            if (built is not { Entries.Count: > 0 } payload) return;
             try
             {
                 await Program.Send(player,
-                    InstanceTimers.NonQuestTrackerRecord(npcRow, InstanceTimers.TrackerKind.MasterNpc, entries),
-                    log ?? $"0x015f master tracker npc={npcRow} entries={entries.Count}");
+                    InstanceTimers.NonQuestTrackerRecord(npcRow, InstanceTimers.TrackerKind.MasterNpc, payload.Entries),
+                    payload.Log ?? $"0x015f master tracker npc={npcRow} entries={payload.Entries.Count}");
                 if (!player.Closed) MarkActive(player, npcRow, InstanceTimers.TrackerKind.MasterNpc);
             }
             catch (Exception ex) when (IsOutputFailure(player, ex)) { }

@@ -585,7 +585,7 @@ public sealed partial class BetrayalEncounter
 
     // QuestStates 1129 ends the campaign quest with league flag 588. Maps and safehouses use the JunMission
     // session flags instead (408–448). Reconstruct the same tracker when the owner returns through a portal.
-    static async Task MissionTracker(Player player, BetrayalPlan.Plan plan, bool started, bool ready, bool complete,
+    async Task MissionTracker(Player player, BetrayalPlan.Plan plan, bool started, bool ready, bool complete,
         Live[] scheduled, bool sendFull = false)
     {
         if (plan.Raid != null)
@@ -599,7 +599,7 @@ public sealed partial class BetrayalEncounter
         if (player.Closed || player.LeavingArea || instance.ContentState.ContainsKey(FailedKey)) return;
         bool StillHere() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
             && !instance.ContentState.ContainsKey(FailedKey);
-        var (jobs, done, total) = MissionProgress(scheduled);
+        var (_, done, total) = MissionProgress(scheduled);
         bool allComplete = total > 0 ? done == total : complete;
         string suffix = JobSuffix(plan.Job);
         List<string> flags = ["JunMission-Received"];
@@ -645,24 +645,37 @@ public sealed partial class BetrayalEncounter
         }
         ushort junRow = JunWildNpcRow();
         if (junRow == 0) return;
-        if (sendFull)
+        await MissionTrackers.SendMasterTrackerEntries(player, junRow, () =>
         {
-            var entries = BuildMapTrackerEntries(jobs, done, total);
-            await MissionTrackers.SendMasterTrackerEntries(player, junRow, entries,
-                total > 1
-                    ? $"0x015f Betrayal map tracker ({done}/{total}, {entries.Count} entries)"
-                    : $"0x015f Betrayal map tracker ({entries.Count} entries)");
-        }
-        else if (total > 1 && !allComplete)
-        {
-            await MissionTrackers.SendMasterTracker(player, junRow, "JunMission-Received", "BetrayalMissionReceivedN",
-                done, total, showProgress: true, $"0x015f Betrayal map progress ({done}/{total})");
-        }
-        else if (allComplete)
-        {
-            await MissionTrackers.SendMasterTracker(player, junRow, "JunMission-FinishedAllEncounters",
-                "BetrayalMissionComplete");
-        }
+            var (freshJobs, freshDone, freshTotal) = MissionProgress(AllScheduledOf(player));
+            bool freshComplete = freshTotal > 0 ? freshDone == freshTotal : complete;
+            if (sendFull)
+            {
+                var entries = BuildMapTrackerEntries(freshJobs, freshDone, freshTotal);
+                string log = freshTotal > 1
+                    ? $"0x015f Betrayal map tracker ({freshDone}/{freshTotal}, {entries.Count} entries)"
+                    : $"0x015f Betrayal map tracker ({entries.Count} entries)";
+                return (entries, log);
+            }
+            if (freshTotal > 1 && !freshComplete)
+            {
+                List<InstanceTimers.TrackerEntry> entries = [];
+                AddTrackerLine(entries, 0, "JunMission-Received", "BetrayalMissionReceivedN",
+                    [(0, freshDone), (0, freshTotal)]);
+                return entries.Count > 0
+                    ? (entries, $"0x015f Betrayal map progress ({freshDone}/{freshTotal})")
+                    : null;
+            }
+            if (freshComplete)
+            {
+                List<InstanceTimers.TrackerEntry> entries = [];
+                AddTrackerLine(entries, 0, "JunMission-FinishedAllEncounters", "BetrayalMissionComplete");
+                return entries.Count > 0
+                    ? (entries, $"0x015f master tracker npc={junRow} BetrayalMissionComplete")
+                    : null;
+            }
+            return null;
+        }, StillHere);
     }
 
     static string JobSuffix(Job job) => job switch
