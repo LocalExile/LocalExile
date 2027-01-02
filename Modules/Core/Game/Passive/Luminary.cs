@@ -4,6 +4,15 @@ using GameServer.Core.World;
 
 public static partial class Game
 {
+    // A companion's spell block: the base plus the flat gains from attack block, then the Glancing Blows doubling.
+    internal static long CompanionSpellBlock(long spellBase, int perFive, long attackBlock, long attackOvercap,
+        bool glancing)
+    {
+        long total = Math.Max(0, ActorScale.Saturate(spellBase
+            + SpellBlockFlatGain(attackBlock, perFive, attackOvercap)));
+        return glancing ? total * 2 : total;
+    }
+
     /// <summary>
     /// Resolved Luminary Ascendancy bonuses for a player (from allocated passives, <see cref="GameEvents.PlayerStatSources"/>,
     /// or <see cref="GameEvents.Stats"/>). Per retail 3.29.3c/d (<c>ReminderTextPermanentMercenary</c>), all Luminary
@@ -776,8 +785,10 @@ public static partial class Game
             (long)DamageModel.DefaultMaxBlockChance + effects[bonus]) - (versatile ? 10 : 0));
         int attackCap = Cap(Stat.MaximumBlockPct);
         long attackBlock = (long)effects[Stat.MonsterBaseBlockPct] + effects[Stat.AdditionalBlockPct]
-            + effects[Stat.AttackBlockPct]
-            + (projectileContact ? effects[Stat.AdditionalBlockChanceAgainstProjectilesPct] : 0);
+            + effects[Stat.AttackBlockPct];
+        long projectileBonus = ProjectileBlockBonus(projectileContact, false,
+            effects[Stat.AdditionalBlockChanceAgainstProjectilesPct]);
+        attackBlock += projectileBonus;
         if (effects[Stat.BlockChancePctVsCursedEnemies] != 0 && source.HasCurses && source.Curses.HasActive(now))
             attackBlock += effects[Stat.BlockChancePctVsCursedEnemies];
         if (effects[Stat.BlockChancePctVsTauntedEnemies] != 0 && TauntedForHit(player, source, now))
@@ -794,8 +805,10 @@ public static partial class Game
             attackBlock += Math.Min(int.MaxValue, fireHits.Where(hit => hit.At <= now).Sum(hit => (long)hit.Fire) / 200)
                 * effects[Stat.AttackBlockPctPer200FireHitDamageTakenRecently];
         }
+        // The spell conversions read the attack block without the projectile bonus (PoB's BlockChance).
+        long spellAttackBlock = Math.Max(0, ActorScale.Saturate(attackBlock - projectileBonus));
         attackBlock = Math.Max(0, ActorScale.Saturate(attackBlock));
-        if (glancing) attackBlock *= 2;
+        if (glancing) { attackBlock *= 2; spellAttackBlock *= 2; }
         long block = attackBlock;
         int maxBlock = attackCap;
         if (attack.Spell)
@@ -805,10 +818,15 @@ public static partial class Game
             if (MonsterOnLowLife(m)) block += effects[Stat.SpellBlockPctWhileOnLowLife];
             if (blockedAttackRecently)
                 block += effects[Stat.SpellBlockPctIfBlockedAnAttackRecently];
-            block = Math.Max(0, ActorScale.Saturate(block));
-            if (glancing) block *= 2;
-            if (versatile && linkDef.ProtectiveBlockChance is null && effects[Stat.CannotBlockAttacks] == 0)
-                block += 2 * Math.Max(0, attackBlock - attackCap);
+            // Flat gains from attack block join the spell base before the Glancing Blows doubling (as for the player).
+            int perFive = effects[Stat.SpellBlockPctPer5AttackBlock];
+            bool protective = linkDef.ProtectiveBlockChance is not null;
+            long attackForSpell = effects[Stat.CannotBlockAttacks] != 0 ? 0 : protective
+                ? Math.Clamp(linkDef.ProtectiveBlockChance!.Value, 0, linkDef.ProtectiveMaxBlockChance ?? attackCap)
+                : Math.Min(spellAttackBlock, attackCap);
+            long overcap = versatile && !protective && effects[Stat.CannotBlockAttacks] == 0
+                ? Math.Max(0, spellAttackBlock - attackCap) : 0;
+            block = CompanionSpellBlock(block, perFive, attackForSpell, overcap, glancing);
         }
         else if (linkDef.ProtectiveBlockChance is int protBlock && linkDef.ProtectiveMaxBlockChance is int protMax)
         {

@@ -140,8 +140,8 @@ yet confirmed on screen).
 - **Masteries**: `PassiveSkillMasteryGroups.dat` maps a mastery node's `MasteryGroup` to its effects and
   `PassiveSkillMasteryEffects.dat` holds their stats. The selected effect is stored per node and its stats are summed
   with the node's (`Passives.Stats`). Block Mastery's four effects are max attack block +2, max spell block +2, 20
-  life and 20 mana gained on block, and +1% spell block per 5% attack block (the last is applied after the shield's
-  base block).
+  life and 20 mana gained on block, and +1% spell block per 5% attack block (the last uses the final capped attack
+  block, floored per 5, and joins the spell block base before the "more chance to block" multipliers and the cap).
   Fire Mastery's "1 Life regenerated per second per 1% uncapped fire resistance" counts in life regeneration, for
   positive resistance only. Wand Mastery's wand-only effects (an extra attack projectile, accuracy equal to
   Intelligence) count only while a wand is held; its 0.5% attack life and mana leech is a generic effect that applies

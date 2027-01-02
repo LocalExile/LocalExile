@@ -102,6 +102,8 @@ public static class CharacterStats
         public int AttackSpeedMorePct { get; init; }
         // Conditional attack block from the completed stat snapshot enters before these multipliers.
         public (int Base, double Factor)? AttackBlockBeforeMultipliers { get; init; }
+        /// <summary>The block "increased" and "more" multiplier that also scales flat spell block gains.</summary>
+        public double BlockFactor { get; init; } = 1;
 
         public int AttackSpeedWithIncrease(long increased) => AttackSpeedIncreasedPct is { } basis
             ? ResolveAttackSpeed(basis + increased, AttackSpeedMorePct)

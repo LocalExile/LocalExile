@@ -3682,8 +3682,10 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   `base_spell_block_%` (spells) are summed, with `maximum_block_%` / `base_maximum_spell_block_%` raising the default
   75% maximum up to PoB's `BlockChanceCap = 90` (`src/Modules/Data.lua`; `Misc.lua` has the two 75 bases). The totals
   follow `CalcDefence.lua`: `round((base + flat) × (1 + block_chance_+%) × more)` for attack and
-  `round(flat spell block × (1 + block_chance_+%) × more)` for spells, then floored at 0 and capped at the
-  per-type maximum. An equipped
+  `round((flat spell block + flat gains from attack block) × (1 + block_chance_+%) × more)` for spells (the gains are
+  described below), then floored at 0 and capped at the per-type maximum. Rounding is half up (PoB's
+  `floor(x + 0.5)`), not half to even. Golems and minions use the same order. Companions apply no increased or more
+  block factor, only the Glancing Blows doubling, which also scales the gains. An equipped
   shield adds `ShieldTypes.Block` (22 for the Twig Spirit Shield) to attack block, and the shield-specific passives
   (`shield_block_%`, `dual_wield_or_shield_block_%`, `block_chance_%_while_holding_shield` and their spell equivalents)
   apply only while it is equipped. Staff passives (`staff_block_%`, `additional_staff_block_%`,
@@ -3695,11 +3697,17 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   panel's attack row is `attack_block_%` with `uncapped_attack_block_%` in parentheses; a separate spell block row is
   drawn only when `display_spell_block_chance` is non-zero, so `ClassAttributes` sends both display stats. The Block
   Mastery effects (`PassiveSkillMasteryEffects.dat`) add +2 maximum attack block, +2 maximum spell block, 20 life and
-  20 mana on a block, or +1% spell block per 5% attack block; the last uses the final capped attack block and is applied
-  after the shield base. **Versatile Combatant** (`keystone_versatile_combatant`) reduces both maxima by 10% and adds
-  2% spell block for each 1% of attack block above the reduced maximum (uncapped attack block minus maximum). **Glancing
+  20 mana on a block, or +1% spell block per 5% attack block; the last uses the final capped attack block (with the
+  shield base, floored per 5, without the against-projectiles bonus) and joins the spell base before the block
+  multipliers (PoB #10132: (49 + 11) × 1.24 = 74, not 49 × 1.24 + 11 = 72). **Versatile Combatant**
+  (`keystone_versatile_combatant`) reduces both maxima by 10% and adds
+  2% spell block for each 1% of attack block above the reduced maximum (uncapped attack block minus maximum), also in
+  the base before the multipliers (PoB's BASE `PerStat` mod). **Glancing
   Blows** (`keystone_glancing_blows`) doubles both chances, a 100% more before the maxima (PoB ModParser), and adds its
-  65% to the blocked share. Projectile block and other on-block triggers are not modelled. Lucky block
+  65% to the blocked share. The projectile rows are on the character panel: the attack row adds
+  `additional_block_chance_against_projectiles_%` before the multipliers, and the spell row adds
+  `base_spell_projectile_block_%` and scales it by the same block increased and more multipliers (PoB's #10142 rule
+  applied to the bonus), capped at the maximum. Other on-block triggers are not modelled. Lucky block
   (`base_block_luck`, `attack_block_luck`, `spell_block_luck`) uses `1 - (1 - p)²` (PoB CalcDefence); Svalinn's unique
   item modifiers themselves are not supported yet.
   A shield's local `local_additional_block_chance_%` adds to its `ShieldTypes.Block` base, and `local_no_block_chance`
