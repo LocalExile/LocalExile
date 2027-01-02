@@ -277,6 +277,8 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.PlayerEntered.Add(id, async player =>
         {
+            var area = player.Area;
+            var instance = player.Instance;
             await ShowStandingMarkerPortal(player);
             await HeistEscapeRoute.Show(player);
             if (HeistTables.IsRogueHarbour(player.Layout.Id))
@@ -289,6 +291,9 @@ public sealed partial class HeistModule : IModule
             else if (WaypointCatalog.Areas.IsTown(player.Layout.Hash)
                 || HideoutCatalog.ByArea(player.Layout.Hash) is not null)
             {
+                if (player.Closed || player.LeavingArea || Program.OutputEnded(player)
+                    || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
+                    return;
                 try { await HeistProgress.SendState(player, reason: "entered town or hideout"); }
                 catch (Exception ex) when (IsOutputFailure(player, ex)) { }
             }

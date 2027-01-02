@@ -314,6 +314,12 @@ static partial class HideoutEditingFeature
     static async Task SyncHideoutRulesBinding(Player player, bool clearIfNone = false)
     {
         if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        var area = player.Area;
+        var instance = player.Instance;
+        bool StillPresent() =>
+            !player.Closed && !player.LeavingArea && !Program.OutputEnded(player)
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
+        if (!StillPresent()) return;
         uint deviceId = 0;
         HideoutCatalog.Doodad? device = null;
         lock (player.HideoutDoodads)
@@ -332,7 +338,8 @@ static partial class HideoutEditingFeature
             {
                 await Send(player, InstanceRulesets.HideoutRules((ushort)validRow, deviceId),
                     $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: "
-                    + $"doodad row {validRow}, entity 0x{deviceId:x}");
+                    + $"doodad row {validRow}, entity 0x{deviceId:x}",
+                    still: StillPresent);
                 return;
             }
             if (clearIfNone)
@@ -340,7 +347,8 @@ static partial class HideoutEditingFeature
                 ushort fallbackRow = row is int r and >= 0 and <= ushort.MaxValue ? (ushort)r : (ushort)0;
                 await Send(player, InstanceRulesets.HideoutRules(fallbackRow, 0),
                     $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: "
-                    + "clear leaderboard device binding");
+                    + "clear leaderboard device binding",
+                    still: StillPresent);
             }
         }
         catch (Exception ex) when (IsOutputFailure(player, ex)) { }
