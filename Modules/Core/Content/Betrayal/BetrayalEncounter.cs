@@ -576,7 +576,8 @@ public sealed partial class BetrayalEncounter
                 await Investigation.Progress(player, board);
                 if (changed) await Investigation.Show(player, board);
             }
-            await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready, complete);
+            await MissionTracker(player, all[0].Run.Plan, all.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight), ready,
+                complete, AllScheduledOf(player), sendFull: true);
             if (complete) BetrayalReceipts.Settled(player);
         }
         await Investigation.SyncEntry(player);
@@ -584,7 +585,8 @@ public sealed partial class BetrayalEncounter
 
     // QuestStates 1129 ends the campaign quest with league flag 588. Maps and safehouses use the JunMission
     // session flags instead (408–448). Reconstruct the same tracker when the owner returns through a portal.
-    static async Task MissionTracker(Player player, BetrayalPlan.Plan plan, bool started, bool ready, bool complete)
+    async Task MissionTracker(Player player, BetrayalPlan.Plan plan, bool started, bool ready, bool complete,
+        Live[] scheduled, bool sendFull = false)
     {
         if (plan.Raid != null)
         {
@@ -593,29 +595,169 @@ public sealed partial class BetrayalEncounter
                 : [ready ? "JunMission-SafehouseDefeated" : started ? "JunMission-SafehouseBoss" : "JunMission-SafehouseEntered"]);
             return;
         }
-        if (complete) await Investigation.MarkField(player, plan.Job);
-        string suffix = plan.Job switch
-        {
-            Job.Fortification => "Fort", Job.Intervention => "Gank", Job.Research => "Lab", _ => "Cart",
-        };
+        var instance = player.Instance;
+        if (player.Closed || player.LeavingArea || instance.ContentState.ContainsKey(FailedKey)) return;
+        bool StillHere() => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance)
+            && !instance.ContentState.ContainsKey(FailedKey);
+        var (_, done, total) = MissionProgress(scheduled);
+        bool allComplete = total > 0 ? done == total : complete;
+        string suffix = JobSuffix(plan.Job);
         List<string> flags = ["JunMission-Received"];
+        List<Job> completedJobs = complete ? [plan.Job] : [];
         if (started)
         {
             flags.Add("JunMission-Seen" + suffix);
             if (plan.Job == Job.Research) flags.Add("JunMission-EnteredLab");
         }
         if (ready) flags.Add("JunMission-Defeated" + suffix);
-        if (complete) flags.AddRange(["JunMission-Completed" + suffix, "JunMission-FinishedAllEncounters"]);
-        flags.RemoveAll(f => ClientHasQuestFlag(player, f));
-        if (flags.Count > 0) await SetQuestFlags(player, flags);
-        ushort junRow = JunWildNpcRow();
-        if (junRow != 0)
+        if (complete) flags.Add("JunMission-Completed" + suffix);
+        if (sendFull)
         {
-            if (complete)
-                await MissionTrackers.SendMasterTracker(player, junRow, "JunMission-FinishedAllEncounters", "BetrayalMissionComplete");
-            else
-                await MissionTrackers.SendMasterTracker(player, junRow, "JunMission-Received", "BetrayalMissionReceived");
+            foreach (var group in scheduled.GroupBy(l => l.Run.Plan.Job))
+            {
+                var members = group.ToArray();
+                string groupSuffix = JobSuffix(group.Key);
+                if (members.Any(l => l.Run.Current >= BetrayalRun.Stage.Fight))
+                {
+                    flags.Add("JunMission-Seen" + groupSuffix);
+                    if (group.Key == Job.Research) flags.Add("JunMission-EnteredLab");
+                }
+                if (members.All(Settled) && members.Any(l => l.Run.Current == BetrayalRun.Stage.Defeated))
+                    flags.Add("JunMission-Defeated" + groupSuffix);
+                if (MissionComplete(members))
+                {
+                    flags.Add("JunMission-Completed" + groupSuffix);
+                    completedJobs.Add(group.Key);
+                }
+            }
         }
+        foreach (var job in completedJobs.Distinct())
+        {
+            await Investigation.MarkField(player, job);
+            if (!StillHere()) return;
+        }
+        if (allComplete) flags.Add("JunMission-FinishedAllEncounters");
+        flags = [.. flags.Distinct(StringComparer.Ordinal).Where(f => !ClientHasQuestFlag(player, f))];
+        if (flags.Count > 0)
+        {
+            await SetQuestFlags(player, flags);
+            if (!StillHere()) return;
+        }
+        ushort junRow = JunWildNpcRow();
+        if (junRow == 0) return;
+        await MissionTrackers.SendMasterTrackerEntries(player, junRow, () =>
+        {
+            var (freshJobs, freshDone, freshTotal) = MissionProgress(AllScheduledOf(player));
+            bool freshComplete = freshTotal > 0 ? freshDone == freshTotal : complete;
+            if (sendFull)
+            {
+                var entries = BuildMapTrackerEntries(freshJobs, freshDone, freshTotal);
+                string log = freshTotal > 1
+                    ? $"0x015f Betrayal map tracker ({freshDone}/{freshTotal}, {entries.Count} entries)"
+                    : $"0x015f Betrayal map tracker ({entries.Count} entries)";
+                return (entries, log);
+            }
+            if (freshTotal > 1 && !freshComplete)
+            {
+                List<InstanceTimers.TrackerEntry> entries = [];
+                AddTrackerLine(entries, 0, "JunMission-Received", "BetrayalMissionReceivedN",
+                    [(0, freshDone), (0, freshTotal)]);
+                return entries.Count > 0
+                    ? (entries, $"0x015f Betrayal map progress ({freshDone}/{freshTotal})")
+                    : null;
+            }
+            if (freshComplete)
+            {
+                List<InstanceTimers.TrackerEntry> entries = [];
+                AddTrackerLine(entries, 0, "JunMission-FinishedAllEncounters", "BetrayalMissionComplete");
+                return entries.Count > 0
+                    ? (entries, $"0x015f master tracker npc={junRow} BetrayalMissionComplete")
+                    : null;
+            }
+            return null;
+        }, StillHere);
+    }
+
+    static string JobSuffix(Job job) => job switch
+    {
+        Job.Fortification => "Fort", Job.Intervention => "Gank", Job.Research => "Lab", _ => "Cart",
+    };
+
+    static (Job[] Jobs, int Done, int Total) MissionProgress(Live[] scheduled)
+    {
+        var groups = scheduled.GroupBy(l => l.Run.Plan.Job).OrderBy(g => g.Key switch
+        {
+            Job.Fortification => 1, Job.Transportation => 2, Job.Intervention => 3, Job.Research => 4, _ => 5,
+        }).ToArray();
+        int done = groups.Count(g => MissionComplete([.. g]));
+        return ([.. groups.Select(g => g.Key)], done, groups.Length);
+    }
+
+    // Retail S->C 0x015f (3.29 NPCs 338, kind=3) emits key=0 for the overall objective and keys 1..4 for each division
+    // present in the map (Fortification=1, Transportation=2, Intervention=3, Research=4).
+    static List<InstanceTimers.TrackerEntry> BuildMapTrackerEntries(Job[] jobs, int done, int total)
+    {
+        var entries = new List<InstanceTimers.TrackerEntry>(3 + jobs.Length * 8);
+        AddTrackerLine(entries, 0, "JunMission-FailedAll", "BetrayalMissionFailed");
+        AddTrackerLine(entries, 0, "JunMission-FinishedAllEncounters", "BetrayalMissionComplete");
+        if (total > 1)
+            AddTrackerLine(entries, 0, "JunMission-Received", "BetrayalMissionReceivedN", [(0, done), (0, total)]);
+        else
+            AddTrackerLine(entries, 0, "JunMission-Received", "BetrayalMissionReceived");
+
+        foreach (var job in jobs)
+        {
+            switch (job)
+            {
+                case Job.Fortification:
+                    AddTrackerLine(entries, 1, "JunMission-FortRetreated", "BetrayalMissionFortRetreated");
+                    AddTrackerLine(entries, 1, "JunMission-FinishedAllEncounters", null);
+                    AddTrackerLine(entries, 1, "JunMission-CompletedFort", "BetrayalMissionFortComplete");
+                    AddTrackerLine(entries, 1, "JunMission-AbandonedFort", "BetrayalMissionFortAbandoned");
+                    AddTrackerLine(entries, 1, "JunMission-DefeatedFort", "BetrayalMissionFortDefeated");
+                    AddTrackerLine(entries, 1, "JunMission-SeenFort", "BetrayalMissionFortSeen");
+                    break;
+                case Job.Transportation:
+                    AddTrackerLine(entries, 2, "JunMission-CartRetreated", "BetrayalMissionCartRetreated");
+                    AddTrackerLine(entries, 2, "JunMission-FailedCart", "BetrayalMissionCartFailed");
+                    AddTrackerLine(entries, 2, "JunMission-FinishedAllEncounters", null);
+                    AddTrackerLine(entries, 2, "JunMission-CompletedCart", "BetrayalMissionCartComplete");
+                    AddTrackerLine(entries, 2, "JunMission-AbandonedCart", "BetrayalMissionCartAbandoned");
+                    AddTrackerLine(entries, 2, "JunMission-DefeatedCart", "BetrayalMissionCartDefeated");
+                    AddTrackerLine(entries, 2, "JunMission-SeenCart", "BetrayalMissionCartSeen");
+                    break;
+                case Job.Intervention:
+                    AddTrackerLine(entries, 3, "JunMission-GankRetreated", "BetrayalMissionGankRetreated");
+                    AddTrackerLine(entries, 3, "JunMission-FailedGank", "BetrayalMissionGankFailed");
+                    AddTrackerLine(entries, 3, "JunMission-FinishedAllEncounters", null);
+                    AddTrackerLine(entries, 3, "JunMission-CompletedGank", "BetrayalMissionGankComplete");
+                    AddTrackerLine(entries, 3, "JunMission-AbandonedGank", "BetrayalMissionGankAbandoned");
+                    AddTrackerLine(entries, 3, "JunMission-DefeatedGank", "BetrayalMissionGankDefeated");
+                    AddTrackerLine(entries, 3, "JunMission-SeenGank", "BetrayalMissionGankSeen");
+                    break;
+                case Job.Research:
+                    AddTrackerLine(entries, 4, "JunMission-LabRetreated", "BetrayalMissionLabRetreated");
+                    AddTrackerLine(entries, 4, "JunMission-FailedLab", "BetrayalMissionLabFailed");
+                    AddTrackerLine(entries, 4, "JunMission-FinishedAllEncounters", null);
+                    AddTrackerLine(entries, 4, "JunMission-CompletedLab", "BetrayalMissionLabComplete");
+                    AddTrackerLine(entries, 4, "JunMission-AbandonedLab", "BetrayalMissionLabAbandoned");
+                    AddTrackerLine(entries, 4, "JunMission-DefeatedLab", "BetrayalMissionLabDefeated");
+                    AddTrackerLine(entries, 4, "JunMission-EnteredLab", "BetrayalMissionLabEntered");
+                    AddTrackerLine(entries, 4, "JunMission-SeenLab", "BetrayalMissionLabSeen");
+                    break;
+            }
+        }
+        return entries;
+    }
+
+    static void AddTrackerLine(List<InstanceTimers.TrackerEntry> entries, ushort key, string questFlagId,
+        string? clientStringId, IReadOnlyList<(byte Slot, int Value)>? numericArgs = null)
+    {
+        ushort qf = MissionTrackers.QuestFlagRow1Based(questFlagId);
+        if (qf == 0) return;
+        ushort cs = clientStringId is null ? (ushort)0 : MissionTrackers.ClientStringRow1Based(clientStringId);
+        if (clientStringId is not null && cs == 0) return;
+        entries.Add(InstanceTimers.TrackerEntry.ForFlag(key, qf, cs, numericArgs));
     }
 
     static ushort JunWildNpcRow() => MissionTrackers.NpcRow0Based("Metadata/NPC/League/Betrayal/BetrayalNinjaCop");
@@ -896,7 +1038,8 @@ public sealed partial class BetrayalEncounter
             foreach (var member in Clients(player))
                 if (!ClientHasQuestFlag(member, StartedFlag))
                     await SetQuestFlags(member, [StartedFlag]);
-            if (Owner(player) is { } tracker) await MissionTracker(tracker, plan, true, false, false);
+            if (Owner(player) is { } tracker)
+                await MissionTracker(tracker, plan, true, false, false, AllScheduledOf(player));
             var arrivalLine = (plan.Job switch
             {
                 Job.Fortification => JunArrivalFortAudio,
@@ -1272,7 +1415,7 @@ public sealed partial class BetrayalEncounter
                 bool changed = AllOf(player) is var all && all.All(Settled)
                     && !player.Instance.ContentState.ContainsKey(FailedKey)
                     && AdvanceBoard(leader, all);
-                await MissionTracker(leader, plan, true, true, false);
+                await MissionTracker(leader, plan, true, true, false, AllScheduledOf(player));
                 var board = BetrayalBoard.Load(leader);
                 await Investigation.Progress(leader, board);
                 if (changed) await Investigation.Show(leader, board);
@@ -1750,7 +1893,7 @@ public sealed partial class BetrayalEncounter
             var owner = Owner(player);
             if (owner != null)
             {
-                await MissionTracker(owner, plan, true, false, true);
+                await MissionTracker(owner, plan, true, false, true, AllScheduledOf(player));
                 BetrayalReceipts.Settled(owner);
             }
             foreach (var member in Clients(player))
