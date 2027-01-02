@@ -25,6 +25,10 @@ public static class AtlasProgress
     {
         public bool IsNormalMap { get; init; }
         public bool IsUniqueMap { get; init; }
+        /// <summary>A unique map that gives an Atlas passive point: <see cref="IsUniqueMap"/> and its area has the
+        /// <c>unique_map</c> tag (the 18 Atlas unique maps; not Cortex or the Distant Memories, whose areas have
+        /// <c>synthesis_area</c> instead). The client's panel counts every completed <see cref="IsUniqueMap"/> node.</summary>
+        public bool GivesUniqueMapPoint { get; init; }
         public bool RequiresSpecificItem { get; init; }
         public bool IsNightmareMap { get; init; }
         /// <summary>The node has a bonus objective (<c>AtlasNode.__col29</c>, the 100 regular maps). The client counts
@@ -508,13 +512,17 @@ public static class AtlasProgress
     {
         if (!ClientTables.Has("AtlasNode") || !ClientTables.Has("WorldAreas"))
             return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal), []);
-        var areaRows = new List<(string Id, string Name, ushort Hash16, int[] Bosses, int AreaLevel)>();
+        int uniqueMapTag = ClientTables.Has("Tags")
+            ? ClientTables.Table("Tags").Where(r => r.Text("Id") == "unique_map").Select(r => r.Index).DefaultIfEmpty(-1).First()
+            : -1;
+        var areaRows = new List<(string Id, string Name, ushort Hash16, int[] Bosses, int AreaLevel, bool UniqueMapTag)>();
         var a = ClientTables.Table("WorldAreas");
         foreach (var row in a)
             areaRows.Add((row.Text("Id") ?? "", row.Text("Name") ?? "",
                 (ushort)(row.IntOrNull("HASH16") ?? 0),
                 [.. row.Ints("Bosses_MonsterVarietiesKeys")],
-                row.IntOrNull("AreaLevel") ?? 0));
+                row.IntOrNull("AreaLevel") ?? 0,
+                uniqueMapTag >= 0 && row.Ints("Tags").Contains(uniqueMapTag)));
         var byRow = new Dictionary<int, (string Id, ushort Hash16, string Name, HashSet<int> Areas)>();
         void Add(int r, string id, ushort hash, string name, IEnumerable<int> areaIndexes)
         {
@@ -619,6 +627,7 @@ public static class AtlasProgress
             {
                 IsNormalMap = isNormal,
                 IsUniqueMap = isUnique,
+                GivesUniqueMapPoint = isUnique && n.Areas.Any(i => areaRows[i].UniqueMapTag),
                 RequiresSpecificItem = requiresSpecific,
                 IsNightmareMap = isNightmare,
                 HasBonusObjective = isNormalBonus,
