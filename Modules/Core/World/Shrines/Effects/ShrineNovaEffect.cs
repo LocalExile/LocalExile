@@ -316,7 +316,6 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
     async Task Clear(Player player, bool retiring = false)
     {
         groundGeneration++;
-        await ReleaseGroundHolders(retiring);
         foreach (var ground in grounds)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(ground.Object), null, WorldId: ground.Object, RemovesObject: true));
         grounds.Clear(); casts.Clear(); nextCast = 0;
@@ -328,5 +327,6 @@ abstract class ShrineNovaEffect(bool cold) : IShrineEffect
                 PlayerMinions.OutputKind.Remove, WorldId: daemon, RemovesObject: true));
         }
         daemon = 0;
+        await ReleaseGroundHolders(retiring);
     }
 }
