@@ -674,9 +674,9 @@ public static class BestiaryAltar
         }
     }
 
-    /// <summary>GameEvents.TransferFailed: reconciles stored beasts against <see cref="SentBeastsKey"/> for an
-    /// already-synced client so captures or removals skipped while <c>LeavingArea</c> was true reach the client
-    /// after a refused transfer.</summary>
+    /// <summary>GameEvents.TransferFailed: reconciles stored beasts against <see cref="SentBeastsKey"/> so removals
+    /// (including partially sent lists before <see cref="MarkSynced"/>) and, when already synced, missed additions
+    /// reach the client after a refused transfer.</summary>
     internal static async Task ReconcileSynced(Player player)
     {
         if (unloaded || player.Closed) return;
@@ -685,12 +685,14 @@ public static class BestiaryAltar
         await gate.WaitAsync();
         try
         {
-            if (!IsSyncGeneration(gen) || !Current(player) || !IsSynced(player)) return;
+            if (!IsSyncGeneration(gen) || !Current(player)) return;
+            bool synced = IsSynced(player);
+            var sentBeasts = LoadSentBeasts(player);
+            if (!synced && sentBeasts.Count == 0) return;
             var stored = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
             var storedIds = stored.Select(b => b.Id).ToHashSet();
-            var sentBeasts = LoadSentBeasts(player);
             var removed = sentBeasts.Where(id => !storedIds.Contains(id)).ToList();
-            var missing = stored.Where(b => !sentBeasts.Contains(b.Id)).ToList();
+            List<BestiaryCaptures.Beast> missing = synced ? [.. stored.Where(b => !sentBeasts.Contains(b.Id))] : [];
             if (removed.Count == 0 && missing.Count == 0) return;
             if (removed.Count > 0)
             {
