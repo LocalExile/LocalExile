@@ -41,9 +41,11 @@ public static class MutatedUniqueCatalog
     /// Foulborn rows are left out. Empty when the unique has no Foulborn version or none of its originals is on the
     /// item.</summary>
     public static IReadOnlyList<FoulbornSlot> FoulbornSlots(Item uniqueItem, string uniqueName, ModCatalog mods) =>
-        uniqueItem.Rarity == ItemRarity.Unique && PairsOf(uniqueName) is { } pairs ? SlotsOf(uniqueItem, pairs, mods) : [];
+        uniqueItem.Rarity == ItemRarity.Unique && PairsOf(uniqueName) is { } pairs
+            ? SlotsOf(uniqueItem, pairs, mods, AllowRetiredHook) : [];
 
-    static IReadOnlyList<FoulbornSlot> SlotsOf(Item uniqueItem, IReadOnlyList<(string Original, string Foulborn)> pairs, ModCatalog mods)
+    static IReadOnlyList<FoulbornSlot> SlotsOf(Item uniqueItem,
+        IReadOnlyList<(string Original, string Foulborn)> pairs, ModCatalog mods, Func<string, bool>? allowRetired)
     {
         var explicits = new List<(int Index, ModCatalog.Mod Mod)>();
         for (int i = 0; i < uniqueItem.Mods.Count; i++)
@@ -60,7 +62,7 @@ public static class MutatedUniqueCatalog
             // Retired in 3.28. Existing items still need their definitions when loaded.
             list.AddRange(pairs.Where(p => p.Original.Equals(original, StringComparison.OrdinalIgnoreCase))
                 .Select(p => mods.ById(p.Foulborn)).OfType<ModCatalog.Mod>()
-                .Where(Usable));
+                .Where(mod => !Retired.Contains(mod.Id) || AllowsRetired(mod.Id, allowRetired)));
         }
         return [.. bySlot.Where(s => s.Value.Count > 0)
             .OrderBy(s => s.Key)
@@ -72,16 +74,25 @@ public static class MutatedUniqueCatalog
     /// with (poewiki: "directly corresponds"), and an original with several counterparts takes one of them. The
     /// replaced slots are picked at random among those with a counterpart. Null when the unique has no Foulborn version
     /// or none of its originals is on the item.</summary>
-    public static Item? Mutate(Item uniqueItem, string uniqueName, int count, ModCatalog mods, Random random)
+    public static Item? Mutate(Item uniqueItem, string uniqueName, int count, ModCatalog mods, Random random) =>
+        MutateCore(uniqueItem, uniqueName, count, mods, random, exact: false);
+
+    /// <summary>Replaces exactly <paramref name="count"/> explicit slots, or returns null without rolling.
+    /// Slot selection and rolls share one overlay and retired-hook snapshot.</summary>
+    public static Item? MutateExact(Item uniqueItem, string uniqueName, int count, ModCatalog mods, Random random) =>
+        MutateCore(uniqueItem, uniqueName, count, mods, random, exact: true);
+
+    static Item? MutateCore(Item uniqueItem, string uniqueName, int count, ModCatalog mods, Random random, bool exact)
     {
         if (count <= 0 || uniqueItem.Rarity != ItemRarity.Unique) return null;
         // One read for the whole mutation: an overlay registered or removed meanwhile cannot mix its pairs and ranges
         // with another's.
         var overlay = OverlayOf(uniqueName);
+        var allowRetired = AllowRetiredHook;
         if ((overlay?.Pairs ?? GameDataCatalog.FoulbornMods.GetValueOrDefault(UniqueCatalog.NameKey(uniqueName))) is not { } pairs)
             return null;
-        var slots = SlotsOf(uniqueItem, pairs, mods);
-        if (slots.Count == 0) return null;
+        var slots = SlotsOf(uniqueItem, pairs, mods, allowRetired);
+        if (slots.Count == 0 || (exact && slots.Count < count)) return null;
         var nextMods = uniqueItem.Mods.ToList();
         foreach (var slot in slots.OrderBy(_ => random.Next()).Take(count))
         {
@@ -96,9 +107,11 @@ public static class MutatedUniqueCatalog
 
     static bool Usable(ModCatalog.Mod foulborn) => !Retired.Contains(foulborn.Id) || AllowsRetired(foulborn.Id);
 
-    static bool AllowsRetired(string modId)
+    static bool AllowsRetired(string modId) => AllowsRetired(modId, AllowRetiredHook);
+
+    static bool AllowsRetired(string modId, Func<string, bool>? hook)
     {
-        if (AllowRetiredHook is not { } hook) return false;
+        if (hook is null) return false;
         try { return hook(modId); }
         catch (Exception ex)
         {
