@@ -291,6 +291,7 @@ public sealed class GameModule : IModule, IDisposable
         module.Lifetime.Own(Rules.InstallAscendancyEventRules());
         GameEvents.DerivedStats.Add(module.Manifest.Id, Rules.WithAddedDamageTypeReplacement);
         module.Lifetime.Own(Rules.InstallAddedDamageReplacement());
+        GameEvents.AreaRuleset.Add(module.Manifest.Id, global::Sirus.Header);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(global::Sirus.Area, global::Sirus.Tick));
         GameEvents.AreaTick.Add(module.Manifest.Id, global::Sirus.MapStormWork);
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.Always((player, _) => Rules.CloseInteractionsIfMovingAway(player, null, Rules.AreaTime(player))));

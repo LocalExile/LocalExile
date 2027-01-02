@@ -41,6 +41,7 @@ static partial class Sirus
         internal readonly SemaphoreSlim Gate = new(1);
         readonly List<Player> players = [];
         readonly HashSet<Player> bound = [];
+        readonly HashSet<Player> rulesetSent = [];
         readonly Scene scene;
         readonly GameArea area;
         SpawnedMonster? body;
@@ -275,6 +276,7 @@ static partial class Sirus
         {
             if (!players.Remove(p)) return;
             bound.Remove(p);
+            rulesetSent.Remove(p);
             if (introEscapeNpcs.Remove(p, out uint escapeId))
             {
                 p.RemoveBlocker(escapeId);
@@ -296,6 +298,7 @@ static partial class Sirus
                 if (stage == 1) await EnsureIntroEscapeNpc(c);
                 if (c.Instance.HasState(Flag("ZanaPostFight"))) await EnsurePostFightZana(c);
             }
+            if (throne != 0 && !rulesetSent.Contains(c)) await SendRuleset(c, throne);
             if (body is null || bound.Contains(c) || !Awake(c, id) || SkillsFor(c, body.Variety!, body.Level) is not { } skills) return;
             var previous = Program.ViewOf.Value;
             Program.ViewOf.Value = c;
@@ -325,9 +328,49 @@ static partial class Sirus
                     still: () => CurrentGameWork && !IsStopped && !p.Closed && !p.LeavingArea));
         }
         Task Remove(uint actor) => SendToAreaMembers(Present.ToArray(), p => SendWorldRemoval(p, actor));
+        async Task SendRuleset(Player p, uint throneId)
+        {
+            if (IsStopped || !CurrentGameWork || throneId == 0) return;
+            var instance = p.Instance;
+            bool StillPresent() => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea
+                && !Program.OutputEnded(p) && ReferenceEquals(p.Area, area) && p.Instance == instance;
+            if (!StillPresent() || rulesetSent.Contains(p)) return;
+            var packet = RulesetPacket(throneId);
+            var output = p.Connection.WorldOutput;
+            if (p.Area.Owned && output.Started)
+            {
+                p.Area.Delta.Add(new(0, packet, "0x02c9 AtlasOrionFightRules",
+                    WorldOrder.Last, AreaDelta.Kind.Message, Only: p));
+                rulesetSent.Add(p);
+                return;
+            }
+            try
+            {
+                if (p.Connection.LockstepClient && output.Started
+                    && (output.ActiveObject(throneId) is not { } target || !await output.AwaitBirths([target])))
+                    return;
+                if (await TrySendImmediate(p, packet, "0x02c9 AtlasOrionFightRules", still: StillPresent))
+                    rulesetSent.Add(p);
+            }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+        }
         async Task Voice(ushort line, ushort speaker = 407)
         {
-            foreach (var p in Present.ToArray()) { await Send(p, InstanceNpcs.TextAudio(0, speaker, line), $"[Sirus] NPCTextAudio {line}"); }
+            if (IsStopped || !CurrentGameWork) return;
+            foreach (var p in Present.ToArray())
+            {
+                if (IsStopped || !CurrentGameWork) return;
+                var instance = p.Instance;
+                bool StillPresent() => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea
+                    && !Program.OutputEnded(p) && ReferenceEquals(p.Area, area) && p.Instance == instance;
+                if (!StillPresent()) continue;
+                try
+                {
+                    await Send(p, InstanceNpcs.TextAudio(0, speaker, line, 0, mode: 2, interrupt: false),
+                        $"[Sirus] NPCTextAudio {line}", still: StillPresent);
+                }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+            }
         }
         async Task State(Player c, uint actor, params (string Name, int Value)[] changes)
         {
@@ -379,6 +422,9 @@ static partial class Sirus
                 return;
             }
             if (throne == 0) throne = await Actor(c, Throne, scene.Centre);
+            if (throne != 0)
+                foreach (var p in Present.ToArray())
+                    await SendRuleset(p, throne);
             if (apparition == 0 && Round < 3 && body?.Dead != true) apparition = await Actor(c, Apparition, scene.Centre);
             if (body is null)
             {
@@ -440,7 +486,7 @@ static partial class Sirus
             {
                 c.Instance.SetState(Flag("KiracWounded"));
                 kiracWoundedAt = 0;
-                await Voice(5713, 415);
+                await Voice(5713, 410);
             }
             if (body!.Dead || body.Life == 0)
             {
@@ -599,7 +645,8 @@ static partial class Sirus
             await State(c, throne, ("human", 0), ("visible", 0), ("point_light", 0));
             await Basic(c, id, final ? "ChangeToStance2" : "Emerge", now, final ? 4 : 2);
             await Basic(c, throne, "Emerge", now, 2);
-            if (Round > 0 || final) await Voice(final ? (ushort)5696 : Round == 0 ? (ushort)5692 : (ushort)5694);
+            if (body.LifePhases is { Active: true } active)
+                await Voice(final ? (ushort)5696 : active.Completed == 0 ? (ushort)5685 : (ushort)5692);
             await PushStormsOut(c, landed, 82);
         }
         async Task Ascend(Player c, double now)
@@ -670,7 +717,7 @@ static partial class Sirus
                         WorldId: npcId, RemovesObject: true));
             }
             visuals.Clear(); patches.Clear(); quads.Clear(); carry.Clear();
-            bound.Clear(); introEscapeNpcs.Clear(); players.Clear();
+            bound.Clear(); rulesetSent.Clear(); introEscapeNpcs.Clear(); players.Clear();
         }
         void ClearAllExposure()
         {
