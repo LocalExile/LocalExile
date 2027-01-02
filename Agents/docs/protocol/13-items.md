@@ -1242,9 +1242,10 @@ Unknown: the real reveal weights (the scarab drop weights stand in).
 
 ### Fracturing Orb (2026-10-21, verified live; rules rechecked 2026-10-30)
 
-`CurrencyFractureRare`, same handler (0x71, 0x72 with Shift). As the official orb: a rare item with at least four explicit
-mods, not corrupted, mirrored or already fractured, on a supported non-`Unmodifiable` base whose
-`ItemClasses.CanBeFractured` is set, has one random explicit mod fractured (`ItemRolls.Fracture`). Metamod-protected
+`CurrencyFractureRare`, same handler (0x71, 0x72 with Shift). As the official orb: an identified rare item with at
+least four explicit mods, not corrupted, mirrored, vestigial or already fractured, on a supported non-`Unmodifiable`
+base whose `ItemClasses.CanBeFractured` is set, has one random explicit mod fractured (`ItemRolls.Fracture`).
+Metamod-protected
 mods are eligible: the orb does not respect metamods. The mod moves to the front of the explicits and
 `Item.FracturedCount` (saved) counts it. Every other currency keeps fractured mods: Chaos, Vaal and the other rerolls
 roll around them (they count towards the affix limits), Annulment and Divine skip them, Augmentation / Exalted insert
@@ -1254,7 +1255,12 @@ The client is told through the magic properties' u8 `+0x7a` (the byte right afte
 the fractured explicit count, the first explicits being the fractured ones. Verified live: those mods show fractured.
 Tried first and wrong: the Mods component's flag bit 4 with a u8 after the flags shifted the item (it showed magic).
 
-Influenced and synthesised items are refused (§2f). Veiled modifiers are not modelled.
+Influenced and synthesised items are refused (§2f). Veiled modifiers are not modelled. Refused uses send
+S→C 0x0018 + 0x0263 with the matching ClientStrings error (`0x04D4` not rare, `0x1457` fewer than four explicits,
+`0x11D5` influenced or fractured, `0x11D0` synthesised, `0x04F2`/`0x1902` base, plus general currency checks
+`0x04B8` equipped, `0x04BC` unidentified, `0x04C8` mirrored, `0x11D1` vestigial and `0x04B4` corrupted;
+`UseItemOn`'s `RefusesUnidentifiedTarget` pre-check emits `0x04BC` before state checks, while `FractureRefusalError`
+and `TimedRewards` follow `AffixCurrencyRefusalError`'s state-first order).
 See [the game rules](../re/fracturing-mirror-mechanics.md).
 
 ### Mirror of Kalandra (2026-10-21, verified live; rules rechecked 2026-12-17)

@@ -3628,7 +3628,14 @@ public static partial class Game
                 if (AffixCurrencyRefusalError(player, target.Item, type?.Id, refusedAction) is ushort affixError)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, affixError);
             }
-            if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
+            else if (!handledByCurrencyUse
+                && (type?.Id == CurrencyEffects.FracturingOrb || refusedAction == "fracture_random_mod"))
+            {
+                if (FractureRefusalError(player, target.Item) is ushort fractureError)
+                    await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, fractureError);
+            }
+            else if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb
+                    or CurrencyEffects.TaintedJewellersOrb
                 || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
                     or "heist_weapon_enchant" or "heist_armour_enchant")
             {
@@ -3847,9 +3854,38 @@ public static partial class Game
             ? ItemErrorItemTooManyMods
             : ItemErrorFailedToGenerateMod;
     }
-    // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4560 ItemErrorCannotApplyToVestigialItem.
+
+    // Matches AffixCurrencyRefusalError state order; UseItemOn's RefusesUnidentifiedTarget pre-check emits 0x04BC
+    // before state checks.
+    public static ushort? FractureRefusalError(Player player, Item target)
+    {
+        var catalog = ItemsFor(player);
+        if (target.Mirrored) return InstanceItems.ItemErrorItemMirrored;
+        if (target.Vestigial) return ItemErrorCannotApplyToVestigialItem;
+        if (ItemModStats.IsLockedByCorruption(target, catalog.Mods)) return InstanceItems.ItemErrorTargetCorrupted;
+        if (!target.Identified) return ItemErrorTargetNotIdentified;
+        var baseType = catalog.ByHash(target.TypeHash);
+        if (baseType is null || !baseType.Supported || !target.Components.Contains("Mods")
+            || !baseType.Components.Contains("Mods"))
+            return ItemErrorWrongBaseType;
+        if (baseType.Unmodifiable) return ItemErrorTargetUnmodifiable;
+        if (!baseType.CanBeFractured) return ItemErrorWrongBaseType;
+        if (target.Synthesised) return ItemErrorCannotApplyToSyntheticItem;
+        if (target.Influences != ItemInfluence.None || target.FracturedCount > 0)
+            return ItemErrorCannotFractureSpecialItems;
+        if (target.Rarity != ItemRarity.Rare) return ItemErrorTargetNotRare;
+        if (target.Mods.Count(m => m.Section == ModSection.Explicit) < 4)
+            return ItemErrorNotEnoughMods;
+        return null;
+    }
+    // ClientStrings row 2426 ItemErrorTargetNotUnique ("Target is not Unique."), row 4559
+    // ItemErrorCannotApplyToSyntheticItem, row 4560 ItemErrorCannotApplyToVestigialItem,
+    // row 4564 ItemErrorCannotFractureSpecialItems, row 5206 ItemErrorNotEnoughMods.
     const ushort ItemErrorTargetNotUnique = 0x097B;
+    const ushort ItemErrorCannotApplyToSyntheticItem = 0x11D0;
     const ushort ItemErrorCannotApplyToVestigialItem = 0x11D1;
+    const ushort ItemErrorCannotFractureSpecialItems = 0x11D5;
+    const ushort ItemErrorNotEnoughMods = 0x1457;
     // ClientStrings row 7811 ItemErrorNoZanaInfluence ("Item does not have any Memory Strands"), row 7812
     // ItemErrorTooManyZanaInfluenceEnchants ("Maximum number of Orbs of Intention applied to this Map").
     const ushort ItemErrorNoMemoryStrands = 0x1E84;

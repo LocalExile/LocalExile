@@ -865,14 +865,16 @@ public sealed class ItemRolls
             with { Identified = true };
     }
 
-    /// <summary>Fracturing Orb: a rare item with at least four explicit mods, not corrupted, mirrored, fractured,
-    /// unmodifiable or of a class the game cannot fracture, has one random explicit mod fractured. It moves to the
-    /// front of the explicits and from then on no currency removes or changes it. The orb does not respect metamods.
-    /// Influenced and synthesised items are refused (ItemErrorCannotFractureSpecialItems, poewiki).</summary>
+    /// <summary>Fracturing Orb: an identified rare item with at least four explicit mods, not corrupted, mirrored,
+    /// fractured, unmodifiable or of a class the game cannot fracture, has one random explicit mod fractured. It moves
+    /// to the front of the explicits and from then on no currency removes or changes it. The orb does not respect
+    /// metamods. Influenced items are refused (ItemErrorCannotFractureSpecialItems), as are synthesised items
+    /// (ItemErrorCannotApplyToSyntheticItem, poewiki).</summary>
     public Item? Fracture(Item item, Random random)
     {
-        if (item.Vestigial || item.Rarity != ItemRarity.Rare || item.FracturedCount > 0 || item.Influences != ItemInfluence.None || item.Synthesised ||
-            !TryModifiable(item, out var type) || !type.CanBeFractured) return null;
+        if (item.Vestigial || !item.Identified || item.Rarity != ItemRarity.Rare || item.FracturedCount > 0
+            || item.Influences != ItemInfluence.None || item.Synthesised
+            || !TryModifiable(item, out var type) || !type.CanBeFractured) return null;
         return item.Mods.Count(m => m.Section == ModSection.Explicit) < 4 ? null : FractureRandomExplicit(item, random);
     }
 

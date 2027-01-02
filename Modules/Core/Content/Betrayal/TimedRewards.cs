@@ -363,15 +363,18 @@ public sealed partial class BetrayalEncounter
             // ClientStrings 4462: craft as much as you can. The client can swap the bench item
             // during the countdown. Reapply admission to each replacement, not to a continued
             // craft whose earlier currency changed its rarity (e.g. Chance followed by Scouring).
-            if (slot.Id != active.Input && !TimedReward.Accepts(active.Spree, ItemsFor(player), slot.Item)
-                || Roll(player, slot.Item, orb.Item, AreaRng(player), out var reflected) is not { } result)
+            bool accepted = slot.Id == active.Input || TimedReward.Accepts(active.Spree, ItemsFor(player), slot.Item);
+            if (!accepted || Roll(player, slot.Item, orb.Item, AreaRng(player), out var reflected) is not { } result)
             {
                 ushort error = RefusedByState(player, orb.Item, slot.Item) ?? (slot.Item switch
                 {
                     { Identified: false } => 1212, // ItemErrorTargetNotIdentified
                     _ when slot.Item.Sockets.Any(s => s.Gem != null) => 1230, // ItemErrorSocketsNotEmpty
-                    _ when ItemsFor(player).ByHash(orb.Item.TypeHash)?.Id == CurrencyEffects.FracturingOrb
-                        && (slot.Item.FracturedCount > 0 || slot.Item.Influences != ItemInfluence.None) => 4565,
+                    _ when accepted && ItemsFor(player).ByHash(orb.Item.TypeHash) is { } orbType
+                        && (orbType.Id == CurrencyEffects.FracturingOrb
+                            || ItemsFor(player).CurrencyAction(orbType) == "fracture_random_mod")
+                        && FractureRefusalError(player, slot.Item) is ushort fractureError => fractureError,
+                    // Other Roll() preconditions (MercenaryLocked, Foreseeing, SkinTransferSource, StackSize != 1).
                     _ => 5262, // ItemErrorCraftingGenericFailure
                 });
                 await Send(player, InstanceProtocol.FailedToApplyCurrencyMessage(error), "0x0018 safehouse currency refused");
