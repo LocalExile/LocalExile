@@ -1111,17 +1111,22 @@ public static partial class Game
     static IReadOnlyDictionary<uint, int> ReuseOrScaleGroundStats(Player player, object? holder, ushort row,
         IReadOnlyDictionary<uint, int> stats, uint statKey, int scaled)
     {
-        if (holder is not null && DebuffsOf.TryGetValue(player, out var set)
-            && ReferenceEquals(set.GameArea, player.Area))
+        if (holder is not null && DebuffsOf.TryGetValue(player, out var set))
         {
-            for (int i = 0; i < set.Active.Count; i++)
+            lock (set)
             {
-                var held = set.Active[i];
-                if (!ReferenceEquals(held.Holder, holder) || held.Row != row) continue;
-                var existing = held.RawHinderStats ?? held.Stats;
-                if (existing.Count == stats.Count && MatchesWithOverride(existing, stats, statKey, scaled))
-                    return existing;
-                break;
+                if (ReferenceEquals(set.GameArea, player.Area))
+                {
+                    for (int i = 0; i < set.Active.Count; i++)
+                    {
+                        var held = set.Active[i];
+                        if (!ReferenceEquals(held.Holder, holder) || held.Row != row) continue;
+                        var existing = held.RawHinderStats ?? held.Stats;
+                        if (existing.Count == stats.Count && MatchesWithOverride(existing, stats, statKey, scaled))
+                            return existing;
+                        break;
+                    }
+                }
             }
         }
         return new Dictionary<uint, int>(stats) { [statKey] = scaled };
