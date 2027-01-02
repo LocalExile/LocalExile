@@ -1145,7 +1145,7 @@ public static partial class Game
             }
             if (matched) return;
             var values = PlayerHexStats(effect, curse, factor);
-            ushort instance = player.NextBuff++;
+            ushort instance = player.Area.Buffs.NextInstance();
             lock (set)
             {
                 int oldIndex = -1;

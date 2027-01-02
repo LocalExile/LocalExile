@@ -323,6 +323,18 @@ public sealed class AreaBuffs(GameArea area)
         set { lock (gate) next = value is 0 or >= MonsterElementalAilments.FirstInstance ? (ushort)1 : value; }
     }
 
+    /// <summary>Atomically returns and advances the area's next buff instance, wrapping back to 1 below
+    /// MonsterElementalAilments.FirstInstance and never returning 0.</summary>
+    public ushort NextInstance()
+    {
+        lock (gate)
+        {
+            ushort taken = next;
+            next = (ushort)(next + 1) >= MonsterElementalAilments.FirstInstance ? (ushort)1 : (ushort)(next + 1);
+            return taken;
+        }
+    }
+
     ushort Take(uint entity)
     {
         // The counter is shared by the whole area. A long-lived buff can survive a full turn.
