@@ -53,6 +53,9 @@ public sealed partial class AbyssEncounter
         public List<Piece> Pieces = [];
         public double? StartedAt;
         public Soul? HostSoul;
+        /// <summary>This arm has used its one chance at the per-soul increase
+        /// (<see cref="State.SoulIncrease"/>).</summary>
+        public bool SoulsScaled;
         /// <summary>When the pit-side piece starts closing: the pit opening + 1 frame [capture 5/5].</summary>
         public double? AdjacentAt;
     }
@@ -169,7 +172,17 @@ public sealed partial class AbyssEncounter
         return _states.GetValue(instance, _ =>
         {
             var saved = instance.ContentState.TryGetValue(SaveKey, out var text) ? JsonSerializer.Deserialize<List<State>>(text, Json) ?? [] : [];
-            foreach (var state in saved) { state.Random = new Random(state.Seed); state.Area = player.Area; Rebind(player, state); state.Snapshot = JsonSerializer.Serialize(state, Json); }
+            foreach (var state in saved)
+            {
+                state.Random = new Random(state.Seed);
+                state.Area = player.Area;
+                Rebind(player, state);
+                // A save from before SoulsScaled: an arm with a host soul or an extra soul slot has had its increase.
+                for (int a = 0; a < state.Arms.Count; a++)
+                    state.Arms[a].SoulsScaled |= state.Arms[a].HostSoul is not null
+                        || state.Slots.Exists(slot => slot.Arm == a && slot.ExtraSoulSpawn);
+                state.Snapshot = JsonSerializer.Serialize(state, Json);
+            }
             return saved;
         });
     }
@@ -692,6 +705,11 @@ public sealed partial class AbyssEncounter
         state.Arms[armIndex].StartedAt ??= state.Now;
         state.Arms[armIndex].HostSoul ??= host.Soul;
         state.Souls++;
+        // [ESTIMATE] "increased Monsters per fed Soul" (Multitudes) is read as each soul's own yield. An arm brings one
+        // batch here however many souls it takes, so the increase is paid on that batch once: paid again by every kill
+        // that fed the arm (beside a still-open part of it, not a fissure monster), the monsters had no upper bound.
+        if (state.Arms[armIndex].SoulsScaled) return;
+        state.Arms[armIndex].SoulsScaled = true;
         int percent = Math.Max(0, state.SoulIncrease);
         if (percent == 0) return;
         int extra = percent / 100;
