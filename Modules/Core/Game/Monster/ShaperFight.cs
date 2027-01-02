@@ -348,6 +348,10 @@ sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : 
         }
     }
 
+    // The Celestial Beam's body action, its three-second degeneration and its art are three clocks. The art outlasts
+    // both: the rotation has to stay blocked through it, or the next skill starts while the beam is still on screen.
+    const double BeamArtSeconds = 3.6, BeamSettleSeconds = 0.2;
+
     /// <summary>Fixes the Celestial Beam's source and aim at cast time, then deals its typed degeneration along that line.</summary>
     async Task Beam(Player player, (int X, int Y) at, double now)
     {
@@ -357,8 +361,13 @@ sealed partial class ShaperFight(uint id, SpawnedMonster boss, Player player) : 
         beamExposure.Clear();
         beamUntil = now + 3;
         beamNextTick = now + 0.6;
+        // The step's `now` may be older than the moment the swing is sent (an earlier await on the tick), so the
+        // deadline is measured from the action's own accepted start, the same clock SwingWith uses.
+        double startedAt = AreaTime(player);
         SwingWith(player, Attack(player, AtlasBosses.CelestialBeamEffect) with { NoContact = true }, AtlasBosses.CelestialBeamEffect);
-        await Effect(player, beamEnd, AtlasBosses.CelestialBeamArt, 3.6, 1.6f);
+        // The swing only kept the boss busy for the action's clip (1-2.5 s); the beam stays up for BeamArtSeconds.
+        busyUntil = Math.Max(busyUntil, startedAt + BeamArtSeconds + BeamSettleSeconds);
+        await Effect(player, beamEnd, AtlasBosses.CelestialBeamArt, BeamArtSeconds, 1.6f);
     }
 
     /// <summary>The slam uses the level 84 or 85 stat set of AtlasBossFlickerSlam.</summary>
