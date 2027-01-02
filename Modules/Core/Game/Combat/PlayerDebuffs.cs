@@ -665,6 +665,8 @@ public static partial class Game
                 if (idx >= 0)
                 {
                     set.Active[idx] = nextCurse;
+                    if (set.ActiveCurses.TryGetValue(debuff.Row, out var cur) && ReferenceEquals(cur, debuff))
+                        set.ActiveCurses[debuff.Row] = nextCurse;
                     changed = true;
                 }
             }
