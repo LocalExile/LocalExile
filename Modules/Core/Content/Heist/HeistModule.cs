@@ -291,10 +291,15 @@ public sealed partial class HeistModule : IModule
             else if (WaypointCatalog.Areas.IsTown(player.Layout.Hash)
                 || HideoutCatalog.ByArea(player.Layout.Hash) is not null)
             {
-                if (player.Closed || player.LeavingArea || Program.OutputEnded(player)
-                    || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance))
-                    return;
-                try { await HeistProgress.SendState(player, reason: "entered town or hideout"); }
+                bool StillPresent() =>
+                    !player.Closed && !player.LeavingArea && !Program.OutputEnded(player)
+                    && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
+                if (!StillPresent()) return;
+                try
+                {
+                    await Program.Send(player, HeistProgress.BuildStatePacket(player),
+                        "0x027c Heist state (entered town or hideout)", still: StillPresent);
+                }
                 catch (Exception ex) when (IsOutputFailure(player, ex)) { }
             }
         });
