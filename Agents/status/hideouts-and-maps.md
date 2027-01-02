@@ -258,7 +258,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   up a stone without socketing it and carrying one from an older save both qualified. A corrupted rare Strand with
   the stone removed granted 16 catch-up points. Repeating the same grant and relogging did not duplicate points.
   Separately, the 10 unique map points count the completed unique maps, capped at 10
-  ([PoEwiki 3.28.0](https://www.poewiki.net/wiki/Version_3.28.0); not checked live).
+  ([PoEwiki 3.28.0](https://www.poewiki.net/wiki/Version_3.28.0)). In 3.29.3d (build 328228), a unique map completed
+  without a bonus added one point, and a catch-up gave 10 points at 10/10 Unique Maps. A save at 10/10 with no points
+  got 10 on relog, and an Altered Distant Memory at 10/10 added none. Not checked: the completion notice lines and
+  any comparison with retail.
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),
