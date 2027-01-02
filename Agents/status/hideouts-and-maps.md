@@ -356,6 +356,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   once on entry. A taken target falls beside its case as contraband to pick up (not checked live). Faustus buys
   secured targets. The Catch unlocks the trinket slot in a Grand Heist.
   Rogue perks scale with the job level (Huck: his highest job) and double on "Rogue Perks are doubled" contracts.
+  Solo, the owner's death in a wing before lockdown drops the contraband; in lockdown it deletes it and loses the wing.
   Rogue gear drops from mission monsters at an ESTIMATED 5% of the currency drop rate (no published figure).
   Whakano sells ten regular contracts and nothing else, at the character's level up to 83, refreshed on level-up.
   Ctrl + click (C→S `0x00fa`) moves a contract into Adiyah's empty contract slot and back (not checked live).
