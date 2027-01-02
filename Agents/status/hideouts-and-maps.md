@@ -236,7 +236,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   over the whole radius, and the 3.29 round rewards by wave.
   Monster loot is held during each fighting round and dropped stacked around the altar on successful completion;
   failed rounds forfeit it.
-  Checked live: trial corpses sink fully, then are removed; the standalone Trialmaster arena is not swept.
+  Checked live: trial corpses sink fully, then are removed. Shared cleanup skips trial-managed corpses and pending
+  final loot, and sweeps non-trial corpses and the standalone Trialmaster arena.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
   through a reload. Probes covered all ten reward categories of 3.29. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
@@ -695,6 +696,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Starting a wave destroys every item on the ground, as the client warns.
   Its arenas use their encounter rules independently of the owner's Atlas preset.
   Scheduled bosses spawn before a scaled wave can award its rewards.
+- Shared area corpse cleanup (`CorpseCleanup.cs`) sweeps every running area every 0.5 s: unusable corpses after
+  2.5 s, usable (and unresolved-metadata) corpses after 12 s (no corpse is evicted mid-sink), and
+  Simulacrum waves clear settled unusable corpses at wave boundaries. The 12 s tier was verified live in `1_1_2` on
+  PoE 3.29.3d DX12; the 2.5 s tier and encounter guards are pending re-verification.
 - Simulacrum waves apply their rolled hit and defence modifiers.
   Wave mods act when a monster effect is behind them (ailments, penetration, area, sap); the rest stay out.
   See [map hits](../docs/game/maps.md#monster-hit-modifiers).

@@ -341,8 +341,8 @@ public sealed partial class DeliriumModule
             fallbackRows: AfflictionRuleset.SimulacrumActiveEnvironmentRow is { } activeEnv ? [activeEnv] : null);
         foreach (var peer in Clients(player)) await WorldOf(peer).RefreshStats();
         foreach (var item in output) await SendGroundItem(player, item.Id, item.Item, null, justDropped: true);
-        foreach (uint id in leftovers)
-            await SendWorldRemoval(player, id, $"0x02bd remove monster 0x{id:x} (Simulacrum wave {wave} over)");
+        await RemoveAreaObjectsBatched(player, player.Instance, player.Area, leftovers,
+            $"Simulacrum wave {wave} over", sendRemaining: true);
         if (wave == SimulacrumRules.Waves && Descendancies.Find("Delirious") is { } bloodline)
             RecordBloodlineDefeat(player, bloodline.Index, Clients(player));
         await PublishStarter(player, run, recreate: true);
