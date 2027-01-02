@@ -1205,7 +1205,7 @@ public static partial class Game
                 if (ElementalOverloadCritLocked(player, SkillCatalog.FirstSkillId, null, playerStats, critical) is { } eoBuff)
                     ProjectilesFor(player).Packet(eoBuff, "elemental overload (default attack)");
                 if (life == 0) { m.Aggro = false; m.Dead = true; CleanupDeadMonsterLocked(player.Area, targetId, m); CollectVaalSoulAtDeathLocked(player, m); }
-                else if (m.Hostile)
+                else if (m.Hostile && !m.EntranceGrace && !m.NonTargetable)
                 {
                     var pos = m.Walk.Position(contactAt);
                     if (!(m.ReturningHome && m.SpawnAnchor != default && Dist(pos, m.SpawnAnchor) > 2.0 * Math.Max(40, m.AggroRange)))
@@ -5300,9 +5300,14 @@ public static partial class Game
         if (allyAt is not null || ownHit == false) cull = cull with { Proxy = true };
         var partHit = hitContact && !dot && !reflected && !m.Invulnerable && damage > totalImpaleBonus
             ? CaptureMonsterPartHit(player, m) : null;
-        (m.Life, bool starts) = dot
-            ? TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats)
-            : TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
+        bool starts;
+        if (dot)
+        {
+            using var _ = new FloorDamageScope(
+                cull.Proxy ? FloorDamageSource.Proxy(player) : FloorDamageSource.Direct(player));
+            (m.Life, starts) = TakeOwnerDamageLocked(player, m, lifeDamage, rampageSource, playerStats);
+        }
+        else (m.Life, starts) = TakeOwnerHitLocked(player, m, lifeDamage, cull, rampageSource, playerStats, cullPlayer);
         if (dot && m.Life == 0) m.Overkill = 0;
         if (!dot && hitContact && damage >= 0)
         {
@@ -5353,7 +5358,7 @@ public static partial class Game
             CleanupDeadMonsterLocked(hitArea, m.ObjectId, m, reapHitOwner);
             CollectVaalSoulAtDeathLocked(player, m);
         }
-        else if (m.Hostile && !m.NonTargetable)
+        else if (m.Hostile && !m.EntranceGrace && !m.NonTargetable)
         {
             if (!dot && (fast is null || fast.MonsterChargeWhenHit)) GainMonsterChargeWhenHitLocked(player, m, hitNow);
             if (m.ReturningHome && m.SpawnAnchor != default

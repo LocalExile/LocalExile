@@ -207,8 +207,12 @@ public static partial class Game
             uint shieldBefore = CaptureMonsterShieldForDotLocked(player.Area, target);
             int lifeDamage = ApplyMonsterDotEnergyShieldLocked(player.Area, target, damage, chaos: false, AreaTime(player));
             bool stageStarts = false;
-            if (lifeDamage > 0) (target.Life, stageStarts) = TakeOwnerDamageLocked(player, target, lifeDamage);
-            target.Aggro = target.Life > 0;
+            if (lifeDamage > 0)
+            {
+                using var _ = new FloorDamageScope(FloorDamageSource.Proxy(player));
+                (target.Life, stageStarts) = TakeOwnerDamageLocked(player, target, lifeDamage);
+            }
+            if (!target.EntranceGrace && !target.NonTargetable) target.Aggro = target.Life > 0;
             if (target.Life == 0)
             {
                 target.Dead = true;

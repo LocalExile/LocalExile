@@ -417,7 +417,8 @@ public sealed class MonsterPoisons
     public bool Add(double now, double perSecond, double seconds, KillLootSupport loot, Player? owner,
         bool preventsLifeRegeneration, bool sourceIsPlayer, bool inflicted)
     {
-        if (!(perSecond > 0) || !(seconds > 0)) return false;
+        if (!double.IsFinite(perSecond) || !(perSecond > 0)
+            || !double.IsFinite(seconds) || !(seconds > 0)) return false;
         double until = now + seconds / expiryRate;
         if (Quantities.HasOverrides)
             until = Quantities.OfDouble("poison_effective_until", until, EffectiveUntilInputs, [now, seconds, expiryRate]);
@@ -539,6 +540,10 @@ public sealed class MonsterPoisons
         cleared = advancedDeath = null; dotDeath = DiedPoisoned = false;
     }
 
+    /// <summary>Discards any lethal-contact snapshot left by <see cref="Advance"/> when the damage did not kill the
+    /// monster (e.g. Energy Shield absorption, non-lethal floor, or invulnerability).</summary>
+    public void ClearAdvancedDeath() => advancedDeath = null;
+
     public void ClearAtDeath(double now, bool poisonDeath = false)
     {
         if (!dotDeath) cleared = (poisonDeath ? advancedDeath : null) ?? cleared ?? CaptureDeath(now, now);
@@ -570,6 +575,7 @@ public sealed class MonsterPoisons
         DegenLootSource Loot, Player? Owner);
     DeathPoison? cleared, advancedDeath;
     public Player? LethalPoisonOwner => advancedDeath?.Owner;
+    public bool HasDeathSnapshot => cleared is not null || advancedDeath is not null || dotDeath;
     public DegenLootSource? DeathLoot => (cleared ?? advancedDeath)?.Loot;
     public double? DeathLootAt => (cleared ?? advancedDeath)?.At;
 
@@ -634,6 +640,26 @@ public sealed class MonsterPoisons
     /// poisons ended (<see cref="ClearAtDeath"/>): a deferred kill callback keeps the state of that death.</summary>
     public (double DamagePerSecond, double Until)? Strongest(double now) =>
         cleared?.Strongest ?? (dotDeath ? null : StrongestOf(active.Where(p => p.From <= now && now < p.Until)));
+
+    /// <summary>As <see cref="Strongest"/>, also reporting the credited poison owner
+    /// (same earliest-stack rule as <see cref="LethalPoisonOwner"/>).</summary>
+    public (double DamagePerSecond, double Until, Player? Owner)? StrongestWithCredit(double now)
+    {
+        if (cleared is { } snapshot)
+            return (snapshot.Strongest.DamagePerSecond, snapshot.Strongest.Until, snapshot.Owner);
+        if (dotDeath) return null;
+        Poison? best = null, first = null;
+        foreach (var p in active)
+        {
+            if (!(p.From <= now && now < p.Until)) continue;
+            if (first is null || p.From < first.Value.From) first = p;
+            if (best is not { } old || p.DamagePerSecond > old.DamagePerSecond
+                || p.DamagePerSecond == old.DamagePerSecond && p.Until > old.Until)
+                best = p;
+        }
+        return best is { } chosen && first is { } source
+            ? (chosen.DamagePerSecond, chosen.Until, source.Owner) : null;
+    }
 
     static (double DamagePerSecond, double Until)? StrongestOf(IEnumerable<Poison> stacks)
     {
