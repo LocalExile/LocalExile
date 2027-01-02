@@ -153,8 +153,23 @@ public static class InstanceProtocol
     /// channel at +0xd0; 0 for us). The client's "network: N ms" is now − oldest unacknowledged send, so without 0x1c it
     /// grows forever. One 0x1c with index 0 per received 0x1b keeps the queue empty.
     /// </summary>
-    public static byte[] Pong(ushort serverDelayMs = 0, ushort ackIndex = 0, uint sideChannel = 0) =>
-        new LoginWriter().U16(PongId).U16(serverDelayMs).U16(ackIndex).U32(sideChannel).ToArray();
+    public static byte[] Pong(ushort serverDelayMs = 0, ushort ackIndex = 0, uint sideChannel = 0)
+    {
+        var buf = new byte[10];
+        WritePong(buf, serverDelayMs, ackIndex, sideChannel);
+        return buf;
+    }
+
+    public static void WritePong(Span<byte> destination, ushort serverDelayMs = 0, ushort ackIndex = 0,
+        uint sideChannel = 0)
+    {
+        if (destination.Length < 10)
+            throw new ArgumentException("Destination must be at least 10 bytes.", nameof(destination));
+        BinaryPrimitives.WriteUInt16BigEndian(destination, PongId);
+        BinaryPrimitives.WriteUInt16BigEndian(destination[2..], serverDelayMs);
+        BinaryPrimitives.WriteUInt16BigEndian(destination[4..], ackIndex);
+        BinaryPrimitives.WriteUInt32BigEndian(destination[6..], sideChannel);
+    }
 
     /// <summary>Encrypted C→S messages whose length is known: 0x1b tick (u8 counter, 4 bytes; 7 in all, sent every
     /// 100–500 ms in state 3 by 0x14214f1d0) and 0x7d area generated (two u32 hashes; 10 in all).</summary>
