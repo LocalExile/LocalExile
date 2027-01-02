@@ -59,9 +59,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Atlas passive tree foundation (2026-10-30): the three saved presets are sent with their node lists and point budget
   (S→C 0x3d); C→S 0x3e/0x3f allocate/refund nodes and save them; `/atlas_tree` opens the tree and
   `/atlas_points <n>` sets the dev budget. Live: with 30 points, three "Map Drop Chance" nodes allocated and the
-  client updated the tree; the presets are saved. The budget now comes from the Atlas's completed maps: one point per
-  map first completed, up to 100 (#382), derived at login/area entry from the saved completed set and awarded on a real
-  completion. A fresh save earns its first map point on its first completion. The server
+  client updated the tree; the presets are saved. The budget now comes from the Atlas's maps: one point per normal
+  map's bonus objective, up to 100 (#382), derived at login/area entry from the saved bonus set and awarded on the
+  completion that meets it. A fresh save earns its first normal map point with its first bonus objective. The server
   holds the Atlas graph (client.db `passive_graph*`, graph `atlas`) and refuses an allocation off the graph, of an
   icon-only node (the masteries), or not touching the start or an allocated node, and a refund that cuts allocated nodes
   off from the start (`AtlasPassives.CanAllocate/CanRefund`; not yet tried live). A save's old nodes are kept
@@ -260,6 +260,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   met its own bonus, announced node by node ([maps](../docs/game/maps.md#in-this-server-today)). In 3.29.3d, picking
   up a stone without socketing it and carrying one from an older save both qualified. A corrupted rare Strand with
   the stone removed granted 16 catch-up points. Repeating the same grant and relogging did not duplicate points.
+  Separately, the 10 unique map points count the completed unique maps, capped at 10
+  ([PoEwiki 3.28.0](https://www.poewiki.net/wiki/Version_3.28.0)). In 3.29.3d (build 328228), a unique map completed
+  without a bonus added one point, and a catch-up gave 10 points at 10/10 Unique Maps. A save at 10/10 with no points
+  got 10 on relog, and an Altered Distant Memory at 10/10 added none. Not checked: the completion notice lines and
+  any comparison with retail.
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),

@@ -170,8 +170,9 @@ instance + 8, so its +0xd068 is +0xd070:
 The Atlas Skill Points panel (`0x1409938b0`) and Kirac's shop (`0x140755a00`) count every +0xd070 node as an Atlas
 Objective (size at +0xd080, out of the `AtlasNode.__col29` rows), so the server puts only `__col29` nodes (the 100
 regular maps) in +0xd070; a unique or Nightmare map there showed "107/100". Unique and Nightmare Maps lines count
-+0xd030 instead (`IsUniqueMap`, `__col36`). The Vault Pass count (0x012a `mapCompletionCount`) sends the same
-`__col29` count, out of `BattlePasses.MapCompletionCount` (100).
++0xd030 instead (`IsUniqueMap`, `__col36`), so the server's unique map points count the completed unique nodes. The
+Vault Pass count (0x012a `mapCompletionCount`) sends the same `__col29` count, out of
+`BattlePasses.MapCompletionCount` (100).
 
 The Atlas module (`AtlasProgress.cs`) saves completed, bonus-completed, Maven-witnessed, Memory Line, and Shaped Region
 state per character. Area entry sends one filled 0x1a3 with the 0x3d presets, before 0x21, followed by 0x1a4 replays

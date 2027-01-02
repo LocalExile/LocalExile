@@ -33,8 +33,9 @@ public sealed class AtlasModule : IModule
     internal const int NightmareMapPoints = 5;
 
     /// <summary>Computes the character's earned Atlas Passive Skill Points from all 3.29 sources:
-    /// normal bonus maps (up to 100) + unique maps (up to <c>GameConstants.NumAtlasPointsFromUniqueMaps</c>, 10)
-    /// + Nightmare T17 maps (up to 5) + consumed Atlas Books of Skill (6 pinnacle × 1 + 3 memory × 2 = 12)
+    /// normal bonus maps (up to 100) + completed unique maps (up to
+    /// <c>GameConstants.NumAtlasPointsFromUniqueMaps</c>, 10) + Nightmare T17 maps (up to 5)
+    /// + consumed Atlas Books of Skill (6 pinnacle × 1 + 3 memory × 2 = 12)
     /// + completed Maven Invitations (up to 11). Each source goes through <see cref="AtlasPointRules.Points"/>.</summary>
     public static int ExpectedAtlasPassivePoints(Player player, ISavedData data) => ExpectedAtlasPassivePoints(player, data, null);
 
@@ -42,12 +43,19 @@ public sealed class AtlasModule : IModule
     internal static int ExpectedAtlasPassivePoints(Player player, ISavedData data, AtlasFeature.AtlasSkillBook? adding)
     {
         var bonus = AtlasProgress.BonusCompleted(data);
+        var completed = AtlasProgress.Completed(data);
         int normal = 0, unique = 0, nightmare = 0;
         foreach (var node in AtlasProgress.Maps)
         {
-            if (!bonus.Contains(node.Id)) continue;
-            if (node.IsNightmareMap) nightmare++;
-            else if (node.IsUniqueMap) unique++;
+            // The client does not count a unique map as an Atlas Objective (HasBonusObjective is false): its Unique
+            // Maps line counts the completed ones (Agents/docs/protocol/21-hideouts.md section 4), also those the
+            // Standard catch-up completed.
+            if (node.IsUniqueMap)
+            {
+                if (completed.Contains(node.Id)) unique++;
+            }
+            else if (!bonus.Contains(node.Id)) continue;
+            else if (node.IsNightmareMap) nightmare++;
             else if (node.HasBonusObjective) normal++;
         }
         int mapPoints = AtlasPointRules.Points(AtlasPointRules.Source.NormalMaps, Math.Min(MapCompletionPoints, normal))
@@ -156,7 +164,7 @@ public sealed class AtlasModule : IModule
                 bool alreadyBonus = bonus || AtlasProgress.BonusCompleted(data).Contains(node.Id);
                 bool witnessed = monster is { } witnessBoss && await MavenWitnessing.OnMapBossKilled(player, peer, witnessBoss, node);
                 witnessedAny |= witnessed;
-                int earned = bonus ? ApplyBonusPoints(peer, data) : 0;
+                int earned = bonus || completed && node.IsUniqueMap ? ApplyBonusPoints(peer, data) : 0;
                 var (tangle, cleansing) = AtlasFeature.PrimordialTrackerCounts(data);
                 try
                 {
@@ -182,7 +190,8 @@ public sealed class AtlasModule : IModule
                         // A bonus objective done on a later run still refreshes the Atlas, repeat completion or not.
                         if (bonus) await AtlasFeature.Refresh(peer);
                     }
-                    if (bonus) await PublishBonusPoints(peer, modPeer, earned, "Atlas bonus objective completed");
+                    if (bonus || earned > 0)
+                        await PublishBonusPoints(peer, modPeer, earned, "Atlas map objective completed");
                     else if (completed) await AtlasFeature.SyncTreeFlags(peer);
                 }
                 // The catch-up is saved after the run's own node is sent (Apply's doc), and also when a send above failed.

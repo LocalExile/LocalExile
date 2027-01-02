@@ -194,10 +194,14 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   node's natural tier gives no bonus objective (3.26.0). Standard catch-up (3.28.0): on permanent leagues, once the
   account has acquired a Voidstone (recorded in its Standard stash on pickup or socketing), completing a node completes every normal and unique map
   node of the same or lower tier (not the Synthesis memory nodes). A run that met its own bonus objective also
-  completes the normal nodes' bonus objectives and grants their points; unique maps are only completed. As in retail
-  3.30 (capture 204225), each node gets its own 0x1a4, after a 0x0018 and the active preset's 0x3d when it brought a
-  point; unique maps come last. Astrolabes and Memory Threads are refused on Nightmare nodes (beyond
-  Voidstones) and unique/fragment nodes with the client's `ItemError` texts.
+  completes the normal nodes' bonus objectives and grants their points; unique maps are only completed, which by
+  itself counts toward the 10 unique map points (1 point per Unique Map completed, up to 10, since 3.28.0:
+  [PoEwiki](https://www.poewiki.net/wiki/Version_3.28.0)). As in retail 3.30 (capture 204225), each node gets its own
+  0x1a4, after a 0x0018 and the active preset's 0x3d when it brought a bonus point; unique maps come last, and the
+  points for the caught-up ones are sent together after the nodes. That is chosen here: the capture's unique nodes
+  have flags 00, so no point mark (bit 0), and whether that account was already at the 10 point cap is not known.
+  Astrolabes and Memory Threads are refused on Nightmare nodes (beyond Voidstones) and unique/fragment nodes with the
+  client's `ItemError` texts.
 - **Vaal Temple Map:** the area places 10 additional Vaal Vessels, each with three normal guard packs (the Vaal
   side-area boss is not summoned); their contents are corrupted. The corruption implicit *"additional Exquisite Vaal
   Vessel"* places one more with rolled `ChestSupporterVaal` daemon mods, and *"Unique Monsters drop Corrupted Items"*

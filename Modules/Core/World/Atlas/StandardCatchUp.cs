@@ -101,7 +101,8 @@ public static class StandardCatchUp
         AtlasProgress.CompleteBonus(data, caught.Where(c => c.Bonus).Select(c => c.Node));
         int before = player.Character.AtlasPassivePoints;
         int earned = AtlasModule.ApplyBonusPoints(player, data);
-        // Only the points these bonus nodes add are tied to a node; owed ones (pending quest or Book points) are not.
+        // Only the points these bonus nodes add are tied to a node; the others (the caught-up unique maps', and owed
+        // quest or Book points) are not.
         int nodePoints = NodePoints(earned, expectedBefore, AtlasModule.ExpectedAtlasPassivePoints(player, data));
         int preset = global::Game.AtlasActivePreset(player), point = 0;
         var bonusDone = AtlasProgress.BonusCompleted(data);
@@ -124,7 +125,8 @@ public static class StandardCatchUp
             await Send(player, message,
                 $"0x01a4 Atlas catch-up: {node.Name} ({node.Id}){(bonus && node.HasBonusObjective ? " + bonus" : "")}");
         }
-        // Points not tied to a caught-up node (pending quest or Book points) go out the usual way, with every preset.
+        // Points no node carried (the caught-up unique maps', and pending quest or Book points) go out the usual way,
+        // with every preset.
         // Otherwise only the active preset was updated, as retail does; a tab switch (SelectPreset) sends
         // that preset's 0x3d with the saved total.
         if (point < earned) await AtlasModule.PublishBonusPoints(player, PlayerOf(player), earned - point, "Atlas catch-up");

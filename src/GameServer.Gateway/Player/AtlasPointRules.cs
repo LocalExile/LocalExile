@@ -9,7 +9,7 @@ public static class AtlasPointRules
     {
         /// <summary>Normal maps with their bonus objective completed: one each, up to 100.</summary>
         NormalMaps,
-        /// <summary>Unique maps with their bonus objective completed: one each, up to 10.</summary>
+        /// <summary>Completed unique maps: one each, up to 10.</summary>
         UniqueMaps,
         /// <summary>Nightmare (tier 17) maps with their bonus objective completed: one each, up to 5.</summary>
         NightmareMaps,
