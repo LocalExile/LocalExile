@@ -60,6 +60,7 @@ public static partial class Game
         var own = LivingLightningGem(player, gem).Stats;
         if (SingleUseCooldown.ForSkill(catalog, Stats, effect, support.Gem.Level,
                 PlayerStatValues(player), own) is not { } plan) return;
+        plan = WithAreaCooldown(player, plan, PlayerStatValues(player));
         if (!LivingLightningCooldowns.TryGetValue(player, out var cooldownState) || cooldownState.Epoch != player.ProjectileEpoch)
         {
             cooldownState = new(player.ProjectileEpoch, new(now, plan.RecoveryRate));

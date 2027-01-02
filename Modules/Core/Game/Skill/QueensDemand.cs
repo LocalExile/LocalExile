@@ -22,6 +22,7 @@ public static partial class Game
     static bool ScheduleQueensDemand(Player player, ushort id, (int X, int Y) aim, int castMs, double start,
         int interruption, Func<bool> actionCurrent)
     {
+        double release = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player, advance: false);
         var parent = SupportedSkill(player, id);
         if (parent.WornGrant is not { EffectId: QueensDemandEffect } grant) return false;
@@ -32,7 +33,6 @@ public static partial class Game
             && SameTriggerSource(parent, SupportedSkill(player, id));
         if (!Current()) return false;
         double seconds = castMs / 1000d;
-        double release = Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
         int repeats = SpellRepeats(player, id, parent.Effect);
         int seals = UnleashSeals(player, id, parent, ProjectileWorldTime(player), spend: true);
         double sealMore = Math.Max(0, 1 + GolemStat(parent.Stats, Stat.SupportSpellRapidFireRepeatUseDamagePlusPctFinal) / 100d);
@@ -182,14 +182,13 @@ public static partial class Game
         uint CreateJudgementVisual((int X, int Y) at, string art, int radius, Func<bool> current)
         {
             uint id = Player.TakeObjectId();
-            var visual = new Visual(id, default);
+            var visual = unremoved[id] = new Visual(id, default, Player.Area);
             (judgementVisuals ??= []).Add(id, visual);
-            Player.TrackProjectileObject(id);
+            visual.Registration = Player.RegisterProjectileObject(id);
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = AreaArtScale(radius, art) };
             Create(id, () =>
             {
-                if (visual.Ended || !current()) return null;
-                visual.Created = true;
+                if (!current() || !visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true, log: $"Judgement effect {art} at {at}");
             return id;
@@ -198,20 +197,12 @@ public static partial class Game
         void RemoveJudgementVisual(uint id)
         {
             if (judgementVisuals is null || !judgementVisuals.Remove(id, out var visual)) return;
-            visual.Ended = true;
-            WorldRecords(id, () => Player.UntrackProjectileObject(id) && visual.Created
-                ? [InstanceProtocol.RemoveObject(id)] : null, remove: true);
+            visual.End();
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(id, visual.Registration) && visual.Created
+                ? [InstanceProtocol.RemoveObject(id)] : null);
         }
 
-        void ClearJudgementVisuals()
-        {
-            if (judgementVisuals is null) return;
-            foreach (var (id, visual) in judgementVisuals)
-            {
-                visual.Ended = true;
-                RetireSkillEffectObject(id);
-            }
-            judgementVisuals.Clear();
-        }
+        // Invalidate retires them from unremoved.
+        void ClearJudgementVisuals() => judgementVisuals?.Clear();
     }
 }

@@ -24,6 +24,8 @@ public static partial class Game
         global::Stat.IntimidateOnHitChanceWithAttacksWhileAtMaximumEnduranceChargesPct,
     ];
 
+    static readonly IReadOnlyDictionary<uint, int> EmptySweepLocal = new Dictionary<uint, int>();
+
     readonly record struct VictimHitOutcome(
         MonsterHit? Applied,
         byte HitCode,
@@ -85,6 +87,15 @@ public static partial class Game
                 state.Overlay.Once?.Add(sid);
             }
     }
+
+    // The helmet enchant's stat names these gems (Stats.BelongsActiveSkillsKey), not Heavy Strike alone.
+    static int HeavyStrikeDoubleDamageChance(string? effectId, IReadOnlyDictionary<uint, int> playerStats) =>
+        effectId is "HeavyStrike" or "HeavyStrikeAltX" or "HeavyStrikeAltY" or "VaalHeavyStrike"
+            ? playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
+
+    static HitRollModifiers WithAddedDoubleDamage(HitRollModifiers rolls, int chance) =>
+        chance == 0 ? rolls : rolls with { DoubleDamageChance = ActorScale.Saturate(
+            (long)rolls.DoubleDamageChance + chance) };
 
     static AreaSweepSnapshot? BuildSweepOffensiveSnapshotLocked(AreaHitExecutionState state, SpawnedMonster firstVictim,
         bool forceArea = false)
@@ -214,13 +225,17 @@ public static partial class Game
             && RandomRolls.Chance(chance, 100, AreaRng(player));
         bool captureHandHits = offInputs is not null && primaryChills != secondChills;
 
+        // A mirage's area hit takes no SkillDamageContext, unlike its projectiles and target-dependent hits.
+        double mirageMore = state.MirageProxy
+            ? CoveredInSpidersMore(playerStats.GetValueOrDefault(global::Stat.CoveredInSpidersDamagePlusPctFinal)) : 1;
+
         DamagePacket Hit(long increased, out SweepHandHits? handHits, bool? burning = null)
         {
             SweepHandHits? capturedHands = null;
             DamagePacket HandHit(SupportedHitInputs inputs) => SupportedHitFrom(
                 burning is bool active ? inputs with
                 { BurningWeaponMeleeBonus = active ? inputs.BurningWeaponMeleeModifier : 0 } : inputs,
-                suppress: !state.MirageProxy, additionalIncreased: increased);
+                suppress: !state.MirageProxy, additionalIncreased: increased).Scale(mirageMore);
             var hit = shield is not null ? HandHit(capturedInputs)
                 : SupportedSwingHit(player, skillId, state.Hand, w =>
                 {
@@ -420,13 +435,12 @@ public static partial class Game
             };
 
         bool hasElusiveCrit = skillStats.GetValueOrDefault(global::Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) != 0;
-        int heavyStrikeDoubleDamage = state.EffectId == "HeavyStrike"
-            ? playerStats.GetValueOrDefault(global::Stat.HeavyStrikeChanceToDealDoubleDamagePct) : 0;
+        int heavyStrikeDoubleDamage = HeavyStrikeDoubleDamageChance(state.EffectId, playerStats);
         Func<uint, int> playerGet = key => playerStats.GetValueOrDefault(key);
         Func<uint, int> skillGet = key => skillStats.GetValueOrDefault(key);
         var sweepBlind = WithWeaponHandBlind(
             BlindHitInput.Capture(playerStats, skillStats, local).WithWeapon(offHandLocal),
-            playerStats, skillStats, overlay.OffHandWeapon);
+            playerStats, skillStats, overlay.OffHandWeapon || state.Hand == AttackHand.Off || offHandLocal is not null);
         double ailmentArea = AilmentArea(playerGet, skillGet, state.Spell);
         var ailmentContext = BuildHitAilmentContext(player, playerStats, skillStats, ailmentSkillStats,
             sweepBlind, weaponWitherChance, state.Spell, skillId, ailmentArea,
@@ -480,8 +494,15 @@ public static partial class Game
                 OnHitChargeBuffStats),
             CritParams = CaptureSweepCritical(player, playerStats, skillStats, state.Spell, state.FinalSpellRepeat),
             CritRequiresShock = playerStats.GetValueOrDefault(global::Stat.CannotCritNonShockedEnemies) != 0,
+            // An off-hand-only splash stuns with the off hand's weapon, not the main hand's.
             SweepStun = CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
-                sweepWeaponClass, skillGet),
+                onlyOff ? bothOff?.ItemClass ?? "" : sweepWeaponClass, skillGet,
+                onlyOff ? bothOff?.LocalSources : local),
+            OffSweepStun = offInputs is not null
+                ? CaptureSweepStun(player, playerStats, skillStats, gem.Effect, isMeleeSkill, state.Spell,
+                    !state.Spell ? (secondSweepWeaponClass ?? "") : null, skillGet,
+                    offHandLocal ?? EmptySweepLocal)
+                : null,
             HitCoreFast = CaptureSweepHitCoreFast(player, playerStats),
             WeaponAttack = weaponAttack,
             ClawAttack = clawAttack,
@@ -686,6 +707,10 @@ public static partial class Game
                 return effective.CannotBeEvaded || m.AttackEvasion.Hits(chance, hitAt, player.AttackAccuracyRandom);
             }
 
+            // A victim whose hit is only the off hand's (main missed, or OffHandSplash) takes the off hand's
+            // local stun reduction; everywhere else the swinging-weapon hit (main) does.
+            var victimSweepStun = !mainHit && snap.OffSweepStun is not null ? snap.OffSweepStun : snap.SweepStun!;
+
             var mainContact = DamagePacket.Empty;
             var offContact = DamagePacket.Empty;
             bool needBlindedForPen = snap.Penetration.FireVsBlinded != 0
@@ -695,6 +720,7 @@ public static partial class Game
             var immolateFire = snap.SweepSpider is not null
                 ? ImmolateAddedFire(player, snap.SweepSpider.Stats, m, hitAt) : default;
             var flame = !state.Spell && !coldSplash && m.HallowingFlameUntil > hitAt && snap.SweepSpider is { Secondary: false } sourceAttack
+                && overlay.FlickerCuts?.Targets.GetValueOrDefault(m)?.Flame is null
                 && (sourceAttack.Raw[DamageType.Physical].Max > 0 || snap.SweepOffSpider?.Raw[DamageType.Physical].Max > 0 || addedPhysical.Max > 0)
                 ? SelectHallowingFlameLocked(m, player, false, hitAt, state.MirageProxy ? state.ProxyActor?.Id : null) : null;
             int flameGain = (int)Math.Round((double)(flame?.Pct ?? 0));
@@ -905,8 +931,7 @@ public static partial class Game
             }
 
             var damageRoll = snap.SweepDamageRoll.Against(m, hitAt);
-            if (snap.HeavyStrikeDoubleDamage != 0)
-                damageRoll = damageRoll with { DoubleDamageChance = ActorScale.Saturate((long)damageRoll.DoubleDamageChance + snap.HeavyStrikeDoubleDamage) };
+            damageRoll = WithAddedDoubleDamage(damageRoll, snap.HeavyStrikeDoubleDamage);
             damageRoll = WithAilmentDoubleDamage(damageRoll, player.Id, m, hitAt, playerStats);
             bool cannotSuppress = snap.CannotSuppressSpell
                 || (snap.MarkedCannotBlockOrSuppress && TargetStateModifiers.CannotBeBlockedOrSuppressed(m, hitAt, player.Id, playerStats, skillStats));
@@ -971,7 +996,11 @@ public static partial class Game
             if (targetHitMore != 1) rolled = rolled.Scale(targetHitMore);
             // Add an eligible Hallowing Flame's damage now, and remove that stack only on an accepted hit.
             double fireBeforeHallow = profile.HandHits is null ? 0 : rolled[DamageType.Fire].Min;
-            var hallowingFlame = state.Spell || coldSplash ? null : flameGain > 0 ? flame : AddHallowingFlameDamageLocked(player, m, ref rolled, at, actor: state.MirageProxy ? state.ProxyActor?.Id : null);
+            var hallowingFlame = state.Spell || coldSplash
+                    || overlay.FlickerCuts?.Targets.GetValueOrDefault(m)?.Flame is not null ? null
+                : flameGain > 0 ? flame
+                : AddHallowingFlameDamageLocked(player, m, ref rolled, at,
+                    actor: state.MirageProxy ? state.ProxyActor?.Id : null);
             double hallowFire = hallowingFlame is null ? 0 : rolled[DamageType.Fire].Min - fireBeforeHallow;
             double decayMore = overlay.DecayMore;
             if (state.Attack && (long)skillStats.GetValueOrDefault(DecayOnHit) + playerStats.GetValueOrDefault(DecayOnHit) > 0)
@@ -1071,7 +1100,7 @@ public static partial class Game
                 if (!overlay.RemoveStunAndKnockback && damage > 0)
                 {
                     var blockedStun = OwnerStunSweep(player, m, damage, mitigated, critical, playerStats, skillStats,
-                        snap.SweepStun!, overlay.OffHandWeapon ? 0 : null, takenRulesDefault ? taken : null)
+                        victimSweepStun, overlay.OffHandWeapon ? 0 : null, takenRulesDefault ? taken : null)
                         with { Blocked = true };
                     long thresholdReduction = overlay.ExtraStunThresholdReduction;
                     if (state.Retaliation)
@@ -1089,7 +1118,9 @@ public static partial class Game
                         MonsterHitChaosDamage(m, mitigated, state.Spell, at, damage, takenRules), at,
                         allyAt: state.ProxyActor?.At, ignoresProximityShield: snap.IgnoresProximityShield,
                         cannotKill: (critical ? snap.CullCritical : snap.CullNormal).PreventsKill(m, at),
-                        byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill);
+                        byMinion: state.MirageProxy, skillStats: skillStats, meleeKill: snap.IsMeleeSkill,
+                        onAccepted: hallowingFlame is null ? null
+                            : HallowConsumeAction(player, m, hallowingFlame, at));
                 var fromPos = state.ProxyActor?.At ?? player.Walk.Position(at);
                 var targetPos = m.Walk.Position(at);
                 return new(null, hitCode, 0, critical, null, null, null, "", "", default, null, StopLoop: false,
@@ -1113,8 +1144,12 @@ public static partial class Game
                     var capturedLeech = snap.Leech!;
                     int capturedDamage = damage;
                     bool cursed = false;
+                    int weaponWither = snap.SweepSpider is { Secondary: true } ? 0 : snap.WeaponWitherChance;
+                    bool weaponChills = snap.PrimaryChills && !snap.SplitChill;
+                    var handChill = profile.HandHits?.TakenFromHand(snap.PrimaryChills, rollRange, baseRoll,
+                        mitigated, fireBeforeHallow, hallowFire);
                     flickerCuts.Add(id, m, damage, chaosDamage, critical, hitCode, critical ? snap.CullCritical : snap.CullNormal,
-                        ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules,
+                        ImpalePhysical(rolled, critical, impaleMultiplier, more), impaleRules, hallowingFlame,
                         (when, part, impaleToken) =>
                         {
                             if (part != CutPart.KillDamaging)
@@ -1125,7 +1160,21 @@ public static partial class Game
                                     ailmentStats, when, AreaRng(player), sourceEffect: gem.Effect,
                                     poison: part == CutPart.Survived ? captured.Poison : default,
                                     sourceSkill: skillId, attackGains: attackGains, projectileDamage: false, projectileFreezeChance: 0,
-                                    meleeStrike: true, resolvesKill: part != CutPart.KillElemental);
+                                    meleeStrike: true, resolvesKill: part != CutPart.KillElemental,
+                                    weaponWitherChance: weaponWither, weaponAllDamageChills: weaponChills,
+                                    maceChillDamage: handChill, blind: snap.SweepBlind, hallowHandledByMelee: true);
+                                // Once a release, from its first cut with a source of Hallowing Flame.
+                                if (!m.Invulnerable && flickerCuts.Targets[m] is { Hallowed: false } wound
+                                    && (ailmentStats?.GetValueOrDefault(
+                                            global::Stat.SupportHallowInflictHallowingFlameOnMeleeHit) > 0
+                                        || ailmentStats?.GetValueOrDefault(
+                                            global::Stat.LocalInflictHallowingFlameOnHit) > 0
+                                        || playerStats.GetValueOrDefault(
+                                            global::Stat.InflictHallowingFlameOnMeleeHitChancePct) > 0))
+                                {
+                                    wound.Hallowed = true;
+                                    HallowOnMeleeHit(player, m, ailmentStats, when, playerStats);
+                                }
                                 if (part != CutPart.Survived) return;
                             }
                             else
@@ -1172,7 +1221,7 @@ public static partial class Game
             else
             {
                 stun = OwnerStunSweep(player, m, MonsterArcticInt(damage, arctic), mitigated, critical, playerStats, skillStats,
-                    snap.SweepStun!, overlay.OffHandWeapon ? 0 : null, takenRulesDefault ? taken : null);
+                    victimSweepStun, overlay.OffHandWeapon ? 0 : null, takenRulesDefault ? taken : null);
                 if (state.RuthlessMelee && state.Ruthless.BaseStunSeconds > 0)
                     stun = stun with { BaseSeconds = state.Ruthless.BaseStunSeconds };
                 long thresholdReduction = overlay.ExtraStunThresholdReduction;
@@ -1368,7 +1417,8 @@ public static partial class Game
                     attackGains: snap.SweepAttackGains,
                     playerHit: state.OwnerContact, attackerSize: state.OwnerContact ? LivingCollision.PlayerSize : 1, ownHit: state.OwnerContact,
                     projectileDamage: false, projectileFreezeChance: 0, glacialFreezeMore: state.GlacialFreezeMore,
-                    weaponWitherChance: snap.WeaponWitherChance, extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
+                    weaponWitherChance: snap.SweepSpider is { Secondary: true } ? 0 : snap.WeaponWitherChance,
+                    extraShockChance: overlay.ExtraShockChance, cascadeBurst: overlay.CascadeBurst,
                     targetLowLifeBeforeHit: targetLowLifeBeforeHit, meleeSplashHit: isSplashVictim,
                     decay: decayMore == 1 ? default : new(DecayActor.Player, More: decayMore),
                     meleeStrike: snap.IsStrikeSkill && !isSplashVictim, witherAttacker: witherAttacker,
@@ -1410,7 +1460,7 @@ public static partial class Game
                         BleedReflected(playerStats), playerOwned: state.OwnerContact, playerStats: playerStats,
                         skillStats: skillStats, cursedBeforeHit: preCursed, physicalHit: physicalBleedHit,
                         attackHit: true, exerted: snap.TotalExertWarcries > 0, impaleToken: impaleToken,
-                        ignitedBleedChance: ignitedBleedChance) is { } cut)
+                        ignitedBleedChance: ignitedBleedChance, spreadOwner: player) is { } cut)
                     (bled, bleedLog) = (cut, BleedingLog(id, m, critical, at));
                 if (victim == 0 && hex is not null)
                 {
@@ -1423,9 +1473,9 @@ public static partial class Game
                 CommitBossStage(player, id, m, at);
                 applied = staged with { StageStarts = false };
             }
-            if (state.MirageProxy && applied is not null && !isSplashVictim)
+            if (state.MirageProxy && applied is not null)
             {
-                ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
+                if (!isSplashVictim) ApplyCorruptingCryExertionLocked(player, state.CriticalRoll, id, m, at);
                 if (!m.Invulnerable && (overlay.Melee ?? snap.IsMeleeSkill))
                     HallowOnMeleeHit(player, m, snap.AilmentSkillStats, at, playerStats, actor: state.ProxyActor?.Id);
             }

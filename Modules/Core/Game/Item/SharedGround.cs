@@ -35,17 +35,24 @@ public static partial class Game
 
     // An item only its player may pick up (a quest item, the start weapon) is theirs alone to see.
     public static Task SendGroundItem(Player player,
-        uint id, WorldItemObject item, string? log, bool justDropped = false)
+        uint id, WorldItemObject item, string? log, bool justDropped = false) =>
+        SendGroundItem(player, id, item, log, justDropped, still: null);
+
+    public static Task SendGroundItem(Player player,
+        uint id, WorldItemObject item, string? log, bool justDropped, Func<bool>? still)
     {
+        if (still is not null && !still()) return Task.CompletedTask;
         if (!ReferenceEquals(player.Instance.Ground.Get(id), item)) return Task.CompletedTask;
         if (InAreaFrame(player) && player.Instance.Ground.Origin(id) is (var by, false))
         {
-            if (by is Player owner && GroundItemPresentation(owner, id, justDropped, item, includeWake: false) is { } create)
+            if (by is Player owner
+                && GroundItemPresentation(owner, id, justDropped, item, includeWake: false) is { } create)
                 ShowGroundItemFor(owner, id, create, log);
             return Task.CompletedTask;
         }
-        return SendWorldCreate(player, id, () => GroundItemPresentation(player, id, justDropped, item, includeWake: false),
-            log, wake: true);
+        return SendWorldCreate(player, id,
+            () => GroundItemPresentation(player, id, justDropped, item, includeWake: false),
+            log, still: still, wake: true);
     }
 
     static void ShowGroundItemFor(Player viewer, uint id, byte[] create, string? log)
@@ -116,8 +123,8 @@ public static partial class Game
         ground.Observe(player);
         if (player.Character.Name is not null)
             ground.Reassign(by => (by is Player earlier
-                && string.Equals(earlier.Character.Name, player.Character.Name, StringComparison.OrdinalIgnoreCase))
-                || (by is string name && string.Equals(name, player.Character.Name, StringComparison.OrdinalIgnoreCase)), player);
+                && Saves.SaveNames.Equals(earlier.Character.Name, player.Character.Name))
+                || (by is string name && Saves.SaveNames.Equals(name, player.Character.Name)), player);
         foreach (var (id, item) in ground.All())
         {
             var (by, shared) = ground.Origin(id);

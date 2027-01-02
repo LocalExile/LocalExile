@@ -58,7 +58,7 @@ public static partial class Game
             && (VaalUse is null || VaalAdmissionCurrent(Player, VaalUse))
             && (ChannelGeneration is not int generation || ChannelCurrent(Player, SkillId, Action, generation));
 
-        public void RecordSpellWindup()
+        public void RecordSpellWindup(string? visualAo = null)
         {
             if (ActionToken is null || Context.LocationInstant) return;
             double now = AreaTime(Player);
@@ -76,7 +76,7 @@ public static partial class Game
                     SpellWindups.AddOrUpdate(Player, new(Action, Player.ActionInterruptionGeneration, Player.ProjectileEpoch,
                         now + duration));
                 double contact = SpellCastMs.Value / 1000d
-                    * Animations.SpellAreaRelease(SkillsFor(Player).ClassFor(Player.Character.ClassRow).AnimatedObject);
+                    * Animations.SpellAreaRelease(visualAo ?? VisualClassFor(Player).AnimatedObject);
                 RecordActiveSkillImmunity(Player, Action, supportedStats, now, duration, contact, Gem.Effect);
             }
             else if (SkillsFor(Player).IsAttack(Gem.Effect))
@@ -161,7 +161,8 @@ public static partial class Game
         state.MomentumTravel = player.Walk.ObserveTravel(AreaTime(player));
         var baseSkill = BaseSupportedSkill(player, skillId);
         if (SkillsFor(player).EffectId(baseSkill.Effect) is TwisterEffect or CatStealthCryEffect or KineticAnomalyEffect
-            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect
+            or ThunderburstEffect or FleshrendEffect or HydrosphereTriggeredEffect
+            or TornadoTriggeredEffect or DeathAuraEffect
             || IsCrucibleWeaponTriggerEffect(SkillsFor(player).EffectId(baseSkill.Effect)))
             return false;
         if (state.ActionToken is not null
@@ -239,13 +240,15 @@ public static partial class Game
         }
         if (SkillsFor(player).EffectId(gem.Effect) == AmbushEffect)
         {
+            string visualAo = VisualClassFor(player).AnimatedObject;
             using var mutation = ProjectileMutation(player, advance: false);
             double now = ProjectileWorldTime(player);
             if (state.CooldownUse is not { Reserved: false } || state.SpellCastMs is not int duration
                 || FindAmbushTarget(player, gem.Effect, state.TargetId, state.To, now) is not { } target)
                 return false;
-            state.RecordSpellWindup();
-            return ScheduleAmbush(player, skillId, gem.Effect, target, duration, state.Action, context.SwingAt, state.Current);
+            state.RecordSpellWindup(visualAo);
+            return ScheduleAmbush(player, skillId, gem.Effect, target, duration, state.Action,
+                context.SwingAt, state.Current, visualAo);
         }
         // A placed cast (trap, mine) looks for its corpse at the trigger point, and a cost paid when the cooldown use was
         // accepted is already spent: both keep the release's own check.
@@ -441,6 +444,13 @@ public static partial class Game
             double duration = ShieldWeapon(player, skillId) is { } shieldWeapon
                 ? SupportedOffHandAttackSeconds(player, skillId, shieldWeapon)
                 : PreBypassOrAttackSeconds(player, skillId, state.Sequence, state.CooldownUse, starting: true);
+            if (!player.Connection.LockstepClient && IsWhirlingBlades(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                var wbLanding = state.ActionToken is not null || state.Context.MovedByCast
+                    ? state.To
+                    : MovementLanding(player, gem.Effect, state.From, state.To, skillId, state.Context.Flags);
+                duration = WhirlingBladesDuration(duration, state.From, wbLanding);
+            }
             double now = state.Context.SwingAt ?? AreaTime(player);
             double next = player.NextAttackAt;
             bool ready = AttackReadyAt(player, now, next, duration);
@@ -590,7 +600,8 @@ public static partial class Game
                         until = (context.SwingAt ?? state.CooldownUse?.Attack?.At ?? activeAt)
                             + GemAttackContactDelay(player, gem.Effect, SupportedAttackSeconds(player, skillId, state.Sequence), out _, out _);
                     else if (!context.LocationInstant)
-                        until = activeAt + duration * Animations.SpellAreaRelease(skills.ClassFor(player.Character.ClassRow).AnimatedObject);
+                        until = activeAt + duration
+                            * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
                     RetaliationWindups.AddOrUpdate(player, new(state.Action, player.ActionInterruptionGeneration,
                         player.ProjectileEpoch, until));
                 }
@@ -926,12 +937,13 @@ public static partial class Game
             var at = context.TriggeredCurrent is null && summon.Family is "RagingSpirit" or "HolyRelic"
                 ? state.From : state.To;
             return await CastSummon(player, skillId, summon, at, state.TargetId, state.RecoveryGeneration, state.TotemPlacementCurrent,
-                plannedCorpse: state.PlannedCorpse);
+                plannedCorpse: state.PlannedCorpse,
+                walkTo: context.TriggeredCurrent is null && summon.Family == "RagingSpirit" ? state.To : null);
         }
         if (gem.Name is not null && !IsTotemSkill(player, skillId) && IsDesecrateEffect(SkillsFor(player).EffectId(gem.Effect)))
             return CompleteSupportedUse(await Desecrate(player, skillId, state.To, state.Current));
         if (gem.Name is not null && IsTotemSkill(player, skillId)
-            && TotemVariety(player, gem.Effect, SupportedSkill(player, skillId).Stats) is { } totem)
+            && TotemVariety(player, skillId, gem.Effect, SupportedSkill(player, skillId).Stats) is { } totem)
         {
             _ = PlaceTotem(player, skillId, gem.Effect, gem.Level, totem,
                 TotemPlacementPoint(player, skillId, state.From, state.To), state.TotemPlacementCurrent,
@@ -979,21 +991,21 @@ public static partial class Game
         if (state.VaalUse is not null && state.SpellCastMs is int novaCast && SkillsFor(player).EffectId(gem.Effect) == VaalIceNovaEffect)
         {
             double releaseAt = (context.SwingAt ?? AreaTime(player)) + novaCast / 1000d
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+                * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalIceNova(gem, state.Sequence, releaseAt,
                 () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
         }
         if (state.VaalUse is not null && state.SpellCastMs is int stormCallCast && SkillsFor(player).EffectId(gem.Effect) == VaalStormCallEffect)
         {
             double releaseAt = (context.SwingAt ?? AreaTime(player)) + stormCallCast / 1000d
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+                * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalStormCall(gem, state.To, state.Sequence, releaseAt,
                 () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
         }
         if (state.VaalUse is not null && state.SpellCastMs is int firestormCast && SkillsFor(player).EffectId(gem.Effect) == VaalFirestormEffect)
         {
             double releaseAt = (context.SwingAt ?? AreaTime(player)) + firestormCast / 1000d
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+                * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             return CompleteSupportedUse(ProjectilesFor(player).ScheduleVaalFirestorm(gem, state.From, state.To, state.Sequence, releaseAt,
                 () => state.Current() && player.ActionInterruptionGeneration == state.RecoveryGeneration, state.VaalUse));
         }

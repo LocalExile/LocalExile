@@ -158,7 +158,6 @@ public static partial class Game
         bool maoKunEncounter = layout.Id == MaoKun.Area && MaoKun.FindRoom(layout.Level?.RoomObjects) is not null;
         bool twilightTemple = layout.Id == TwilightTemple.Area && TwilightTemple.Plan(layout.Level?.RoomObjects).Length > 0;
         var quests = QuestsOf(player);
-        bool useWetlandsFallback = false;
         // A boss a quest brings (an NPC that turns into it, a second form, an object's use: Quests.QuestSpawned) is not
         // placed with the area.
         var vinktar = layout.Id == VinktarSquare.Area ? VinktarSquare.Plan(layout.Level) : null;
@@ -175,7 +174,7 @@ public static partial class Game
             && !(taxEncounter && DeathAndTaxes.IsAvatar(v.Id))
             && !(maoKunEncounter && v.Id == MaoKun.Boss)
             && !(twilightTemple && TwilightTemple.IsBoss(v.Row))
-            && (!quests.QuestSpawned(layout.Id, v.Id) || useWetlandsFallback && v.Id == RyslathaEncounter.Boss);
+            && !quests.QuestSpawned(layout.Id, v.Id);
         // A boss's later form (Abberath2, Shakari2, Malachai's second form, The Depraved Trinity) comes with its fight.
         area = AreaPopulation.LaterForms(area, row => Monsters.Find(row.ToString()) is { } v ? (v.Id, v.Name) : null);
         // Device-recipe phases hold the last WorldAreas boss (Maven's Nucleus, Sirus, Atziri) until the first wave is dead.
@@ -276,13 +275,8 @@ public static partial class Game
                 && Monsters.Find(form.Next) is { } formVariety)
                 laterForms[formVariety.Row] = cell;
         var nests = new List<AreaPopulation.Spawn>();
-        if (layout.Id == RyslathaEncounter.Area && quests.FormsAfter(layout.Id, RyslathaEncounter.Nest).Count > 0)
-        {
-            if (RyslathaEncounter.Place(points, walkable, nests) is { } arena)
-                laterForms[Monsters.Find(RyslathaEncounter.Boss)!.Row] = arena;
-            else
-                useWetlandsFallback = true;
-        }
+        if (layout.Id == RyslathaEncounter.Area)
+            RyslathaEncounter.Place(points, walkable, nests);
         var mapMods = MapModsOf(player);
         var scale = mapMods?.Packs ?? new AreaPopulation.PackScale(Size: 1);
         // Alluring side areas promote normal packs without demoting rare packs or the boss.
@@ -311,9 +305,15 @@ public static partial class Game
         // Dedicated boss subgraphs reached only across a local teleport transition (e.g. Act 1 Warden's Quarters in
         // 1_1_7_2, Merveil's Lair, Vaal Apex, Dominus rooftop): they hold a boss spawn point and zero generic pack
         // points of their own, so scattered packs from the parent floor must not flood into them.
+        // Multi-room / gauntlet wings that host ordinary ground-matched packs (e.g. Act 9 The Rotting Core's
+        // Doedre/Maligaro/Shavronne wings in 2_9_10_2) remain scatterable so their ground-filtered packs spawn.
         var packRoomPoints = (layout.Level?.PackRooms ?? [])
             .SelectMany(r => r.Points)
             .ToList();
+        var requiredPackGrounds = area.Scattered
+            .SelectMany(p => p.Pack.RequiredGrounds)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var tileGrounds = layout.Level?.Grounds;
         var bossOnlySubgraphs = new List<(int X0, int Y0, int X1, int Y1)>();
         if (localTransitions.Count > 0 && layout.Level?.Records is { Count: > 1 } areaRecords)
         {
@@ -328,8 +328,13 @@ public static partial class Game
                     && AreaPopulation.BossPoint(p.Name) is not null);
                 if (!hasBossPoint) continue;
                 bool hasGenericPackPoint = packRoomPoints.Any(p => p.X >= x0 && p.Y >= y0 && p.X < x1 && p.Y < y1);
-                if (!hasGenericPackPoint)
-                    bossOnlySubgraphs.Add((x0, y0, x1, y1));
+                if (hasGenericPackPoint) continue;
+                bool isMultiRoomGauntlet = rec.Rooms.Count > 1 || Math.Max(rec.W, rec.H) >= 5;
+                if (isMultiRoomGauntlet && requiredPackGrounds.Count > 0 && tileGrounds is not null
+                    && SubgraphHasWalkableGround(
+                        tileGrounds, walkable, x0, y0, x1, y1, layout.GridW, layout.GridH, requiredPackGrounds))
+                    continue;
+                bossOnlySubgraphs.Add((x0, y0, x1, y1));
             }
         }
         bool InBossOnlySubgraph(int x, int y)
@@ -379,6 +384,10 @@ public static partial class Game
             // "Area contains no monsters" (Monstrous Treasure; Vaults of Atziri's display_map_no_monsters).
             ordinaryPacks: mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0 && mapMods?.Get(Stat.DisplayMapNoMonsters) is not > 0,
             grounds: layout.Level?.Grounds);
+        // Scatterable only tests pack centres. Filter individual placements before the room adds its
+        // normal guards, preserving the population rolls and positions everywhere outside the camp.
+        if (layout.Id == EarlyActBossPolish.BrokenBridge)
+            EarlyActBossPolish.ReserveKraitynCamp(layout, spawns);
         if (subAreaRecords.Count > 0 && ClientTables.Has("WorldAreas"))
         {
             var worldAreas = ClientTables.Table("WorldAreas");
@@ -436,6 +445,10 @@ public static partial class Game
                 }
             }
         }
+        // The area's own bosses, taken before the map mod passes below. Uniques that map mods add are not twinned,
+        // whether a mod's extra pack brought them (AdditionalSource) or MapStatMonsters.Apply adds them later.
+        List<AreaPopulation.Spawn> ownBosses = mapMods?.Get(Stat.MapSpawnTwoBosses) > 0
+            ? spawns.Where(s => s.Rarity == MonsterRarity.Unique && s.AdditionalSource is null).ToList() : [];
         if (isMapArea) spawns = MapAllflame.ReplacePacks(spawns, mapMods, player.Seed,
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0) && !layout.InFeatureArea(x, y), notes);
         // "Area is inhabited by …" and "Area contains …" map stats (MapInhabitants, AdditionalMonstersFromMapStats).
@@ -445,7 +458,7 @@ public static partial class Game
         if (isMapArea) spawns = MapSynthesisPacks(spawns, mapMods, player.Seed,
             (x, y) => x >= 0 && y >= 0 && x < layout.GridW && y < layout.GridH && layout.WalkableFor(x, y, 0) && !layout.InFeatureArea(x, y));
         // Twinned doubles the area's own bosses, not the shrines' Atlas guards.
-        spawns = WithTwinBosses(spawns, mapMods).ToList();
+        spawns = WithTwinBosses(spawns, mapMods, ownBosses).ToList();
         if (AreaTransitionCatalog.IsVaalSideArea(layout.Hash) && mapMods != null)
             global::VaalSideAreas.Populate(spawns, mapMods, area.Bosses, MapRunOf(player)?.Area.Level ?? 1,
                 player.Seed, layout);
@@ -499,7 +512,9 @@ public static partial class Game
         // Native room placements are kept separate from the area's random pack and WorldAreas boss selection.
         if ((campaignRoom || specialMapRoom) && mapMods?.Get(Stat.MapMonstrousTreasureNoMonsters) is not > 0)
         {
-            bool banditCampHeld = BanditChoices.In(player) is { } bandit && BanditChoices.Held(player, bandit);
+            // Broken Bridge guards wait in the room under entrance grace, including on a return visit.
+            bool omitBanditGuards = BanditChoices.In(player) is { } bandit && bandit != BanditChoices.Kraityn
+                && BanditChoices.Held(player, bandit);
             var preplacedCandidates = placedRooms.Where(r => !trialRooms.Contains(r))
                 .SelectMany(r => r.Points.Where(p => p.Name.StartsWith("Metadata/Monsters/", StringComparison.Ordinal)).Select(p => (Room: r.Path, Point: p)))
                 .Concat(layoutDirectMonsters.Where(d => !trialSet.Contains(d.Room) && !capturedSet.Contains(d.Room)));
@@ -521,7 +536,7 @@ public static partial class Game
                 }
                 else
                 {
-                    if (!IsAllowedCampaignPreplacedMonster(p.Name, banditCampHeld)) continue;
+                    if (!IsAllowedCampaignPreplacedMonster(p.Name, omitBanditGuards)) continue;
                     rarity = MonsterRarity.Normal;
                 }
                 if (Monsters.Find(p.Name) is not { } v || !v.Id.Equals(p.Name, StringComparison.OrdinalIgnoreCase) || !Spawnable(v.Row)) continue;
@@ -569,6 +584,14 @@ public static partial class Game
         "Metadata/Monsters/Malachai/BeastHeartSubArea",
     };
 
+    // The road runs through the hold radius at the Broken Bridge. Only the room's guards
+    // should wait for Kraityn, even when an ordinary pack stands right outside the gate.
+    internal static bool IsBanditCampGuard(BanditChoices.Bandit bandit, SpawnedMonster monster,
+        (int X, int Y) anchor) =>
+        bandit == BanditChoices.Kraityn
+            ? monster.Variety is { } variety && AllowedBanditCampGuards.Contains(variety.Id)
+            : Dist(monster.SpawnAnchor, anchor) <= BanditChoices.CampHoldRadius;
+
     static readonly HashSet<string> AllowedBanditCampGuards = new(StringComparer.OrdinalIgnoreCase)
     {
         "Metadata/Monsters/Bandits/BanditGuardBow",
@@ -605,9 +628,9 @@ public static partial class Game
         },
     };
 
-    static bool IsAllowedCampaignPreplacedMonster(string id, bool banditCampHeld) =>
+    static bool IsAllowedCampaignPreplacedMonster(string id, bool omitBanditGuards) =>
         AllowedCampaignRoomGuards.Contains(id)
-        || (!banditCampHeld && AllowedBanditCampGuards.Contains(id));
+        || (!omitBanditGuards && AllowedBanditCampGuards.Contains(id));
 
     // Multi-room recipe dungeons without same-area TeleportTo transitions: keep unassigned bosses deep, never at arrival.
     static readonly HashSet<string> MultiRoomRecipeAreas = new(StringComparer.OrdinalIgnoreCase)
@@ -616,4 +639,46 @@ public static partial class Game
         "MapAtziri1",
         "MapAtziri2",
     };
+
+    static bool SubgraphHasWalkableGround(
+        GameServer.Data.Terrain.Generation.TileGrounds grounds,
+        Func<int, int, bool> walkable,
+        int x0, int y0, int x1, int y1,
+        int gridW, int gridH,
+        HashSet<string> requiredGrounds)
+    {
+        if (grounds.TileWidth <= 0 || grounds.TileHeight <= 0
+            || grounds.Palette.Length == 0 || gridW <= 0 || gridH <= 0)
+            return false;
+        int cx0 = Math.Clamp(x0, 0, gridW - 1);
+        int cy0 = Math.Clamp(y0, 0, gridH - 1);
+        int cx1 = Math.Clamp(x1 - 1, cx0, gridW - 1);
+        int cy1 = Math.Clamp(y1 - 1, cy0, gridH - 1);
+        int tx0 = Math.Clamp(cx0 / 23, 0, grounds.TileWidth - 1);
+        int ty0 = Math.Clamp(cy0 / 23, 0, grounds.TileHeight - 1);
+        int tx1 = Math.Clamp(cx1 / 23, tx0, grounds.TileWidth - 1);
+        int ty1 = Math.Clamp(cy1 / 23, ty0, grounds.TileHeight - 1);
+        int stride = grounds.TileWidth + 1;
+        for (int ty = ty0; ty <= ty1; ty++)
+            for (int tx = tx0; tx <= tx1; tx++)
+            {
+                bool matches = false;
+                for (int dy = 0; dy <= 1 && !matches; dy++)
+                    for (int dx = 0; dx <= 1 && !matches; dx++)
+                    {
+                        byte idx = grounds.Corners[(ty + dy) * stride + (tx + dx)];
+                        if (idx < grounds.Palette.Length && requiredGrounds.Contains(grounds.Palette[idx]))
+                            matches = true;
+                    }
+                if (!matches) continue;
+                int sx = Math.Clamp(tx * 23 + 11, cx0, cx1);
+                int sy = Math.Clamp(ty * 23 + 11, cy0, cy1);
+                if (walkable(sx, sy)) return true;
+                int px0 = Math.Clamp(tx * 23 + 4, cx0, cx1), px1 = Math.Clamp(tx * 23 + 19, cx0, cx1);
+                int py0 = Math.Clamp(ty * 23 + 4, cy0, cy1), py1 = Math.Clamp(ty * 23 + 19, cy0, cy1);
+                if (walkable(px0, py0) || walkable(px1, py0) || walkable(px0, py1) || walkable(px1, py1))
+                    return true;
+            }
+        return false;
+    }
 }

@@ -42,6 +42,10 @@ public static partial class Game
                     if (ReferenceEquals(was, then)) continue;
                     var changed = ChangedStatPairs(was, then);                                // 6
                     if (changed is null) continue;
+                    // Native 0x141eeddd0 caches the selected soul multiplier (19748/19749, picked by 15801) at
+                    // skill+0xf0; forcing 0x20 updates 0x141eeef80 / the tooltip counter, while VaalSoulInput also
+                    // projects 14270 = 1 when mult <= -100 to clear the separate [Not enough souls] check (#2792).
+                    if (set == 0 && now.VaalResourcesEnabled && HasVaalSoulMultiplierChange(then, changed)) return null;
                     (records ??= []).Add(InstanceEntities.SkillStatsUpdate(player.Id, now.Id, (byte)set, changed));
                 }
             }
@@ -78,6 +82,28 @@ public static partial class Game
                 || x.Source != y.Source || !x.ExtraStatSets.SequenceEqual(y.ExtraStatSets)) return false;
         }
         return true;
+    }
+
+    static bool HasVaalSoulMultiplierChange(IReadOnlyList<(uint Key, int Value)>? stats,
+        List<(uint Stat, int Value)> changed)
+    {
+        bool nonAuraChanged = false, auraChanged = false;
+        for (int i = 0; i < changed.Count; i++)
+        {
+            uint stat = changed[i].Stat;
+            if (stat == VaalSoulCost.Aura) return true;
+            if (stat == VaalSoulCost.NonAuraMultiplier) nonAuraChanged = true;
+            else if (stat == VaalSoulCost.AuraMultiplier) auraChanged = true;
+        }
+        if (!nonAuraChanged && !auraChanged) return false;
+        if (nonAuraChanged && auraChanged) return true;
+        bool aura = false;
+        if (stats is OverlaySkillStats ov)
+            aura = ov.TryGetEffective(VaalSoulCost.Aura, out int v) && v != 0;
+        else if (stats is not null)
+            for (int i = 0; i < stats.Count; i++)
+                if (stats[i].Key == VaalSoulCost.Aura) { aura = stats[i].Value != 0; break; }
+        return aura ? auraChanged : nonAuraChanged;
     }
 
     // The pairs of one stat list whose value changed, ordered by key (null: none). A stat that left the list is cleared

@@ -29,16 +29,17 @@ public static partial class Game
         var candidates = landing ? player.Area.MonstersNear(playerAt, radius, includeNonTargetable: true) : player.Area.Monsters;
         foreach (var (id, m) in candidates)
         {
-            if (m.Dead || m.Life <= 0 || m.Asleep) continue;
+            if (m.Dead || m.Life <= 0 || m.Asleep || LivingCollision.PlayerPassesThrough(m)) continue;
             var at = m.Walk.Position(now);
             if (Dist(at, playerAt) > radius) continue;
             if (landing)
             {
-                if (!m.Hostile || !LivingCollision.Blocks(m) || LivingCollision.PlayerPassesThrough(m)
-                    || m.Walk.Slides || m.Walk.ChargesThrough) continue;
-                // A Positioned correction clears the client's current walk and partial step.
-                // Keep the estimate on that same cell until the next monster order.
-                m.Walk.Teleport(at.X, at.Y, now);
+                if (!m.Hostile || !LivingCollision.Blocks(m)
+                    || (m.Walk.Slides && now < m.Walk.ArrivesAt) || m.Walk.ChargesThrough) continue;
+                // Clear an ordinary walk and partial step with the client. An arrived leap
+                // may still be waiting for contact this frame and has no steps left to clear.
+                if (m.Walk.DisplacementAction is not int action || m.SharedActionGeneration != action)
+                    m.Walk.Teleport(at.X, at.Y, now);
             }
             bytes.AddRange(MonsterPositionCorrection(id, m, at));
         }
@@ -177,21 +178,8 @@ public static partial class Game
             // (0x1406722c0), then 0x141b633f0 stops before the first cell on the line the player cannot stand on. Live
             // 2026-12-08: aims of 44 to 51 cells travelled exactly, 65 and more 55.6, 11 to 20 stretched to 40.
             int variation = SkillsFor(player).BehaviourVariation(effect);
-            int least = variation switch { 1 => 55, 2 => 25, _ => 40 }, most = variation == 2 ? 25 : 55;
-            int dx = aim.X - from.X, dy = aim.Y - from.Y, d2 = dx * dx + dy * dy;
-            float length = MathF.Sqrt(d2);
-            float f = d2 < least * least ? least / length : d2 > most * most ? most / length : 1f;
-            var end = (from.X + (int)MathF.Floor(dx * f + 0.5f), from.Y + (int)MathF.Floor(dy * f + 0.5f));
-            var last = from;
-            bool hasGrid = player.Layout.GridW > 0 && player.Layout.GridH > 0;
-            foreach (var cell in ClientPathfinder.Line(from, end).Skip(1))
-            {
-                if (hasGrid && (cell.X < 0 || cell.Y < 0 || cell.X >= player.Layout.GridW || cell.Y >= player.Layout.GridH
-                    || !player.Layout.WalkableFor(cell.X, cell.Y, LivingCollision.PlayerSize))
-                    || player.Barrier.Contains(cell)) break;
-                last = cell;
-            }
-            return last;
+            var offset = WhirlingBladesOffset(variation, aim.X - from.X, aim.Y - from.Y);
+            return WhirlingBladesPath(player, from, offset).Last();
         }
         var sight = player.Layout.Sight;
         var sightBarrier = player.SightBarrier;
@@ -299,10 +287,24 @@ public static partial class Game
             || !SkillsFor(player).IsMovement(effect) || !player.ProjectileActive(player.ProjectileEpoch)
             || !player.Connection.PlayerSent || player.PlayerLife == 0 || player.Paused || player.Closed || player.LeavingArea
             || player.RageRetired || player.PendingTransfer is not null || InTown(player)
-            || player.Layout.Walkable is not { } walkable || player.Layout.GridW <= 0 || player.Layout.GridH <= 0)
+            || player.Layout.Walkable is null || player.Layout.GridW <= 0 || player.Layout.GridH <= 0)
             return false;
         double now = acceptedAt ?? ProjectileWorldTime(player);
         from = player.Walk.Position(now);
+        return TryDashLandingFrom(player, effect, from, aim, out to, skill, flags);
+    }
+
+    internal static bool TryDashLandingFrom(Player player, int effect, (int X, int Y) from, (int X, int Y) aim,
+        out (int X, int Y) to, ushort skill = 0, ushort flags = 0)
+    {
+        to = default;
+        if (!IsDashMovementEffect(SkillsFor(player).EffectId(effect)) || !SkillsFor(player).IsTravel(effect)
+            || !SkillsFor(player).IsMovement(effect) || !player.ProjectileActive(player.ProjectileEpoch)
+            || !player.Connection.PlayerSent || player.PlayerLife == 0 || player.Paused || player.Closed
+                || player.LeavingArea
+            || player.RageRetired || player.PendingTransfer is not null || InTown(player)
+            || player.Layout.Walkable is not { } walkable || player.Layout.GridW <= 0 || player.Layout.GridH <= 0)
+            return false;
         // Bound the raw client aim before MovementLanding subtracts coordinates or projects the native distance.
         if (aim == from || aim.X < 0 || aim.Y < 0 || aim.X >= player.Layout.GridW || aim.Y >= player.Layout.GridH
             || from.X < 0 || from.Y < 0 || from.X >= player.Layout.GridW || from.Y >= player.Layout.GridH
@@ -314,6 +316,24 @@ public static partial class Game
             return false;
         return !ClientPathfinder.ObjectBlocks(player.Blockers, landing.X, landing.Y,
             LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4);
+    }
+
+    internal static (int X, int Y) DashRepeatAim(AreaLayout layout, (int X, int Y) from, (int X, int Y) origin,
+        (int X, int Y) aim)
+    {
+        long dx = (long)aim.X - origin.X;
+        long dy = (long)aim.Y - origin.Y;
+        if (dx == 0 && dy == 0) return from;
+        int maxX = layout.GridW - 1, maxY = layout.GridH - 1;
+        if (maxX < 0 || maxY < 0) return from;
+        double scale = 1.0;
+        if (from.X + dx < 0) scale = Math.Min(scale, -(double)from.X / dx);
+        else if (from.X + dx > maxX) scale = Math.Min(scale, (double)(maxX - from.X) / dx);
+        if (from.Y + dy < 0) scale = Math.Min(scale, -(double)from.Y / dy);
+        else if (from.Y + dy > maxY) scale = Math.Min(scale, (double)(maxY - from.Y) / dy);
+        if (scale <= 0 || !double.IsFinite(scale)) return from;
+        return (Math.Clamp(from.X + (int)Math.Round(dx * scale), 0, maxX),
+            Math.Clamp(from.Y + (int)Math.Round(dy * scale), 0, maxY));
     }
 
     internal static double FlameDashPointToSegment((int X, int Y) p, (int X, int Y) a, (int X, int Y) b)

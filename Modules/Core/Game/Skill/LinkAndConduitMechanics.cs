@@ -163,13 +163,17 @@ public static partial class Game
         using (ProjectileMutation(recipient))
         {
             var session = ChargesOf(recipient);
-            if (session.Converted(type)) return;
-            var limits = session.Limits(type);
-            int targetCount = Math.Min(limits.Maximum, donorHeld);
-            if (session.Effective(type) >= targetCount) return;
-            double syncedRemaining = Math.Max(session.State.Remaining(type, recipientNow),
-                Math.Min(remaining, limits.DurationMs / 1000.0));
-            session.State.Restore([new(type, targetCount, syncedRemaining * session.State.ExpiryRate)], recipientNow);
+            lock (session.StateGate)
+            {
+                if (session.Converted(type)) return;
+                var limits = session.Limits(type);
+                int targetCount = Math.Min(limits.Maximum, donorHeld);
+                if (session.Effective(type) >= targetCount) return;
+                double syncedRemaining = Math.Max(session.State.Remaining(type, recipientNow),
+                    Math.Min(remaining, limits.DurationMs / 1000.0));
+                session.State.Restore([new(type, targetCount, syncedRemaining * session.State.ExpiryRate)],
+                    recipientNow);
+            }
             if (session.Refresh(recipientNow).CountsChanged)
             {
                 ChargePoolRefreshes.GetOrCreateValue(recipient).Pending = true;
@@ -179,21 +183,24 @@ public static partial class Game
         if (wake) WakeCharges(recipient);
     }
 
+    // Read the pair together, releasing the donor before calling into a recipient.
+    static (int Held, double Expires) LinkedCharge(ChargeSession session, ChargeType type)
+    {
+        lock (session.StateGate) return (session.State.Held(type), session.State.ExpiresAt(type));
+    }
+
     static void SyncPlayerChargeStateLocked(Player donor, Player recipient, ChargeType type, double donorNow)
     {
         if (donor.PlayerLife == 0 || recipient.PlayerLife == 0 || InTown(donor) || InTown(recipient)) return;
-        var donorSession = ChargesOf(donor);
-        int donorHeld = donorSession.State.Held(type);
-        double donorExpires = donorSession.State.ExpiresAt(type);
+        var (donorHeld, donorExpires) = LinkedCharge(ChargesOf(donor), type);
         if (donorHeld > 0 && donorExpires > donorNow)
             RestoreSyncedChargeLocked(recipient, type, donorHeld, donorExpires - donorNow, AreaTime(recipient));
     }
 
     static void SyncPlayerAndFighterChargesLocked(Player owner, GolemState.Golem fighter, ChargeType type, double now)
     {
-        var ownerSession = ChargesOf(owner);
-        int ownerHeld = ownerSession.State.Held(type);
-        if (ownerHeld > 0 && ownerSession.State.ExpiresAt(type) > now)
+        var (ownerHeld, ownerExpires) = LinkedCharge(ChargesOf(owner), type);
+        if (ownerHeld > 0 && ownerExpires > now)
         {
             int fighterHeld = fighter.CombatCharges is { } fc && fc.ExpiresAt(type) > now ? fc.Held(type) : 0;
             if (fighterHeld < ownerHeld) GrantMinionChargeLocked(owner, fighter, type, ownerHeld - fighterHeld, now, shared: true);
@@ -206,8 +213,8 @@ public static partial class Game
     {
         var body = comp.Monster;
         if (body.Dead || body.Life == 0 || !ReferenceEquals(owner.Area.Monsters.GetValueOrDefault(comp.EntityId), body)) return;
-        var ownerSession = ChargesOf(owner);
-        int ownerHeld = ownerSession.State.ExpiresAt(type) > now ? ownerSession.State.Held(type) : 0;
+        var (ownerHeld, ownerExpires) = LinkedCharge(ChargesOf(owner), type);
+        if (!(ownerExpires > now)) ownerHeld = 0;
         int compHeld = 0;
         double compUntil = double.NegativeInfinity;
         if (MonsterCharges.TryGetValue(body, out var state))
@@ -234,8 +241,12 @@ public static partial class Game
         ExpireBeastChargesLocked(owner, beast, now);
         foreach (var type in Charges.Types)
         {
-            if (session.Converted(type)) continue;
-            int held = session.State.ExpiresAt(type) > now ? session.State.Held(type) : 0;
+            int held;
+            lock (session.StateGate)
+            {
+                if (session.Converted(type)) continue;
+                held = session.State.ExpiresAt(type) > now ? session.State.Held(type) : 0;
+            }
             int other = BeastCharges.TryGetValue(beast, out var charges) && charges.ExpiresAt(type) > now
                 ? charges.Held(type) : 0;
             int beastMax = BeastChargeMaximum(owner, beast.Monster.Effects, type);

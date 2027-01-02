@@ -201,7 +201,7 @@ public static partial class Game
             (int X, int Y) from, (int X, int Y) aim, Func<uint, SpawnedMonster, Task<long>> replay, int art)
         {
             var grant = source.Grant;
-            string cls = Player.Character.ClassRow switch
+            string cls = VisualClassRow(Player) switch
             {
                 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar",
             };
@@ -226,7 +226,10 @@ public static partial class Game
             var mirage = new SuspendedMirage(grant, from, aim, variety, skill, replay);
             var waiting = suspendedMirages ??= [];
             waiting.Add(mirage);
-            nextSuspendedMirage = Runtime.Now + ProjectileRuntime.Time(catalog.CooldownMs(grant.Effect, grant.Level) / 1000d);
+            // Time takes finite seconds only; the rate has a floor above 0, and the cap bounds a very slow one.
+            int cooldownMs = catalog.CooldownMs(grant.Effect, grant.Level);
+            nextSuspendedMirage = Runtime.Now + ProjectileRuntime.Time(cooldownMs <= 0 ? 0
+                : Math.Min(1e9, cooldownMs / 1000d / TriggerRecoveryRate(Player, source.Owner)));
             Enqueue(() => SpawnSuspendedMirage(mirage));
             if (waiting.Count == SuspendedMiragesPerRelease)
             {

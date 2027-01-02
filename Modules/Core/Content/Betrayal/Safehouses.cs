@@ -73,7 +73,7 @@ internal static partial class Safehouses
             // No mission in a Mirage (BetrayalEncounter), so no Jun to open the safehouses.
             if (IsRecreatedArea(player)) return Access.NoJun;
             var owner = MapRunOf(player)?.Owner ?? player.Instance.ContentState.GetValueOrDefault("Betrayal.owner");
-            if (!string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            if (!Saves.SaveNames.Equals(owner, CharacterName(player)))
                 return Access.NotOwner;
             if (Current(player) != null || !Investigation.RegisterJun(player)) return Access.NoJun;
             if (!ClientHasQuestFlag(player, BetrayalEncounter.CompleteFlag)) return Access.Locked;

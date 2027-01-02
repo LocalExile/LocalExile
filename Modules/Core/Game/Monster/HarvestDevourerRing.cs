@@ -48,8 +48,10 @@ internal static class HarvestDevourerRing
         int radius = ClientTables.TableOrNull("GeometryAttack")?.Row(453)?.Int("__col6") ?? 15;
         blast = blast with
         {
-            Damage = blast.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
-                GolemData.Skill(skills, Detonation, monster.Level).Stats.GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToChaos))).Round(),
+            Damage = MonsterModEffects.ConvertHit(blast.Damage, new DamageConversion()
+                .AddSkill(DamageType.Physical, DamageType.Chaos,
+                GolemData.Skill(skills, Detonation, monster.Level).Stats
+                    .GetValueOrDefault(Stat.SkillPhysicalDamagePctToConvertToChaos))).Round(),
         };
         double opens = start + seconds + underground;
         bool Present(Player viewer) => ReferenceEquals(viewer.Instance, instance) && MonsterPresent(viewer, id, monster);
@@ -57,7 +59,8 @@ internal static class HarvestDevourerRing
         bool Casting() => MonsterActionCurrent(player, id, monster, action);
         if (!await WaitMonsterActionTime(player, id, monster, action, start + seconds * .50597)) return;
         using var submerged = StagedAttack.Submerge(player, id, monster);
-        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + emerge.Seconds);
+        double emerging = MonsterBuffedSkillSeconds(monster, emerge, emerge.Seconds);
+        monster.BusyUntil = Math.Max(monster.BusyUntil, opens + emerging);
         await SpawnRing(origin, ring.Int("__col8"), 0);
         if (!await WaitMonsterActionTime(player, id, monster, action, opens)) return;
         if (!await SendMonsterAction(player, id, monster, action, () =>
@@ -68,7 +71,7 @@ internal static class HarvestDevourerRing
             return InstanceProtocol.ActionStartedNow(id, end.X, end.Y, end.X, end.Y, emerge.SkillId, sequence,
                 player.MonsterOrderFlags, targetObjectId: 0);
         })) return;
-        if (!await WaitMonsterActionTime(player, id, monster, action, opens + emerge.Seconds * .04533)) return;
+        if (!await WaitMonsterActionTime(player, id, monster, action, opens + emerging * .04533)) return;
         await MonsterAreaHit(player, id, monster, emerge, action, end,
             emerge.AreaRadius * monster.Effects.AreaScaleFactor, sequence);
         await SpawnRing(end, ring.Int("__col7"), Math.PI / Math.Max(1, ring.Int("__col11")));

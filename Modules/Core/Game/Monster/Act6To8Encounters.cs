@@ -225,7 +225,8 @@ internal static class Act6To8Driver
     }
 
     public static bool CanAct(SpawnedMonster boss, double now) =>
-        Alive(boss) && !boss.WorldHidden && now >= boss.BusyUntil && now >= boss.FlinchUntil && MonsterActionFactor(boss, now) > 0;
+        Alive(boss) && !boss.WorldHidden && !boss.Busy(now) && now >= boss.FlinchUntil
+            && MonsterActionFactor(boss, now) > 0;
 
     /// <summary>Sends a native walk action toward <paramref name="goal"/>, stopping at <paramref name="stopRange"/>.</summary>
     public static async Task<bool> MoveToward(Player runner, uint id, SpawnedMonster boss, (int X, int Y) goal, double now,

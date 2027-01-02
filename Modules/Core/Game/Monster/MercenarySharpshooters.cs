@@ -66,7 +66,7 @@ public static partial class Game
             var looks = player.Instance.World.MonsterOrigins.TryGetValue(id, out var saved) ? saved.Object.Equipped : null;
             for (int i = 0; i < count && Current(); i++)
             {
-                var at = SharpshooterPosition(origin, aim, i, count);
+                var at = SharpshooterPosition(origin, aim, i, count, behind: true);
                 uint mirage = await SpawnMonster(player, variety, source.Level, MonsterRarity.Normal, at.X, at.Y,
                     log: false, scripted: true, nonBlocking: true, ownedLooks: looks, ownedSkills: [skill], ownedCurrent: Current,
                     owned: (actor, body) =>

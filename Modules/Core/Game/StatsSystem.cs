@@ -19,6 +19,28 @@ public static partial class Game
         public void Dispose() { if (Player.StatsChanged == mark) Player.StatsChanged = null; }
     }
 
+    static readonly RuleTable<GameArea, System.Collections.Concurrent.ConcurrentDictionary<Player, byte>>
+        ActiveServerDrivenUpdaters = new();
+
+    internal static GameArea? RegisterServerDrivenUpdater(Player player)
+    {
+        var area = player.Frames.Area;
+        if (area is null) return null;
+        ActiveServerDrivenUpdaters.GetOrCreateValue(area)[player] = 0;
+        return area;
+    }
+
+    internal static void UnregisterServerDrivenUpdater(Player player, GameArea? area)
+    {
+        if (area is not null && ActiveServerDrivenUpdaters.TryGetValue(area, out var set))
+            set.TryRemove(player, out _);
+    }
+
+    static bool IsActiveServerDrivenUpdater(Player peer, GameArea area) =>
+        ActiveServerDrivenUpdaters.TryGetValue(area, out var set) && set.ContainsKey(peer)
+        && !peer.HasClient && InstancePresence.IsInGame(peer) && !peer.Connection.WorldOutput.Closed
+        && ReferenceEquals(peer.Frames.Area, area);
+
     static bool UnframedServerDrivenInArea(Player peer, GameArea area, Player[] framed) =>
         !peer.HasClient && InstancePresence.IsInGame(peer) && !peer.Connection.WorldOutput.Closed
         && ReferenceEquals(peer.Frames.Area, area) && Array.IndexOf(framed, peer) < 0;
@@ -40,19 +62,58 @@ public static partial class Game
                 if (peer.Id == e.Entity.Value && UnframedServerDrivenInArea(peer, area, framed))
                     PlayerStatBuffsChanged(peer);
             }
+            if (ActiveServerDrivenUpdaters.TryGetValue(area, out var updaters))
+                foreach (var (peer, _) in updaters)
+                    if (peer.Id == e.Entity.Value && UnframedServerDrivenInArea(peer, area, framed)
+                        && !ReferenceEquals(instance.Player(peer.Id), peer))
+                        PlayerStatBuffsChanged(peer);
         }, source);
+        Dictionary<uint, WeakReference<Player>>? unframed = null;
         area.Systems.Add("stats", AreaPhase.Stats, _ =>
         {
             // Players first, in the order they joined; then server-driven players in this area; then the monsters.
             var framed = frames.Players();
+            // An unframed peer can leave without a connection teardown. Detach its subscription even if a
+            // mod keeps the player alive. A peer joining the frames keeps its own observer.
+            if (unframed is { Count: > 0 })
+                foreach (var (id, weak) in unframed)
+                {
+                    if (weak.TryGetTarget(out var previous) && Array.IndexOf(framed, previous) < 0)
+                    {
+                        if ((ReferenceEquals(instance.Player(id), previous)
+                                || IsActiveServerDrivenUpdater(previous, area))
+                            && !previous.Connection.WorldOutput.Closed && ReferenceEquals(previous.Frames.Area, area))
+                            continue;
+                        area.Buffs.StopObservingRows(id, previous);
+                    }
+                    unframed.Remove(id);
+                }
             for (int i = 0; i < framed.Length; i++) StepPlayerStats(framed[i]);
             var peers = instance.PlayersSnapshot;
             for (int i = 0; i < peers.Length; i++)
             {
                 var peer = peers[i];
-                if (UnframedServerDrivenInArea(peer, area, framed))
-                    StepPlayerStats(peer, area);
+                if (!UnframedServerDrivenInArea(peer, area, framed)) continue;
+                unframed ??= [];
+                if (!unframed.TryGetValue(peer.Id, out var weak) || !weak.TryGetTarget(out var current)
+                    || !ReferenceEquals(current, peer)) unframed[peer.Id] = new(peer);
+                StepPlayerStats(peer, area);
             }
+            if (ActiveServerDrivenUpdaters.TryGetValue(area, out var updaters) && !updaters.IsEmpty)
+                foreach (var (peer, _) in updaters)
+                {
+                    if (!UnframedServerDrivenInArea(peer, area, framed))
+                    {
+                        if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Frames.Area, area))
+                            updaters.TryRemove(peer, out byte _);
+                        continue;
+                    }
+                    if (ReferenceEquals(instance.Player(peer.Id), peer)) continue;
+                    unframed ??= [];
+                    if (!unframed.TryGetValue(peer.Id, out var weak) || !weak.TryGetTarget(out var current)
+                        || !ReferenceEquals(current, peer)) unframed[peer.Id] = new(peer);
+                    StepPlayerStats(peer, area);
+                }
             foreach (var m in monsters.TakeMarked())
             {
                 m.StatsByFrame = true;

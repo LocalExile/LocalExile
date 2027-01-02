@@ -248,6 +248,7 @@ public static partial class Game
         var own = SkillsFor(player).EffectStats(effect, level).ToDictionary(s => s.Item1, s => s.Item2);
         if (SpiritChieftains.LeadershipOf(own) is not { } leadership
             || SingleUseCooldown.ForSkill(SkillsFor(player), Stats, effect, level, stats, own) is not { } plan) return false;
+        plan = WithAreaCooldown(player, plan, stats);
         if (leadership.Minion is not null && !CanHaveMinion(stats, OwnedMinionFamily.Other)) return false;
         int Player(uint key) => stats.GetValueOrDefault(key);
         int Own(uint key) => own.GetValueOrDefault(key);

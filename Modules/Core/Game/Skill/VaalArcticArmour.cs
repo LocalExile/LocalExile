@@ -211,7 +211,7 @@ public static partial class Game
         ClearLinkedPeerFlasks(player);
         EndVaalArcticArmour(player);
         EndVaalRighteousFire(player);
-        ClearEnergyBlade(player);
+        ClearEnergyBlade(player, clearIntent: false);
         ClearAmbush(player);
         ClearConvergence(player);
         ClearRetributionConflux(player);
@@ -244,7 +244,7 @@ public static partial class Game
             foreach (var (player, _) in VaalArcticArmours) EndVaalArcticArmour(player);
             foreach (var (player, state) in VaalRighteousFires) EndVaalRighteousFire(player, state);
             foreach (var (player, _) in SelfBuffs)
-                if (ClearEnergyBlade(player))
+                if (ClearEnergyBlade(player, clearIntent: false))
                 {
                     EnergyBladeChanged(player);
                     _ = PublishEnergyBlade(player);
@@ -254,6 +254,12 @@ public static partial class Game
             foreach (var (player, _) in ShapersPresenceWindows) ClearShapersPresence(player);
             foreach (var (player, _) in AmbushBuffs) ClearAmbush(player);
             ClearAllSteelworms();
+            // A ward granted before frames start uses the projectile clock, with no area timer to cancel.
+            foreach (var (player, state) in SteelStates)
+            {
+                using var mutation = ProjectileMutation(player, advance: false);
+                if (state.WardOwner is { } owner) CancelSteelWards(player.Area, player.Id, state, owner);
+            }
             foreach (var (player, _) in WildSavagery) ClearWildSavagery(player);
             foreach (var (player, _) in InnervationBuffs) ClearInnervation(player);
             foreach (var (player, _) in ShadeFormStates) ClearShadeForm(player);

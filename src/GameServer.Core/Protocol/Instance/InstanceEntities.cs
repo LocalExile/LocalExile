@@ -199,6 +199,30 @@ public static class InstanceEntities
         return w.ToArray();
     }
 
+    /// <summary>
+    /// One buff of a create's Buffs component (reader 0x141e14b30: u16 count, then per buff u16 instance, u8 display state
+    /// (0x1c1's bit5 field, default 2), then the record 0x141e0a210, every field present): u16 BuffDefinitions row, u16
+    /// BuffVisuals row (past the table: none), u32 duration (+inf: no countdown), f32 countdown rate, u16 stacks, u32
+    /// source, u16 source skill, u16 ActionTypes HASH16 then u16 active skill id (0x1c1's bit3 order: the first lands on
+    /// +0x46, which 0x141e0a880 fills from 0x1c1's +0x74), u32 aura filter, u8 aura radius (0: not an aura
+    /// source), a u16 when the row's +0xff bool is set, one u32 per GrantedStats on IsRecovery rows, u32 count + list.
+    /// <para>A buff whose client class hooks the entity's activation (MavenBossStasisVisual, factory 0x1415d2e00, queues
+    /// its look on entity+0x1c8, run once by 0x141ec76b0) shows only when it is in the create: a 0x1c1 after it is too late.</para>
+    /// </summary>
+    public static void CreateBuff(BlobWriter w, ushort instance, byte displayState, ushort row, ushort visual, uint duration,
+        float rate, ushort stacks, uint source, ushort sourceSkill, (ushort Id, ushort Action)? activeSkill, uint auraFilter,
+        byte auraRadius, ushort? u82, IReadOnlyList<uint>? values, IReadOnlyList<uint>? list)
+    {
+        w.U16(instance).U8(displayState).U16(row).U16(visual).U32(duration).F32(rate).U16(stacks).U32(source).U16(sourceSkill)
+            .U16(activeSkill?.Action ?? 0).U16(activeSkill?.Id ?? 0).U32(auraFilter).U8(auraRadius);
+        if (u82 is { } extra) w.U16(extra);
+        if (values is not null)
+            for (int i = 0; i < values.Count; i++) w.U32(values[i]);
+        w.U32((uint)(list?.Count ?? 0));
+        if (list is not null)
+            for (int i = 0; i < list.Count; i++) w.U32(list[i]);
+    }
+
     /// <summary>S→C 0x1c2 (class 0x1435e8418, read 0x141fe65f0): object header, u16 buff instance: the buff ends.</summary>
     public static byte[] RemoveBuff(uint objectId, ushort buffInstance) =>
         new LoginWriter().U16(RemoveBuffId).U32(objectId).U32(0).U16(0).U16(buffInstance).ToArray();
@@ -355,6 +379,12 @@ public static class InstanceEntities
     /// (<c>MinimapIcons.__col3 == 0</c>) icons when a 0x02bd removal follows.</summary>
     public static byte[] HideMinimapIcon(uint entityId, byte componentIndex) =>
         ComponentUpdate(entityId, componentIndex, [0x06]);
+
+    /// <summary>S→C 0x02bc AreaTransition update (slot 20 0x141e60010): flags bit 0 + u8 disabled, applied by the
+    /// component's SetEnabled (0x141e60280) as the create's flags bit 4 (+0xb5) is; see <see
+    /// cref="AreaTransitionObject.Blob(ReadOnlySpan{byte}, bool, bool)"/>.</summary>
+    public static byte[] AreaTransitionDisabled(uint entityId, byte componentIndex, bool disabled) =>
+        ComponentUpdate(entityId, componentIndex, [0x01, disabled ? (byte)1 : (byte)0]);
 
     /// <summary>
     /// S→C 0x2c1 (world group, factory 0x1421cda1c, class 0x1435e81c8, read 0x141fe6dd0; world handler
@@ -1226,7 +1256,14 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
     public byte[] Blob() => Blob(default);
 
     /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present.</summary>
-    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false)
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency = false) =>
+        Blob(magicProperties, allowCurrency, false);
+
+    /// <summary>The serialized ObjectMagicProperties of this instance's transition, if present. <paramref
+    /// name="disabled"/> sets the AreaTransition flags' bit 4 (+0xb5): the client keeps the model but drops the label
+    /// and the click (0x14166eaa0 turns the Targetable component off) and draws no map icon for it
+    /// (0x142191200).</summary>
+    public byte[] Blob(ReadOnlySpan<byte> magicProperties, bool allowCurrency, bool disabled)
     {
         var w = new BlobWriter();
         w.U8(Wake ? (byte)0x02 : (byte)0); // object flags (0x02 wakes on create)
@@ -1260,7 +1297,7 @@ public sealed record AreaTransitionObject(int GridX, int GridY, ushort Destinati
                 // component's debug dump reads (Agents/docs/protocol/08-area-transitions.md §2, §8).
                 case "AreaTransition":
                     // 3.29.3d: bit 5 becomes +0xb6 (0x141e5fe23). The 0x74/0x79 cursor checks it at 0x14011c5a6.
-                    w.U8((byte)((Kind & 0xf) | (allowCurrency ? 0x20 : 0)));
+                    w.U8((byte)((Kind & 0xf) | (disabled ? 0x10 : 0) | (allowCurrency ? 0x20 : 0)));
                     if (Label is uint label) w.U8(1).U32(label); else w.U8(2).U16(DestinationHash16);
                     if (InTown && Kind == 0) w.CompactI(Index);
                     break;
@@ -1320,6 +1357,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
 
     /// <summary>Resolved source flags; absent metadata conservatively writes zero.</summary>
     public MonsterLifeData? LifeData { get; init; }
+    /// <summary>The Buffs component's bytes (count first, <see cref="InstanceEntities.CreateBuff"/>); null writes none.</summary>
+    public byte[]? CreateBuffs { get; init; }
     /// <summary>The current Energy Shield wire snapshot; the authoritative owned-minion value remains its server double.</summary>
     public uint EnergyShield { get; init; }
     /// <summary>The monster's mana pool value written into the Life component (0 by default for existing Core tests;
@@ -1557,7 +1596,8 @@ public sealed record MonsterObject(int GridX, int GridY, uint Life, IReadOnlyLis
                     MagicProperties.Write(w, (byte)Rarity, identified: true, Mods, NameWords, Name);
                     w.U8(0);
                     break;
-                case "Buffs": w.U16(0); break;
+                // The buffs it is made with (AreaBuffs.TakeForCreate), else none.
+                case "Buffs": if (CreateBuffs is { } buffs) w.Bytes(buffs); else w.U16(0); break;
                 // life, mana, energy shield pools (current, reserved, i16, u32, u32), then the flags byte.
                 case "Life": Pool(w, Life); Pool(w, Mana); Pool(w, EnergyShield); w.U8(LifeData?.Flags ?? 0); break;
                 case "Animated":
@@ -2625,6 +2665,11 @@ public sealed record PrimordialAltarObject(
     public const uint Choice2UpsidePrimary = 0x0a00dad4;
     public const uint Choice2UpsideExtra1 = 0x8d2f66e3;
     public const uint Choice2UpsideExtra2 = 0x0bf38232;
+
+    /// <summary>The Memory Altar has its own UI (<c>0x140c9c500</c>), which reads only these two keys: one modifier for
+    /// each half.</summary>
+    public const uint MemoryAltarChoice1 = 0xa65b6ae2;
+    public const uint MemoryAltarChoice2 = 0xde45464e;
 
     public readonly record struct BaseDataEntry(uint KeyHash, uint ModHash32, IReadOnlyList<int> StatValues);
 

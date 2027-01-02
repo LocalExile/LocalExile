@@ -621,7 +621,7 @@ public static class BlightAnointing
     }
 
     static bool CanAnointInteract(Player player) =>
-        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Trade is null && player.Sale is null;
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Trade is null && Volatile.Read(ref player.Sale) is null;
 
     /// <summary>Handles C→S 0x00f4: Ctrl + click between main/expanded inventory and Cassia's anoint window
     /// (<see cref="InputRow"/> row 36 and <see cref="ItemRow"/> row 37).</summary>
@@ -902,6 +902,9 @@ public static class BlightAnointing
         return (null, -1);
     }
 
+    readonly record struct OilExtraction(ItemMoves.Spot UsedSpot, InventoryItem Used, ItemMoves.Spot TargetSpot, InventoryItem Target,
+        InventoryItem? LeftExtractor, byte OilDestRow, List<uint> DestRemoved, List<InventoryItem> DestAdded, Item Extracted);
+
     /// <summary>GameEvents.Packet(0x0071): intercepts Oil Extractor (<c>Action == "extract_oil"</c>) before Items.cs so
     /// corrupted anointed items work cleanly while all other currencies pass through untouched.</summary>
     public static async Task<bool> HandleOilExtractorPacket(Player player, byte[] bytes)
@@ -938,8 +941,7 @@ public static class BlightAnointing
         }
 
         // Re-locate, validate, consume extractor, destroy target, and place extracted oil in one atomic transaction.
-        var outcome = Saves.Atomically<(ItemMoves.Spot UsedSpot, InventoryItem Used, ItemMoves.Spot TargetSpot, InventoryItem Target,
-            InventoryItem? LeftExtractor, byte OilDestRow, List<uint> DestRemoved, List<InventoryItem> DestAdded, Item Extracted)?>(() =>
+        OilExtraction? Extract()
         {
             var (usedSpot, used) = Locate(items, stash, use.InventoryId, use.ItemId);
             var (targetSpot, target) = Locate(items, stash, use.TargetInventoryId, use.TargetId);
@@ -1021,9 +1023,12 @@ public static class BlightAnointing
                 destRemoved.AddRange(stacked.RemovedIds);
                 destAdded.AddRange(stacked.AddedItems);
             }
-            return (usedSpot, used, targetSpot, target, leftExtractor, oilDestRow, destRemoved, destAdded, extracted);
-        });
+            return new(usedSpot, used, targetSpot, target, leftExtractor, oilDestRow, destRemoved, destAdded, extracted);
+        }
 
+        // HoldsItems can consult an NPC window for either row. Keep the session stable through commit.
+        OilExtraction? outcome;
+        lock (player.Npcs) outcome = Saves.Atomically(Extract);
         if (outcome is not { } done)
         {
             if (refusal is { Length: > 0 })

@@ -113,24 +113,9 @@ public static partial class Game
             int radius = SkillRadius(Player, DesecrateBaseRadius, gem.Stats, spell: true, gem.Effect, caster);
             if (damage.DamagePerSecond > 0 && seconds > 0 && radius > 0)
             {
-                Visual? visual = null;
-                if (GroundKindOf("Desecration") is { Art.Length: > 0 } kind)
-                {
-                    uint id = Player.TakeObjectId();
-                    visual = new Visual(id, default);
-                    Player.TrackProjectileObject(id);
-                    float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
-                    var ground = new GroundEffectObject(aim.X, aim.Y, kind.ArtRow, kind.Art, (float)seconds)
-                        { Scale = scale, Team = 0 };
-                    Create(id, () =>
-                    {
-                        if (visual.Ended) return null;
-                        visual.Created = true;
-                        return InstanceEntities.CreateObject(id,
-                            InstanceEntities.ObjectTypeHash(GroundEffectObject.TypePath), ground.Blob());
-                    }, wake: true);
-                }
-                AddDamageGround(Vector(aim), radius, seconds, DamageType.Chaos, damage.DamagePerSecond,
+                var centre = Vector(aim);
+                var visual = CreateDamageGroundVisual(centre, radius, seconds, GroundKindOf("Desecration"));
+                AddDamageGround(centre, radius, seconds, DamageType.Chaos, damage.DamagePerSecond,
                     Runtime.Now, visual, desecrated: true, loot: KillLootSupport.Read(gem.Stats));
             }
         }
@@ -138,7 +123,8 @@ public static partial class Game
 
     static Task<uint> SpawnSkillCorpse(Player player, MonsterCatalog.Variety variety, byte level, (int X, int Y) at,
         Queue<uint> corpses, int maximum, Func<bool> current, MonsterPlacement placement = MonsterPlacement.Proposed,
-        bool spectral = false, int lifePlusPct = 0, uint? summoner = null, bool playerCreated = true)
+        bool spectral = false, int lifePlusPct = 0, uint? summoner = null, bool playerCreated = true,
+        uint? spawnedBy = null)
     {
         var corpseMods = spectral ? SpectralCorpseStats : MonsterModSet.None;
         if (lifePlusPct != 0)
@@ -149,6 +135,7 @@ public static partial class Game
             ownedCurrent: current, owned: (id, corpse) =>
             {
                 corpse.SummonerId = summoner;
+                corpse.SpawnedBy = spawnedBy;
                 corpse.CreatedAsCorpse = corpse.Dead = true;
                 corpse.NoRewards = true;
                 if (playerCreated)

@@ -950,7 +950,9 @@ public static class CurrencyEffects
     /// <summary>Builds the Delve fossil crafting lookup tables once at Gateway startup (<see cref="WorldLoader"/>).</summary>
     public static void LoadGameData() => _delveTables = LoadDelveTables();
 
-    static readonly IReadOnlyDictionary<string, string> EssenceClassColumns = new Dictionary<string, string>
+    /// <summary>The Essences.dat column that holds the modifier an essence guarantees on each item class (the crafter
+    /// catalog reads it too: <see cref="EssenceClasses"/>).</summary>
+    internal static readonly IReadOnlyDictionary<string, string> EssenceClassColumns = new Dictionary<string, string>
     {
         ["Helmet"] = "Helmet_ModsKey", ["Body Armour"] = "BodyArmour_ModsKey",
         ["Boots"] = "Boots_ModsKey", ["Gloves"] = "Gloves_ModsKey", ["Bow"] = "Bow_ModsKey",

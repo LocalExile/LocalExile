@@ -61,7 +61,7 @@ sealed class MonsterAuraEffect : IShrineEffect
             int before = was.MaxLife(100000);
             uint oldLife = monster.MaxLife;
             int after = effects.MaxLife(100000);
-            uint maximum = RebuiltMonsterMaximum(baseline, was, effects);
+            uint maximum = RebuiltMonsterMaximum(baseline, was, effects, monster.LifeConvertedToShield);
             bool last = !Owners.TryGetValue(monster, out var owners) || owners.Count == 0;
             // An external source (Torment, Legion) moved the maximum since the auras did: the memo's baseline is
             // no longer the pre-aura maximum, so it never restores exactly. The ratio is the honest answer;

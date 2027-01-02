@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 using static Game;
@@ -35,7 +36,8 @@ public static class MonsterKits
     }
 
     // These native actions read final speed or area stats derived from the actor's modifiers.
-    internal static bool UsesActorModifiers(int effect) => MonsterBlastRain(effect) || MonsterCombos.GuardConeArrow(effect);
+    internal static bool UsesActorModifiers(int effect) =>
+        MonsterBlastRain(effect) || MonsterCombos.GuardConeArrow(effect) || Game.IsMonsterBladefall(effect);
 
     /// <summary>Pre-resolved on-death skill specification (Porcupine Goliath spine nova, death explosions, chilled/caustic ground, on-death curses).</summary>
     public sealed record DeathSkillSpec(
@@ -80,8 +82,11 @@ public static class MonsterKits
         if (comboParent && MonsterCandidateCues.IsDirectCombo(variety, effect)) return false;
         if (Game.IsAttackHitSpell(catalog, effect) || Game.IsCycloneSpell(catalog, effect) || catalog.CastsOnDeath(effect) || effect != EyeSpawnerFleshCall && BossKits.IsDamageTakenTrigger(catalog, effect)
             || catalog.IsAura(effect) && !MonsterSkills.TemporaryExileAura(effect)
+                && effect != Game.MonsterRejuvenationTotemEffect
             || (BossKits.IsUnsafeGenericTarget(effect) && MonsterSkills.AllyThornsRow(effect) == 0
-                && !MonsterSkills.TargetsMonsterAlly(effect)) || BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
+                && !MonsterSkills.TargetsMonsterAlly(effect))
+            || BossKits.IsMissingContactAnimationPool(catalog, variety, effect)
+            || BossKits.IsMissingTransitionable(variety, effect))
             return true;
         if ((effect != EyeSpawnerFleshCall && catalog.HasType(effect, "Triggered")) || catalog.HasType(effect, "RemoteMined"))
             return true;
@@ -532,6 +537,15 @@ public static class MonsterKits
                 continue;
             }
             if (IsExcludedOrdinaryEffect(catalog, variety, effect, id, comboParent)) continue;
+            // Granted to the client, never chosen: the variety's corpse skill casts it (MonsterSkills.CastOnConsume).
+            if (MonsterSkills.CastOnConsume(catalog, effects, effect))
+            {
+                var triggered = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
+                primaries.Add((5, new MonsterKitSkill(effect, triggered, 0) { ContinuationOnly = true }));
+                continue;
+            }
+            // No consume path takes it (CastOnConsume above found no corpse skill): never an ordinary move.
+            if (MonsterSkills.WaitsForCorpseConsume(catalog, effect)) continue;
 
             if (DefiledExtractorSawblade.Handles(variety, effect))
             {
@@ -566,8 +580,12 @@ public static class MonsterKits
                 int effectLevel = catalog.MaxLevelAt(effect, level);
                 double cooldown = catalog.CooldownMs(effect, effectLevel) / 1000d;
                 var built = BossKits.AttackFor(player, variety, level, effect, 0x4000) with { Effect = effect };
-                if (use.Shape == MonsterSkillShape.Corpse && (built.Summon is not null
-                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level))))
+                // Its name reads as a summon of skeletons; it only stands up bodies that lie there.
+                if (MonsterSkills.IsNecromancerRevive(effect)) built = built with { Summon = null };
+                if (use.Shape == MonsterSkillShape.Corpse && !Game.IsNonPlayerOffering(effect)
+                    && (built.Summon is not null
+                    || (built.Damage.IsZero && !MonsterSkills.HasCorpseExplosionLifeDamage(catalog, effect, level)
+                        && effect != MonsterSkills.RevenantReviveUndead && !MonsterSkills.IsNecromancerRevive(effect))))
                     continue;
 
                 // Ensure signature travel attacks (Shield Charge, Leap Slam, Flicker Strike, Whirling Blades) have
@@ -638,6 +656,11 @@ public static class MonsterKits
                 continue;
             }
 
+            // A delayed spark's cast leaves its daemon's nova (DelayedSparks.cs), so it stays, even when the cast
+            // itself has no hit (the Atlas uber's 7810 has no spell damage). The area shape below keeps it off the
+            // melee path, which returns before that call.
+            bool spark = SparkSummonOf(variety, effect) is not null;
+
             // Shape the skill using BossKits.Shaped (handles traps, totems, summons, projectiles, areas, chains).
             MonsterAttack? shaped;
             if (IsSandwornFrostBlades(variety, effect) || IsOrdinaryMoltenStrike(variety, effect))
@@ -660,13 +683,14 @@ public static class MonsterKits
             else
             {
                 shaped = BossKits.Shaped(player, variety, level, effect, rawAttack);
-                if (shaped is null && rawAttack.Spell && !rawAttack.Damage.IsZero && !catalog.HasType(effect, "ProjectilesFromUser"))
+                if (shaped is null && rawAttack.Spell && (spark || !rawAttack.Damage.IsZero)
+                    && !catalog.HasType(effect, "ProjectilesFromUser"))
                 {
                     // Non-projectile monster spells without an explicit Area tag (e.g. SeaWitchScreech) land as an area hit.
                     shaped = rawAttack with { AreaRadius = 16, Range = Math.Min(variety.AggroRange, 28) };
                 }
             }
-            if (shaped is null || !BossKits.Acts(shaped)) continue;
+            if (shaped is null || !spark && !BossKits.Acts(shaped)) continue;
 
             // Cap unmodified ranged spell reach to on-screen distance (consistent with Monsters.MonsterSpellReach).
             bool selfBurn = SkillCatalog.ActionTypeId(effect) is "RighteousFire" or "InvisibleFire";
@@ -978,6 +1002,10 @@ public static class MonsterKits
                 ground = new("CausticCloud", causticVar, gStats, Math.Max(12, causticKind.ArtCells), dur);
             }
 
+            // A daemon that only lays ground does not also hit: the tick estimated from its damage a minute
+            // is the ground's.
+            if (daemon && ground is not null) attack = attack with { Damage = DamagePacket.Empty };
+
             double radius = shaped?.AreaRadius is > 0 and var sr ? sr
                 : BossKits.AreaRadius(catalog, effect, level) ?? (ground?.Radius ?? 16);
             if (attack.Damage.IsZero && ground is null) continue;
@@ -993,6 +1021,13 @@ public static class MonsterKits
             ? new(parasite.Row, count, Offset: 0, NoRewards: true, CastSeconds: catalog.CastMs(effect) / 1000.0, CooldownSeconds: 0)
             : null;
 
+    static bool CastsOnlyOnDeath(SkillCatalog catalog, MonsterCatalog.Variety variety) =>
+        variety.GrantedEffects?.Any(effect => effect >= 0 && catalog.EffectStats(effect, 1)
+            .Any(stat => stat.Item1 == Stat.SpellOnlyCastableOnDeath && stat.Item2 != 0)) == true;
+
+    public static bool HasDeathDaemon(string? varietyId) => varietyId is not null
+        && DeathDaemons.ContainsKey(varietyId);
+
     /// <summary>Executes all <c>CastsOnDeath</c> skills carried by <paramref name="m"/> (Porcupine Goliath spine nova,
     /// death explosions, chilled/caustic ground, on-death curses) once on death, safely guarded against retired/invalid
     /// states and running on the area clock.</summary>
@@ -1001,39 +1036,67 @@ public static class MonsterKits
         if (m.DeathSkillsTriggered) return;
         m.DeathSkillsTriggered = true;
         if (!CurrentGameWork || player.Closed || player.LeavingArea
-            || !m.Hostile || m.CreatedAsCorpse || m.CorpseConsumed || m.Variety is not { } variety)
+            || !m.Hostile || m.CreatedAsCorpse || m.Variety is not { } variety)
             return;
         // Skip CastsOnDeath on monsters flagged NoRewards when they are retired/boss-phase escapes without a real death.
-        if (BossMods.NoRewards(variety)) return;
+        // A spell_only_castable_on_death spell has no other cast: the skip would leave it never cast.
+        // A type with a death daemon still leaves it: its no-rewards mod says nothing about the daemon.
+        if (BossMods.NoRewards(variety) && !CastsOnlyOnDeath(SkillsFor(player), variety)
+            && !HasDeathDaemon(variety.Id)) return;
+        // A no-reward type let through for its death spell or daemon still leaves none of the altar's grounds.
+        bool altarGrounds = !BossMods.NoRewards(variety);
 
         var instance = player.Instance;
         bool Still() => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, instance);
+        // Read before the first await: a corpse taken by the killing blow, not one used up while the cloud is placed.
+        bool corpseGone = m.CorpseConsumed;
 
-        if (m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
+        // A killing blow that destroys or consumes the corpse does not take the caustic cloud with it.
+        await LeaveDeathGround(Stat.MonsterCausticCloudOnDeathPctMaxDamageToDealPerMinute,
+            Stat.MonsterCausticCloudOnDeathBaseAreaOfEffectRadius, "CausticCloud", Stat.BaseChaosDamageTakenPerMinute);
+        // Nor the Tarred Ground of the tar on death mod, which only slows.
+        if (altarGrounds && Still()
+            && m.Effects[Stat.MonsterGroundTarOnDeathBaseAreaOfEffectRadius] is > 0 and var tarRadius
+            && m.Effects[Stat.MonsterGroundTarOnDeathMonvementSpeedPluspercent] is not 0 and var tarSlow
+            && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var tarMs
+            && GroundKindOf("Tar") is { } tar)
+            await PlaceHostileGround(player, id, tar,
+                new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = tarSlow }, at, tarRadius,
+                tarMs / 1000d);
+        if (corpseGone || !Still()) return;
+
+        if (altarGrounds && m.Effects[Stat.PrimordialAltarChilledGroundOnDeathPct] is > 0 and var chilledChance
             && RandomRolls.Chance(chilledChance, 100, AreaRng(player))
             && GroundKindOf("Ice") is { ArtCells: > 0 } ice)
             await PlaceHostileGround(player, id, ice,
                 new Dictionary<uint, int> { [Stat.ActionSpeedMinusPctFromChill] = 10 }, at, ice.ArtCells, 3);
 
         if (!Still()) return;
-        if (m.Effects[Stat.ShockedGroundOnDeathPct] is > 0 and var shockedChance
+        if (altarGrounds && m.Effects[Stat.ShockedGroundOnDeathPct] is > 0 and var shockedChance
             && RandomRolls.Chance(shockedChance, 100, AreaRng(player))
             && GroundKindOf("Lightning") is { ArtCells: > 0 } lightning)
             await PlaceHostileGround(player, id, lightning,
                 new Dictionary<uint, int> { [Stat.BaseDamageTakenPlusPctFromShock] = 15 }, at, lightning.ArtCells, 3);
 
-        if (!Still()) return;
-        if (m.Effects[Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute] is > 0 and var rate
-            && m.Effects[Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius] is > 0 and var fireRadius
-            && m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is > 0 and var fireMs
-            && GroundKindOf("Fire") is { } fireGround && m.Attack is { } baseAttack)
+        // Burning and Caustic Ground on death: the mod's damage is a share of the monster's maximum hit.
+        async Task LeaveDeathGround(uint rateStat, uint radiusStat, string type, uint takenStat)
         {
-            int damagePerMinute = (int)Math.Clamp(baseAttack.Damage.MaxTotal * rate / 100, 0, int.MaxValue);
+            // A no-reward type leaves no burning or caustic ground from its mods.
+            if (BossMods.NoRewards(variety)) return;
+            if (!Still() || m.Effects[rateStat] is not (> 0 and var rate)
+                || m.Effects[radiusStat] is not (> 0 and var radius)
+                || m.Effects[Stat.MonsterGroundEffectOnDeathBaseDurationMs] is not (> 0 and var ms)
+                || GroundKindOf(type) is not { } ground || m.Attack is not { } baseAttack)
+                return;
+            int damagePerMinute = (int)Math.Clamp(Game.WithFightDamage(m, baseAttack.Damage).MaxTotal * rate / 100,
+                0, int.MaxValue);
             if (damagePerMinute > 0)
-                await PlaceHostileGround(player, id, fireGround,
-                    new Dictionary<uint, int> { [Stat.BaseFireDamageTakenPerMinute] = damagePerMinute },
-                    at, fireRadius, fireMs / 1000d);
+                await PlaceHostileGround(player, id, ground,
+                    new Dictionary<uint, int> { [takenStat] = damagePerMinute }, at, radius, ms / 1000d);
         }
+
+        await LeaveDeathGround(Stat.MonsterGroundFireOnDeathPctMaxDamageToDealPerMinute,
+            Stat.MonsterGroundFireOnDeathBaseAreaOfEffectRadius, "Fire", Stat.BaseFireDamageTakenPerMinute);
 
         if (variety.Row == 10658)
             await LaunchPitWalkerDeathMortar(player, id, m, at);
@@ -1062,8 +1125,10 @@ public static class MonsterKits
                     for (int i = 0; i < summon.Count && Still(); i++)
                     {
                         var place = swarm ? CampaignBossHelpers.RingSpot(player, at, startAngle + i * Math.Tau / summon.Count, 4 + i % 5) : at;
-                        await SpawnMonster(player, summoned, m.Level, MonsterRarity.Normal, place.X, place.Y,
-                            alone: true, ownedAdmission: Still, owned: (_, child) => child.NoRewards = summon.NoRewards);
+                        // The source is set at admission: a buried body gets no owned callback.
+                        await SpawnPackMonster(0, player, summoned, m.Level, MonsterRarity.Normal, place.X, place.Y,
+                            alone: true, ownedAdmission: Still, onAdmission: (_, child) => child.SpawnedBy = id,
+                            owned: (_, child) => child.NoRewards = summon.NoRewards);
                     }
                 }
                 continue;
@@ -1078,12 +1143,23 @@ public static class MonsterKits
             {
                 double curseRadius = spec.AreaRadius * m.Effects.AreaScaleFactor;
                 var curseStats = MonsterSkills.CursePlayerStats(curse.Stats);
-                double now = AreaTime(player);
                 foreach (var peer in player.Frames.Players())
                 {
-                    if (peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
-                    if (Dist(at, peer.Walk.Position(now)) <= curseRadius)
-                        await AddPlayerDebuff(peer, curse.BuffRow, id, curseStats, curse.Seconds);
+                    // A reload while an earlier application was awaited retires these rules.
+                    if (!CurrentGameRules) break;
+                    // One who moved on while an earlier application was awaited is left alone.
+                    if (!ReferenceEquals(peer.Instance, instance)
+                        || peer.Closed || peer.LeavingArea || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+                    // Where the peer is now, not where it was when the first application of this curse began: an
+                    // awaited application earlier in the loop lets it walk out of the radius.
+                    if (Dist(at, peer.Walk.Position(AreaTime(peer))) > curseRadius) continue;
+                    try { await AddPlayerDebuff(peer, curse.BuffRow, id, curseStats, curse.Seconds); }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.WriteLine(
+                            $"[monsters] on-death curse 0x{id:x} on {CharacterName(peer)}" +
+                            $" failed: {ServerLog.Describe(ex)}");
+                    }
                 }
                 continue;
             }
@@ -1113,7 +1189,19 @@ public static class MonsterKits
                 {
                     foreach (var peer in player.Frames.Players())
                         if (Still() && ReferenceEquals(peer.Instance, instance) && !peer.Closed && !peer.LeavingArea)
-                            await LeaveSkillGround(peer, id, attack with { Ground = cloud with { Radius = scaledRadius } }, at);
+                        {
+                            try
+                            {
+                                await LeaveSkillGround(peer, id,
+                                    attack with { Ground = cloud with { Radius = scaledRadius } }, at);
+                            }
+                            catch (Exception ex) when (ex is not OperationCanceledException)
+                            {
+                                Console.WriteLine(
+                                    $"[monsters] on-death cloud 0x{id:x} for {CharacterName(peer)}" +
+                                    $" failed: {ServerLog.Describe(ex)}");
+                            }
+                        }
                     continue;
                 }
                 await MonsterDetachedAreaHit(player, id, m, attack, at, scaledRadius, seq, Still);
@@ -1172,6 +1260,7 @@ public static class MonsterKits
     public static void GrantKinDeathChargesLocked(GameArea area, uint deadId, SpawnedMonster dead, double now, Player? killer)
     {
         Game.MonsterDeathRulesLocked(area, deadId, dead, killer, now);
+        Game.MonsterSoulEaterDeathLocked(area, deadId, dead, now);
         if (dead.Hostile && killer is not null)
         {
             var deathAt = dead.Walk.Position(now);

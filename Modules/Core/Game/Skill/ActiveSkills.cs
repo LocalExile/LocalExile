@@ -229,7 +229,7 @@ public static partial class Game
                 graph.MarkRule(area);
                 graph.MarkRule(timing);
             }
-            // The map's cooldown mod (WithMapCooldown) is the area's, not a stat.
+            // The map's cooldown mod (MapCooldownRateFactor) is the area's, not a stat.
             var mods = MapModsOf(owner);
             if (!ReferenceEquals(mods, mapMods)) { mapMods = mods; graph.MarkRule(cooldown); }
             if ((Supported.Stats.GetValueOrDefault(Stat.CooldownRecoveryRatePlusPctPer100Ward) != 0
@@ -488,8 +488,10 @@ public static partial class Game
         if (!FrameStatsOf.TryGetValue(player, out var frame) || !frame.ByFrame || frame.Graph is not { } graph || build.Gems is null) return;
         var items = ItemsOf(player);
         var validity = DynamicValidityOf(player, dynamic);
-        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items, items.Changes, items.GemContent, GameHooks.SkillHooksRevision,
-            build.Gems, new(build.Supported), [.. final], dynamic, dynamicRevision, validity));
+        ActiveSkillSets.AddOrUpdate(player, new ActiveSkillSet(graph.Values, GemEligibility.Of(player), items,
+            items.Changes, items.GemContent, GameHooks.SkillHooksRevision,
+            build.Gems, build.Supported.Count > 0 ? new(build.Supported) : [], [.. final], dynamic, dynamicRevision,
+            validity));
     }
 
     // A cached skill set whose timed dynamic validity passed is revalidated in the next Stats phase.

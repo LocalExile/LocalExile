@@ -414,7 +414,10 @@ public static partial class Game
         AddCorpsewalkerStats(player, sources);
         AddFragileRegrowthStats(player, sources);
         int beforeOnslaughtBonus = sources.GetValueOrDefault(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught);
-        sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, WithQuestStatsInPlace(player, WithWardBreak(player, WithFortification(player, WithChargesInPlace(player, WithSupportGemBuffs(player, sources))), equipment, inactive))));
+        sources = GameHooks.ApplyBeforeCharges(player, WithSupportGemBuffs(player, sources));
+        sources = WithFortification(player, WithChargesInPlace(player, sources));
+        sources = WithQuestStatsInPlace(player, WithWardBreak(player, sources, equipment, inactive));
+        sources = WithLinks(player, GameEvents.WithPlayerStatSources(player, sources));
         if (sources.GetValueOrDefault(Stat.AttackCastAndMovementSpeedPlusPctDuringOnslaught) - beforeOnslaughtBonus is int addedOnslaughtBonus and not 0
             && player.StatSourcesCache?.Key.Flags?.GetValueOrDefault("_while_have_onslaught") == true)
         {
@@ -435,7 +438,7 @@ public static partial class Game
             sources[Stat.BaseMovementVelocityPlusPct] = ActorScale.Saturate((long)sources.GetValueOrDefault(Stat.BaseMovementVelocityPlusPct)
                 + Math.Min(50L, (long)sources.GetValueOrDefault(Stat.NumberOfNearbyEnemies) * cappedPerEnemy));
         // The stat buffs on the player's entity in its area (AreaStatBuffs): sources like any other, so the pools have them.
-        if (player.Frames.Area is { } statArea) statArea.AddStatBuffs(new EntityId(player.Id), sources);
+        if (player.Frames.Area is { } statArea) statArea.AddPlayerStatBuffs(player, sources);
         AddAugyreResoluteTechniqueDamage(sources);
         AddWarcryStats(player, sources);
         sources = WithSummonBuffs(player, sources);
@@ -699,7 +702,9 @@ public static partial class Game
         var nodeStats = new Dictionary<ushort, IReadOnlyList<(uint Key, int Value)>>();
         foreach (ushort node in nodes)
             if (tree.Find(node) is { } passive)
-                nodeStats[node] = passive.IsAscendancy && selectedDefinition is not null
+                // Descendancy nodes (Bloodlines / Wildwood) belong to the second ascendancy layer,
+                // not the main ascendancy policy.
+                nodeStats[node] = passive.IsAscendancy && passive.DescendancyKey == 0 && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, node, passive.Stats) : passive.Stats;
         // A jewel that "Allocates" a node adds that node's own stats while socketed (JewelAllocatedPassives). Radius and
         // timeless jewels below still read only the allocated tree, so these nodes are not transformed again.
@@ -749,7 +754,7 @@ public static partial class Game
                         && tree.Find(granted) is { IsAscendancy: true } grantedPassive)
                         // The granted notable replaces this node's stats, so it goes through the same ascendancy
                         // policy as a normally allocated ascendancy node (per-node choices included).
-                        tattooStats = selectedDefinition is not null
+                        tattooStats = grantedPassive.DescendancyKey == 0 && selectedDefinition is not null
                             ? AscendancyPolicies.NodeStats(player, selectedDefinition, granted, grantedPassive.Stats)
                             : grantedPassive.Stats;
                     if (tattooStats is null) continue;
@@ -809,7 +814,7 @@ public static partial class Game
             && tree.Find(forbidden) is { IsAscendancy: true } forbiddenPassive)
         {
             forbiddenGranted = forbidden;
-            forbiddenStats = selectedDefinition is not null
+            forbiddenStats = forbiddenPassive.DescendancyKey == 0 && selectedDefinition is not null
                 ? AscendancyPolicies.NodeStats(player, selectedDefinition, forbidden, forbiddenPassive.Stats) : forbiddenPassive.Stats;
         }
         // Chieftain Ngamahu, Flame's Advance: non-unique jewels in tree sockets transform non-fire damage types on allocated
@@ -1274,10 +1279,14 @@ public static partial class Game
                 c.Dexterity + (player.God ? 1000 : 0), c.Intelligence + (player.God ? 1000 : 0));
             var equipmentValues = EquipmentConditionValues(equipment, catalog, activeItems);
             var itemFlags = QualifiedEquipmentItemFlags(conditionFlags, equipment, catalog, activeItems);
+            bool hasHollowPalmKeystone = raw.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0
+                || passives.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0;
+            bool unencumbered = false;
             WeaponProfile weapons;
             if (activeItems is null)
             {
                 weapons = WeaponProfileFor(player);
+                unencumbered = hasHollowPalmKeystone && weapons.Unarmed && IsUnencumberedSlots(player);
             }
             else
             {
@@ -1297,10 +1306,10 @@ public static partial class Game
                 weapons = WeaponProfileFrom(
                     row => WeaponProfileRow(player, row, inv.Items(row)),
                     SolvedInactive, catalog, activeSet: true, () => false);
+                if (hasHollowPalmKeystone && weapons.Unarmed)
+                    unencumbered = IsUnencumberedSlots(equipment, SolvedInactive);
             }
-            weapons = weapons.WithHollowPalm(
-                raw.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding) != 0
-                || raw.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0 && IsUnencumberedSlots(player));
+            weapons = weapons.WithHollowPalm(hasHollowPalmKeystone && unencumbered);
             bool offHandEmpty = equipment.All(e => e.Row != PlayerInventories.Offhand1);
             bool axe = weapons.Axe;
             var rings = ConditionalRings(equipment, activeItems, catalog.Mods);
@@ -1333,12 +1342,13 @@ public static partial class Game
                 if (allocated.Contains(graphId) || graphId == forbiddenGranted
                     || tree.Find(graphId) is not { } passive)
                     continue;
-                if (passive.IsAscendancy && !ascLoaded)
+                bool mainAscendancy = passive.IsAscendancy && passive.DescendancyKey == 0;
+                if (mainAscendancy && !ascLoaded)
                 {
                     ascLoaded = true;
                     ascDef = player.Character.MainAscendancy.Selection is { } sel ? Ascendancies.Find(sel) : null;
                 }
-                var stats = passive.IsAscendancy && ascDef is not null
+                var stats = mainAscendancy && ascDef is not null
                     ? AscendancyPolicies.NodeStats(player, ascDef, graphId, passive.Stats) : passive.Stats;
                 foreach (var (key, value) in stats)
                     if (AttributeModifiers.IsInput(key))
@@ -1517,7 +1527,7 @@ public static partial class Game
                 if (allocated.Contains(graphId) || graphId == forbiddenGranted
                     || anointedNodes.Contains(graphId) || tree.Find(graphId) is not { } passive)
                     continue;
-                var stats = passive.IsAscendancy && selectedDefinition is not null
+                var stats = passive.IsAscendancy && passive.DescendancyKey == 0 && selectedDefinition is not null
                     ? AscendancyPolicies.NodeStats(player, selectedDefinition, graphId, passive.Stats) : passive.Stats;
                 foreach (var (key, value) in stats)
                     passives[key] = ActorScale.Add(key, passives.GetValueOrDefault(key), value);
@@ -1542,6 +1552,7 @@ public static partial class Game
                 }
             }
         }
+        GameEvents.AddPlayerModifiers(player, passives);
         var rawAttributes = RawAttributes(active, forbiddenGranted, extraPassives);
         // Qualification for this exact build is now known. Re-evaluate reservation-only conditions from that active set,
         // so an item's first action after a requirement change cannot use the previous inactive cache.
@@ -1691,7 +1702,10 @@ public static partial class Game
         ApplyJewelRound5Sources(sources, rawAttributes, sourcesKey.Nodes, tree,
             HasJewelRound5WeaponStanceStat(sources)
                 ? WeaponProfileFrom(row => WeaponProfileRow(player, row, items.Items(row)),
-                inactive.Contains, catalog, activeSet: true, () => false) : null);
+                    inactive.Contains, catalog, activeSet: true, () => false)
+                    .WithHollowPalm(sources.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0
+                        && IsUnencumberedSlots(equipment, inactive.Contains))
+                : null);
         // Per-empty-socket modifiers (The Untouched Soul: Red -> Life, Green -> Accuracy, Blue -> Mana,
         // White -> All Elemental Resistances) multiply by empty sockets on genuine active equipped items.
         EmptySocketPools.Apply(equippedActive, sources);
@@ -2770,7 +2784,8 @@ public static partial class Game
                 if (cached.HasConditionalOnslaught) return -2;
                 if (!alive || !activeOwner) return 0;
                 if (cached.HasBaseOnslaught) return 1;
-                if ((player.Frames.Area?.StatBuffValue(new EntityId(player.Id), Stat.BaseShouldHaveOnslaughtFromStat) ?? 0) != 0)
+                if (player.Frames.Area is { } area
+                    && area.PlayerStatBuffValue(player, Stat.BaseShouldHaveOnslaughtFromStat) != 0)
                     return 1;
                 if ((MapModsOf(player)?.Get(Stat.MapPlayersGainOnslaughtDuringFlaskEffect) ?? 0) != 0)
                     return cached.HasMageblood || cached.HasUtilityFlasksDisabled ? -2
@@ -3071,7 +3086,9 @@ public static partial class Game
         // Detach forbidden self auras before any pool bonus is sampled. No restoration here: it needs completed pools.
         SuspendRestrictedOwnAuras(player, new(sources));
         var activeWeapon = WeaponProfileFor(player, activeSet: true);
-        var weapons = activeWeapon.WithHollowPalm(sources.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding) != 0);
+        var weapons = activeWeapon.WithHollowPalm(
+            sources.GetValueOrDefault(Stat.KeystoneHollowPalmTechnique) != 0
+            && sources.GetValueOrDefault(Stat.UnarmedCountsAsDualWielding) != 0);
         // A module's own per-attribute pool stats (GameEvents.PoolSources), on the final attributes the pools will have.
         if (GameEvents.PoolSources.Any)
         {
@@ -3701,10 +3718,13 @@ public static partial class Game
         ConfigureFortificationRecovery(player, pools.Life, sources);
         int lifeAsEnergyShield = ActorScale.Saturate((long)EquipmentInput(Stat.MaximumLifePctToAddAsMaximumEnergyShield)
             + (EquipmentInput(Stat.KeystoneCorruptedDefences) != 0 ? 15 : 0));
-        pools = pools with { EnergyShield = bonus.NoEnergyShield ? 0u : IncomingResourceDefences.Maximum(pools.EnergyShield,
-            pools.Life, pools.Mana, pools.EnergyShieldPct,
-            lifeAsEnergyShield,
-            EquipmentInput(Stat.ManaPctToAddAsEnergyShield)) };
+        bool lifeIsOne = bonus.ChaosInoculation || EquipmentInput(Stat.MaximumLifeIsOne) != 0;
+        pools = pools with { EnergyShield = bonus.NoEnergyShield ? 0u : IncomingResourceDefences.MaximumFromBases(
+            pools.EnergyShield, pools.BaseLife, pools.NoMana ? 0 : pools.BaseMana,
+            pools.LifePct, pools.ManaPct, pools.EnergyShieldPct,
+            pools.LifeMoreFactor, pools.ManaMoreFactor,
+            lifeAsEnergyShield, EquipmentInput(Stat.ManaPctToAddAsEnergyShield),
+            lifeIsOne: lifeIsOne, lifeAlreadyConverted: bonus.LifeToEnergyShieldPct > 0) };
         if (map?.Get(Stat.MapPlayerGlobalDefencesPlusPct) is int defences and not 0)
         {
             long percent = Math.Max(0, 100L + defences);
@@ -3720,9 +3740,15 @@ public static partial class Game
             };
         }
         int shieldEqualsLife = EquipmentInput(Stat.MaximumEnergyShieldIsXPctOfMaximumLife);
-        // The native maximum-ES calculation (3.29.3c 0x142531880) returns the Life-based value from its own branch.
+        // The native maximum-ES calculation (3.29.3c 0x142531880) returns the Life-based value from its own branch,
+        // and zero under Chaos Inoculation or maximum_life_is_one.
         if (!bonus.NoEnergyShield && shieldEqualsLife > 0)
-            pools = pools with { EnergyShield = (uint)Math.Min(int.MaxValue, (long)pools.Life * shieldEqualsLife / 100) };
+            pools = pools with
+            {
+                EnergyShield = lifeIsOne
+                    ? 0u
+                    : (uint)Math.Min(int.MaxValue, (long)pools.Life * shieldEqualsLife / 100),
+            };
         else if (sources.GetValueOrDefault(Stat.StormBladeEnergyShieldPlusPctFinal) is int bladeShield and not 0)
             pools = pools with { EnergyShield = (uint)Math.Min(uint.MaxValue,
                 pools.EnergyShield * Math.Max(0, 100L + bladeShield) / 100) };
@@ -4116,65 +4142,31 @@ public static partial class Game
     // with the socket(s) of the jewels that grant each one. The candidate set decides whether the jewel's own socket
     // is still allocated; skipItemId simulates taking that jewel out before the item move validates the remaining
     // tree.
+    // A Timeless Jewel conquering a passive does not take it out of a Passage jewel's reach: it changes what it
+    // grants, not how it is allocated (poewiki version 3.7.3; Path of Building's AllocNode). The overloads that
+    // take newlyAllocated stay for compiled mods and give the same result.
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(Player player, IEnumerable<ushort> candidate,
         uint? skipItemId = null) =>
-        AllocationBypassNodes(player, candidate, skipItemId, newlyAllocated: null);
+        AllocationBypassNodes(candidate.ToHashSet(), ItemsOf(player).Items(PlayerInventories.PassiveJewels)
+            .Where(item => item.Id != skipItemId).Select(item => (item.X, item.Item)),
+            ItemsFor(player).Mods, PassivesFor(player));
 
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(Player player, IEnumerable<ushort> candidate,
-        uint? skipItemId, IReadOnlySet<ushort>? newlyAllocated)
-    {
-        var allocated = candidate.ToHashSet();
-        int baseClass = SkillsFor(player).ClassFor(player.Character.ClassRow).IntegerId;
-        var ascendancy = player.Character.MainAscendancy.Selection is { } selection ? Ascendancies.Find(selection) : null;
-        return AllocationBypassNodes(allocated, ItemsOf(player).Items(PlayerInventories.PassiveJewels)
-            .Where(item => item.Id != skipItemId).Select(item => (item.X, item.Item)), ItemsFor(player).Mods, PassivesFor(player),
-            newlyAllocated, baseClass, ascendancy);
-    }
-
-    public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
-        IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree) =>
-        AllocationBypassNodes(allocated, jewels, mods, tree, newlyAllocated: null, baseClass: -1, ascendancy: null);
+        uint? skipItemId, IReadOnlySet<ushort>? newlyAllocated) =>
+        AllocationBypassNodes(player, candidate, skipItemId);
 
     public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
         IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree,
         IReadOnlySet<ushort>? newlyAllocated) =>
-        AllocationBypassNodes(allocated, jewels, mods, tree, newlyAllocated, baseClass: -1, ascendancy: null);
+        AllocationBypassNodes(allocated, jewels, mods, tree);
 
-    internal static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
-        IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree,
-        IReadOnlySet<ushort>? newlyAllocated, int baseClass, AscendancyCatalog.Definition? ascendancy)
+    public static Dictionary<ushort, HashSet<ushort>> AllocationBypassNodes(IReadOnlySet<ushort> allocated,
+        IEnumerable<(byte X, Item Item)> jewels, ModCatalog mods, PassiveTree tree)
     {
         var result = new Dictionary<ushort, HashSet<ushort>>();
         // No socket is allocated, so no jewel counts. A character with no save gets here from the read-only admission
         // preflight, and its first item load would build and save its start kit.
         if (allocated.Count == 0) return result;
-        HashSet<ushort>? conquered = null;
-        // New allocations must use the current source. Keep existing detached allocations readable in older saves.
-        if (newlyAllocated is { Count: > 0 })
-        {
-            var list = jewels as IReadOnlyCollection<(byte X, Item Item)> ?? jewels.ToArray();
-            jewels = list;
-            var specs = new List<(ushort Socket, TimelessSpec Spec)>();
-            foreach (var item in list.OrderBy(item => item.X))
-            {
-                if (tree.ClusterNodeForSlot(item.X) is not null) continue;
-                if (tree.JewelNodeForSlot(item.X) is not ushort socket || !allocated.Contains(socket)) continue;
-                if (TimelessJewelCatalog.Read(item.Item, mods) is { } spec) specs.Add((socket, spec));
-            }
-            if (specs.Count > 0)
-                foreach (var (socket, spec) in specs)
-                {
-                    IEnumerable<ushort> affected = baseClass >= 0 && TimelessJewels is not null
-                        ? TimelessJewels.Affected(tree, socket, spec, allocated, baseClass, ascendancy)
-                        : spec.Radius > 0 ? tree.NodesInRadius(socket, spec.Radius) : [];
-                    foreach (ushort node in affected)
-                    {
-                        if (!newlyAllocated.Contains(node) || tree.Find(node) is not { } passive
-                            || !TimelessJewelEngine.CanConquer(passive)) continue;
-                        (conquered ??= []).Add(node);
-                    }
-                }
-        }
         foreach (var item in jewels)
         {
             if (tree.ClusterNodeForSlot(item.X) is not null) continue;
@@ -4183,7 +4175,7 @@ public static partial class Game
             {
                 if (ImpossibleEscapeCatalogue.ForStoredValue(escape.Value) is { GraphId: var keystone })
                     foreach (ushort node in tree.NodesInRadius(keystone, escape.Radius))
-                        if (conquered?.Contains(node) != true && node != keystone && tree.Find(node) is { IsAscendancy: false, IsStart: false,
+                        if (node != keystone && tree.Find(node) is { IsAscendancy: false, IsStart: false,
                             IsMastery: false, IsProxy: false, IsExpansion: false, IsJewelSocket: false })
                         {
                             if (!result.TryGetValue(node, out var providers)) result[node] = providers = [];
@@ -4198,7 +4190,7 @@ public static partial class Game
                 ? tree.NodesInRing(socket, inner, outer)
                 : tree.NodesInRadius(socket, conversion.Radius);
             foreach (ushort node in nodes)
-                if (conquered?.Contains(node) != true && tree.Find(node) is { IsAscendancy: false, IsStart: false,
+                if (tree.Find(node) is { IsAscendancy: false, IsStart: false,
                     IsMastery: false, IsProxy: false, IsExpansion: false } passive
                     && RadiusJewelCatalogue.BypassIncludes(conversion, passive))
                 {
@@ -4456,10 +4448,7 @@ public static partial class Game
         await ChangeArea(player, AscendancyReload(player), $"ascendancy {chosen.Name} chosen");
     }
 
-    public static PendingTransfer AscendancyReload(Player player)
-    {
-        return new(player.Layout.Hash, player.InstanceNumber, false, ArriveAt: player.Walk.Position(AreaTime(player)));
-    }
+    public static PendingTransfer AscendancyReload(Player player) => SameInstanceReload(player);
 
     // The character's passive skill tree (0x33): its level (from which the client counts the points), its class (the
     // tree's start) and the allocated nodes.
@@ -4886,9 +4875,7 @@ public static partial class Game
             {
                 try
                 {
-                    var newlyAllocated = allocate ? next.Except(player.Character.Passives).ToHashSet() : null;
-                    var bypass = AllocationBypassNodes(player, next, skipItemId: null, newlyAllocated: newlyAllocated);
-                    ValidateOrdinaryPassives(player, next, ascendancy, bypass);
+                    ValidateOrdinaryPassives(player, next, ascendancy);
                 }
                 catch (AscendancyRuleException e) { error = e.Message; }
             }

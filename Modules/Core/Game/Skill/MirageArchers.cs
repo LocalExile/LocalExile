@@ -134,7 +134,7 @@ public static partial class Game
         bool SpawnPlayerMirage(ushort skillId, SupportedGem source, bool attached, Func<(int X, int Y)> at,
             Func<bool> current, Action<uint> spawned, Action? shown = null, double attackSpeedFactor = 1)
         {
-            string name = Player.Character.ClassRow switch
+            string name = VisualClassRow(Player) switch
             { 0 => "Marauder", 1 => "Witch", 2 => "Scion", 3 => "Ranger", 4 => "Duelist", 5 => "Shadow", _ => "Templar" };
             if (Monsters.Find($"Metadata/Monsters/Mirage/{name}Mirage") is not { Supported: true } variety) return false;
             // The actor's skill is the owner's, carried as a ballista's proxy carries it: with the owner's bow, its type
@@ -144,7 +144,8 @@ public static partial class Game
             if (Stat.SkillUsedByMirageArcher is var mirage) stats[mirage] = 1;
             stats[Stat.SkillIsNonPathing] = 1;
             if (SkillsFor(Player).IsAttack(source.Effect))
-                AddProxyAttackStats(Player, stats, SupportedAttackSecondsFor(Player, skillId, null, selfUsed: false)
+                AddProxyAttackStats(Player, stats, CharacterPlayerStats(Player),
+                    SupportedAttackSecondsFor(Player, skillId, null, selfUsed: false)
                     / Math.Max(.01, attackSpeedFactor));
             var skill = SkillsFor(Player).FindByRow(MirageActionSkill, source.Effect, source.Level,
                 [.. stats.Select(p => (p.Key, p.Value))]) is { } granted ? granted with { Parent = (Player.Id, skillId) } : null;

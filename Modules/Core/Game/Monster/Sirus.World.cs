@@ -9,6 +9,8 @@ static partial class Sirus
 {
     const string PortalModel = "Metadata/Effects/Spells/portal/unstable_RED/AtlasExile5Portal.ao";
     const string IntroPortal = "Sirus.IntroPortal";
+    const string PostFightPortal = "Sirus.PostFightPortal";
+    const uint PostFightPortalId = 0x2f07u;
     static string Flag(string name) => Quests.InstanceFlag("Sirus-" + name);
     static readonly Store<InstanceState, Scene> Scenes = new();
     sealed class Scene(Player c)
@@ -39,29 +41,46 @@ static partial class Sirus
     }
     static Scene SceneOf(Player c) => Scenes.GetValue(c.Instance, _ => new(c));
 
-    internal static bool? GateShown(Player c, AreaTransitionObject t) =>
-        c.Layout.Id == Area && t.SourceType == IntroPortal ? c.Instance.HasState(Flag("IntroDone")) : null;
+    internal static bool? GateShown(Player c, AreaTransitionObject t) => c.Layout.Id != Area ? null
+        : t.SourceType == IntroPortal ? c.Instance.HasState(Flag("IntroDone"))
+        : t.SourceType == PostFightPortal ? c.Instance.HasState(Flag("ExitPortal"))
+        : null;
 
     internal static void ConfigureArrival(Player c)
     {
         if (c.Layout.Id != Area) return;
         var scene = SceneOf(c);
-        if (c.Layout.Level is not { } level || scene.Trigger is not { } trigger) return;
-        var portals = level.RoomObjects.Where(o => o.Type.StartsWith(Root + "ArenaMechanics/AtlasExile5Portal", StringComparison.Ordinal)
-            && char.IsDigit(o.Type[^1])).ToArray();
-        var transitions = c.Layout.AreaTransitions.Where(t => t.Id < 0x2f00 || t.Id > 0x2f06).ToList();
-        if (portals.Length == 6)
+        var transitions = c.Layout.AreaTransitions.Where(t => t.Id < 0x2f00 || t.Id > PostFightPortalId).ToList();
+        int baseCount = transitions.Count;
+        if (c.Layout.Level is { } level && scene.Trigger is not null)
         {
-            for (int i = 0; i < portals.Length; i++)
+            var portals = level.RoomObjects
+                .Where(o => o.Type.StartsWith(Root + "ArenaMechanics/AtlasExile5Portal", StringComparison.Ordinal)
+                    && char.IsDigit(o.Type[^1]))
+                .ToArray();
+            if (portals.Length == 6)
             {
-                var destination = level.RoomObjects.FirstOrDefault(o => o.Type == portals[i].Type + "Destination");
-                if (destination is null) continue;
-                transitions.Add((0x2f00u + (uint)i, new AreaTransitionObject(portals[i].X, portals[i].Y, c.Layout.Hash, PortalModel)
+                for (int i = 0; i < portals.Length; i++)
                 {
-                    SourceType = IntroPortal, Kind = 1, TeleportTo = c.Layout.Near((destination.X, destination.Y)),
-                    Label = 272607248, // ClientStrings.TemplarLabAreaName.
-                }));
+                    var destination = level.RoomObjects.FirstOrDefault(o => o.Type == portals[i].Type + "Destination");
+                    if (destination is null) continue;
+                    transitions.Add((0x2f00u + (uint)i, new AreaTransitionObject(
+                        portals[i].X, portals[i].Y, c.Layout.Hash, PortalModel)
+                    {
+                        SourceType = IntroPortal, Kind = 1,
+                        TeleportTo = c.Layout.Near((destination.X, destination.Y)),
+                        Label = 272607248, // ClientStrings.TemplarLabAreaName.
+                    }));
+                }
             }
+        }
+        if (AreaTransitionCatalog.HashOf(OriathDocksArea) is { } docksHash)
+        {
+            var exitAt = c.Layout.Near((scene.Centre.X + 14, scene.Centre.Y - 14));
+            transitions.Add((PostFightPortalId, new AreaTransitionObject(exitAt.X, exitAt.Y, docksHash, PortalModel)
+            {
+                SourceType = PostFightPortal, Kind = 1,
+            }));
         }
         var entry = scene.Entry;
         c.Use(c.Layout with
@@ -70,7 +89,7 @@ static partial class Sirus
             SpawnY = c.ArriveAt is null && entry is not null ? entry.Value.Y : c.Layout.SpawnY,
             AreaTransitions = [.. transitions],
         });
-        Console.WriteLine($"[Sirus] laboratory arrival {scene.Entry}; {transitions.Count - c.Layout.AreaTransitions.Count(t => t.Id < 0x2f00 || t.Id > 0x2f06)} internal portals");
+        Console.WriteLine($"[Sirus] laboratory arrival {scene.Entry}; {transitions.Count - baseCount} portals");
     }
 
     internal static async Task Populate(Player c)

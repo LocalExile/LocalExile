@@ -106,6 +106,11 @@ public static class ShrineManager
         return true;
     }
 
+    /// <summary>Areas whose rooms' own shrine lines stand although random league content may not roll there
+    /// (AllowsRandomLeagueEncounters): an Allflame encounter area, where the Brine King's Domain rooms place three each
+    /// (coralreef_brinekingshrines_01/02.arm) and no other room places any.</summary>
+    static bool RoomShrinesOnly(ushort areaHash) => AreaTerrainPlugins.Of(areaHash)?.Name == "DeepwaterPlugin";
+
     public static async Task SpawnArea(Player player)
     {
         var state = Of(player);
@@ -115,7 +120,8 @@ public static class ShrineManager
             if (!state.Area.Spawned)
             {
                 state.Area.Spawned = true;
-                if (AllowsRandomLeagueEncounters(player) && player.Layout.Walkable is { } walk
+                if ((AllowsRandomLeagueEncounters(player) || RoomShrinesOnly(player.Layout.Hash))
+                    && player.Layout.Walkable is { } walk
                     && ServerLevels.For(player.Layout.Id, player.Seed) is { } level)
                     foreach (var placed in MapShrines.Plan(level.RoomObjects, walk, player.Seed, MapModsOf(player))
                         .Where(p => !player.Layout.InFeatureArea(p.X, p.Y)))
@@ -305,7 +311,7 @@ public static class ShrineManager
         finally { state.Area.Gate.Release(); }
         if (shrine is null) return false;
         if (player.PlayerLife == 0 || player.Closed || player.LeavingArea) return true;
-        int action = Interlocked.Increment(ref player.ActionCount);
+        int action = BumpPlayerAction(player);
         double now = AreaTime(player);
         int objectSize = shrine.Definition.Lesser ? 2 : ShrinePlacement.ObjectSize;
         var (here, stop, arrive) = player.Walk.WalkUpTo(shrine.At.X, shrine.At.Y, objectSize, now);
@@ -767,7 +773,7 @@ public static class ShrineManager
         }
     }
 
-    /// <summary>The claimed shrines' buff stats in the character's sum (<see cref="GameEvents.PlayerStatSources"/>), and
+    /// <summary>The claimed shrines' buff stats in the character's sum (<see cref="GameHooks.BeforeCharges"/>), and
     /// nothing for a shrine that is unclaimed, spent or gone.</summary>
     public static Dictionary<uint, int> AddStats(Player player, Dictionary<uint, int> stats)
     {

@@ -71,9 +71,20 @@ public static partial class Game
         foreach (var (id, m) in world.Area.Monsters.Concat(world.Area.DormantRoster).OrderBy(e => e.Key))
         {
             if (!world.MonsterOrigins.ContainsKey(id)) continue;
-            var at = m.Walk.Position(now);
+            bool completingTravel = MonsterSkills.CarryTravel(m);
+            var previous = m.Walk;
+            var stopped = previous.DisplacementAction is null ? MonsterSkills.TravelForFlinch(m) : null;
+            var at = previous.Position(now);
             m.Walk = player.NewMonsterWalk(id, at.X, at.Y, m.Walk.Speed, Math.Clamp((m.Variety?.ObjectSize ?? 1) - 1, -1, 127),
                 m.Rarity == MonsterRarity.Unique, m.Movement.ThroughBodies);
+            // An admitted displacement already belongs to the instance. Keep its steps on the new runner's grid.
+            // A landing can still be waiting for contact or the step pass after its scheduled arrival.
+            if (previous.OrderBodies is null && (completingTravel
+                || (previous.Slides || previous.ChargesThrough) && !previous.SettledSince(now)))
+                m.Walk.Restore(previous.Save());
+            // A collision can settle before the shooter's output. Carry only the stopped
+            // order while that recovery is pending, without replaying its checked steps.
+            else if (stopped is not null) m.Walk.RememberStoppedDisplacement(stopped.Action);
             (m.Aggro, m.Leg, m.LastTarget) = (m.TemporarilyAllied, null, null);
             if (MonsterBrains.Find(m) is { } brain) brain.Aggro = m.TemporarilyAllied;
             count++;
@@ -92,11 +103,14 @@ public static partial class Game
         if (ReferenceEquals(world.Populating, left)) world.Populating = null;
         var area = left.Frames.Area ?? world.Area;
         if (area is not null)
+        {
             foreach (var (_, m) in area.Monsters.Concat(area.DormantRoster))
             {
                 if (ReferenceEquals(m.Target, left)) m.Target = null;
                 if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
             }
+            DepravedTrinity.ReleaseHeldBodies(instance, left, AreaTime(left));
+        }
         var next = left.Frames.Players().FirstOrDefault(p => !ReferenceEquals(p, left) && !p.Closed && !p.LeavingArea);
         if (next is not null)
         {
@@ -109,7 +123,7 @@ public static partial class Game
         double now = AreaTime(left);
         foreach (var (_, m) in area.Monsters.Concat(area.DormantRoster))
         {
-            var at = m.Walk.Position(now);
+            var at = GroundedMonsterCell(m, m.Walk.Position(now));
             m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
             (m.Aggro, m.Leg, m.LastTarget, m.Target) = (m.TemporarilyAllied, null, null, null);
             if (MonsterBrains.Find(m) is { } brain) { brain.Aggro = m.TemporarilyAllied; brain.Target = null; }
@@ -238,12 +252,13 @@ public static partial class Game
         if (!m.Asleep && nearest > WakeZoneTileRadius)
         {
             m.Asleep = true;
+            NotifyConduitTargetChanged(m, now);
             area.NoteMonsterMotion();
             area.Zones.NoteMoved(at.X, at.Y, Math.Max(m.StopRange, LivingCollision.Size(m)));
             EquipmentStancesShown(view).Remove(id);
             if (!corpse)
             {
-                m.Walk.StopAt(now);
+                InterruptMonsterWalk(m, now, stopImmediately: true);
                 m.Leg = null;
                 m.ClientChase = null;
                 m.LastTarget = null;
@@ -388,7 +403,11 @@ public static partial class Game
             uint h = InstanceEntities.ObjectTypeHash(path);
             if (h != 0 && seen.Add(h)) objects.Add(h);
         }
-        AddPath(SkillsFor(player).ClassFor(player.Character.ClassRow).ObjectType);
+        AddPath(SkillsFor(player).ClassFor(GameEvents.RefreshPlayerVisualClassRow(player)).ObjectType);
+        if (player.Instance is { } instance)
+            foreach (var peer in instance.PlayersExcept(player.Id))
+                if (!peer.Closed && !peer.LeavingArea)
+                    AddPath(VisualClassFor(peer).ObjectType);
         foreach (var (_, transition) in player.Layout.AreaTransitions) AddPath(transition.Type);
         foreach (var (_, effect) in player.Layout.Effects) AddPath(effect.Type);
         if (player.Layout.Waypoint is { } waypoint) AddPath(waypoint.Type);
@@ -453,7 +472,9 @@ public static partial class Game
     // and its player for everyone else.
     static void JoinArea(Player player)
     {
-        if (!CurrentGameWork || player.Instance is null || player.Closed || player.LeavingArea) return;
+        // The first broadcast may drain while entry is still waiting on AreaGenerated. A later
+        // joiner needs the same player in the roster by the time that broadcast goes out.
+        if (!CurrentGameWork || player.Instance is null || player.Instance.Presence.BeginWorldEntry(player) is not { } peers) return;
         var area = player.Area;
         var world = player.Instance.World;
         double now = AreaTime(player);
@@ -475,20 +496,9 @@ public static partial class Game
             if (!m.WorldHidden && ((!m.Dead && m.Life > 0) || corpse || scriptedZeroLife) && m.OwnerId != player.Id)
                 AddMonsterCreate(player, id, m, now, only: player);
         }
-        foreach (var peer in player.Instance.PlayersExcept(player.Id))
-            if (peer is { } other && other.Connection.PlayerSent && !other.Closed && !other.LeavingArea && other.PeerTemplate is not null)
-            {
-                // A peer joining this same frame broadcasts its own create below. A later join will
-                // do so in its first frame. Replay only established peers in this shared area.
-                if (ReferenceEquals(other.Area, area) && player.Frames.WaitingFirstFrame(other)) continue;
-                var otherAt = other.Walk.Position(now);
-                foreach (var (bytes, kind) in PlayerCreate(other, player, now))
-                    area.Delta.Add(other.Id, bytes,
-                        kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{other.Id:x} ({CharacterName(other)}) at ({otherAt.X}, {otherAt.Y})" : null,
-                        kind, only: player);
-            }
+        foreach (var peer in peers) ReplayPeer(player, peer, now);
         var selfAt = player.Walk.Position(now);
-        ShowPlayer(player, now,
+        ShowPlayer(player, peers, now,
             $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) at ({selfAt.X}, {selfAt.Y})");
         // The area's objects as the others have them, then what the area's entities have now: their buffs and the stats
         // written since their creates.
@@ -499,6 +509,22 @@ public static partial class Game
         MavenArena.Of(player)?.ReplayCast(player);
     }
 
+    static void ReplayPeer(Player viewer, Player peer, double now)
+    {
+        var stay = peer.Registration;
+        if (!peer.Connection.PlayerSent || !peer.CanPublishToArea || peer.PeerTemplate is null) return;
+        bool local = ReferenceEquals(peer.Area, viewer.Area);
+        // Same-world entrants broadcast their own create in their first frame.
+        if (local ? viewer.Frames.WaitingFirstFrame(peer)
+            : !viewer.Area.Delta.TryIntroducePeer(viewer, peer.Id, stay)) return;
+        var at = peer.Walk.Position(now);
+        foreach (var (bytes, kind) in PlayerCreate(peer, viewer, now))
+            viewer.Area.Delta.Add(peer.Id, bytes,
+                kind == AreaDelta.Kind.Create ? $"0x02bb create peer player 0x{peer.Id:x} ({CharacterName(peer)}) at ({at.X}, {at.Y})" : null,
+                kind, only: viewer);
+        if (local) peer.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(viewer);
+    }
+
     // The instance's players whose area is not this one: an SSF town's solo worlds share the instance's presence (chat,
     // party, friends) while their world state stays apart (InstanceStore.Enter), so their clients are in another area's
     // frames and are written there.
@@ -507,24 +533,33 @@ public static partial class Game
 
     // A player's object as every other client of the instance is shown it: this area's clients in its frame (all but
     // its own), and an SSF town's other solo worlds in theirs.
-    static void ShowPlayer(Player player, double now, string log)
+    static void ShowPlayer(Player player, Player[] peers, double now, string log)
     {
         if (player.PeerTemplate is null) return;
         var records = PlayerCreate(player, player, now).ToArray();
         foreach (var (bytes, kind) in records)
             player.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, except: player);
-        foreach (var other in OtherWorlds(player))
+        player.Area.Buffs.AfterPlayerCreate(player);
+        foreach (var other in peers)
+        {
+            if (ReferenceEquals(other.Area, player.Area)) continue;
+            var source = player.Registration;
+            var recipient = other.Registration;
             _ = other.Frames.Run(() =>
             {
-                if (other.Closed || other.LeavingArea || !other.Area.Owned) return;
+                if (player.Registration != source || other.Registration != recipient
+                    || !player.CanPublishToArea || !other.CanPublishToArea || !other.Area.Owned
+                    || !other.Area.Delta.TryIntroducePeer(other, player.Id, source)) return;
                 foreach (var (bytes, kind) in records)
                     other.Area.Delta.Add(player.Id, bytes, kind == AreaDelta.Kind.Create ? log : null, kind, only: other);
             });
+        }
     }
 
-    // A monster's create and what goes with it (awake, its stance, its walk; its buffs: AreaBuffs.Join), as the area
-    // has it now: for a joining client (only), for every client when a hidden monster shows itself again, or for all
-    // but one (a player whose minions came back with it after a failed area change).
+    // A monster's create and what goes with it (awake, its stance, its walk; its buffs: AreaBuffs.Join, and in the create
+    // those that act only there: AreaBuffs.ForCreate), as the area has it now: for a joining client (only), for every
+    // client when a hidden monster shows itself again, or for all but one (a player whose minions came back with it
+    // after a failed area change).
     static void AddMonsterCreate(Player player, uint id, SpawnedMonster m, double now, Player? only = null, Player? except = null)
     {
         var area = player.Area;
@@ -559,6 +594,7 @@ public static partial class Game
             EnergyShield = zeroLifeReplay ? 0u : MonsterEnergyShieldOf(m) is { Max: > 0 } es ? es.Current : o.Object.EnergyShield,
             Team = m.TemporarilyAllied ? (ushort)0 : o.Object.Team,
             ObjectFlags = m.Asleep ? (byte)(o.Object.ObjectFlags & ~0x02) : (byte)(o.Object.ObjectFlags | 0x02),
+            CreateBuffs = area.Buffs.ForCreate(id),
         };
         // One that has risen meanwhile is created risen (targetable), not in the wait it was placed in.
         if (!zeroLifeReplay && !dormant && m.Variety is { } v && Emerges.Kind(v, m.Rarity) != EmergeKind.None
@@ -579,7 +615,8 @@ public static partial class Game
             area.Delta.Add(id, warriorDisplay, null, only: only, except: except);
         SettleBleeding(m, now);
         var to = m.Walk.Destination;
-        if (!dormant && to != at)
+        // Even a stationary create may be waiting on a travel recovery during reload.
+        if (!dormant && (only is null || !MonsterSkills.ReplayTravel(m, only, at)) && to != at)
             area.Delta.Add(id, InstanceProtocol.ActionStarted(id, at.X, at.Y, to.X, to.Y, 0x2909, 0xffff, 0x0408), null, only: only, except: except);
     }
 
@@ -591,6 +628,7 @@ public static partial class Game
         m.WorldHidden = hidden;
         if (m.ActiveArea is { } area)
         {
+            if (hidden) NotifyConduitTargetChanged(m, area.Time);
             area.NoteMonsterMotion();
             area.Zones.Invalidate();
         }
@@ -602,6 +640,7 @@ public static partial class Game
     {
         if (m.WorldHidden == hidden) return;
         m.WorldHidden = hidden;
+        if (hidden) NotifyConduitTargetChanged(m, AreaTime(player));
         player.Area.NoteMonsterMotion();
         player.Area.Zones.Invalidate();
         if (m.ActiveArea is { } active && !ReferenceEquals(active, player.Area))
@@ -636,18 +675,27 @@ public static partial class Game
     // A player leaves the area: the others' clients take its object and its minions away.
     internal static void LeaveArea(Player player)
     {
-        if (player.Instance is null || !player.Area.Owned) return;
+        if (player.Instance is null) return;
+        foreach (var other in player.Instance.PlayersExcept(player.Id))
+            if (ReferenceEquals(other.Area, player.Area))
+                other.ProjectileRuntime?.PruneSuppressedStormOrbViewer(player);
+        if (!player.Area.Owned) return;
         var remove = InstanceProtocol.RemoveObject(player.Id);
         System.Buffers.Binary.BinaryPrimitives.WriteUInt32BigEndian(remove.AsSpan(6), uint.MaxValue);
-        player.Area.Delta.Add(player.Id, remove, $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, except: player);
+        // A Remove also drops the entity's buffs, stats and life. A successor may already own them.
+        string log = $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area";
+        player.Area.Delta.RemovePlayer(player, remove, log);
         // An SSF town's other solo worlds, in their own frames: they were shown the player when it came, so they take it away.
+        var departing = player.Registration.Entity;
         foreach (var other in OtherWorlds(player))
+        {
+            var recipient = other.Registration;
             _ = other.Frames.Run(() =>
             {
-                if (other.Closed || other.LeavingArea || !other.Area.Owned) return;
-                other.Area.Delta.Add(player.Id, remove,
-                    $"0x02bd player 0x{player.Id:x} {CharacterName(player)} leaves the area", AreaDelta.Kind.Remove, only: other);
+                if (other.Registration != recipient || !other.CanPublishToArea || !other.Area.Owned) return;
+                other.Area.Delta.RemovePeer(other, player.Id, departing, log);
             });
+        }
         foreach (uint id in player.MinionOrigins.Keys)
         {
             var gone = InstanceProtocol.RemoveObject(id);
@@ -669,16 +717,21 @@ public static partial class Game
     /// frame, after the player is no longer leaving.</summary>
     public static void ReturnToArea(Player player)
     {
-        if (player.Instance is null || player.Closed || player.LeavingArea || !player.Area.Owned) return;
-        player.Instance.AddPlayer(player);
+        if (player.Instance is null || !player.Area.Owned || player.Instance.Presence.BeginWorldEntry(player) is not { } peers) return;
         double now = AreaTime(player);
-        ShowPlayer(player, now, $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) again after a failed area change");
+        player.Area.Delta.ReconcilePeers(player, peers);
+        foreach (var peer in peers)
+            if (!ReferenceEquals(peer.Area, player.Area)) ReplayPeer(player, peer, now);
+        ShowPlayer(player, peers, now, $"0x02bb create peer player 0x{player.Id:x} ({CharacterName(player)}) again after a failed area change");
         foreach (uint id in player.MinionOrigins.Keys)
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.WorldHidden) continue;
             bool corpse = (m.Dead || m.Life == 0) && m.CreatedAsCorpse && !m.CorpseConsumed;
             if ((!m.Dead && m.Life > 0) || corpse) AddMonsterCreate(player, id, m, now, except: player);
         }
+        foreach (var other in player.Instance.PlayersExcept(player.Id))
+            if (ReferenceEquals(other.Area, player.Area) && !other.Closed && !other.LeavingArea)
+                other.ProjectileRuntime?.ReplaySuppressedStormOrbsTo(player);
     }
 
     /// <summary>A new monster type in the area (S->C 0x20 registers "Id@level"; a create of that type needs it first):

@@ -47,7 +47,8 @@ public static partial class Game
         if (basePerMin <= 0 || DamageStats.ProhibitedOverTime(DamageType.Fire, Get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct)
             + Get(Stat.ElementalDamagePlusPct) + Get(Stat.DamageOverTimePlusPct)
-            + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct) + Get(Stat.AreaDamagePlusPct);
+            + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
+            + Get(Stat.DamageOverTimePlusPctWithSpells) + Get(Stat.AreaDamagePlusPct);
         if (mine || trap)
             increased += (double)Get(mine ? Stat.MineDamagePlusPct : Stat.TrapDamagePlusPct) + Get(Stat.TrapOrMineDamagePlusPct);
         if (totem) increased += Get(Stat.TotemDamagePlusPct);
@@ -71,7 +72,8 @@ public static partial class Game
             more *= Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportAdditionalTotemDamagePlusPctFinal) / 100d)
                 * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportFocusedBallistaTotemDamagePlusPctFinal) / 100d);
-        double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)) / 100d);
+        double dotMultiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
         double dps = basePerMin / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMultiplier
             * Game.SupportedDotMore(DamageType.Fire, Get);
         return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds)).DamagePerSecond;
@@ -272,13 +274,15 @@ public static partial class Game
             if (damageGroundArea is not { } area) return;
             damageGroundArea = null;
             groundFallbackScheduled = false;
-            if (area.Driven && !area.Owned) area.Defer(RemoveDamageGrounds);
-            else RemoveDamageGrounds(area);
+            // Chills and siphoning links survive a parked driver. Capture the old state before
+            // a rules reload empties its table. Visual retirement has its own driver check.
+            if (!DamageGroundsByArea.TryGetValue(area, out var state)) return;
+            if (area.Driven && !area.Owned) area.Defer(a => RemoveDamageGrounds(a, state));
+            else RemoveDamageGrounds(area, state);
         }
 
-        void RemoveDamageGrounds(GameArea area)
+        void RemoveDamageGrounds(GameArea area, AreaDamageGrounds state)
         {
-            if (!DamageGroundsByArea.TryGetValue(area, out var state)) return;
             for (int i = state.Grounds.Count - 1; i >= 0; i--)
             {
                 var ground = state.Grounds[i];
@@ -297,16 +301,29 @@ public static partial class Game
                 RemoveGroundChill(ground, monster, ProjectileWorldTime(ground.Source.Player));
             ground.Chilled.Clear();
             if (ground.Visual is not { Ended: false } visual) return;
-            visual.Ended = true;
-            ground.Source.Player.UntrackProjectileObject(visual.Id);
-            if (!visual.Created) return;
-            byte[] endGround = InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f);
-            if (area.Driven)
+            var source = ground.Source;
+            bool made = visual.End();
+            if (!source.Active)
             {
-                area.Delta.Add(visual.Id, endGround);
-                area.Delta.RemoveSharedObject(visual.Id, InstanceProtocol.RemoveObject(visual.Id));
+                // A retired session cannot run its output queue. Invalidate owns the same visual
+                // in unremoved, including when its create is still being written.
+                source.RemoveInactive(visual, made);
+                source.unremoved.TryRemove(new(visual.Id, visual));
+                return;
             }
-            else ground.Source.WorldRecords(visual.Id, () => [endGround, InstanceProtocol.RemoveObject(visual.Id)], remove: true);
+            if (area.Owned && area.Driven)
+            {
+                if (!source.unremoved.TryRemove(new(visual.Id, visual))) return;
+                if (!source.Player.UntrackProjectileObject(visual.Id, visual.Registration) || !made) return;
+                if (visual.ClaimRemoval()) RemoveFromArea(visual);
+                return;
+            }
+            source.RemoveVisual(visual, () =>
+            {
+                if (!source.Player.UntrackProjectileObject(visual.Id, visual.Registration) || !made) return null;
+                byte[] remove = InstanceProtocol.RemoveObject(visual.Id);
+                return visual.GroundEffect ? [InstanceEntities.GroundEffectUpdate(visual.Id, 0, 0f), remove] : [remove];
+            });
         }
 
         static void RemoveGroundChill(DamageGround ground, SpawnedMonster monster, double now)
@@ -344,14 +361,14 @@ public static partial class Game
             if (kind is { Art.Length: > 0 })
             {
                 uint id = Player.TakeObjectId();
-                visual = new Visual(id, default);
-                Player.TrackProjectileObject(id);
+                visual = unremoved[id] = new Visual(id, default, Player.Area) { GroundEffect = !kind.UseEffectObject };
+                visual.Registration = Player.RegisterProjectileObject(id,
+                    visual.GroundEffect ? InstanceEntities.GroundEffectUpdate(id, 0, 0f) : null);
                 float scale = kind.ArtCells > 0 ? (float)(radius / kind.ArtCells) : 1;
                 int x = (int)Math.Round(centre.X), y = (int)Math.Round(centre.Y);
                 Create(id, () =>
                 {
-                    if (visual.Ended) return null;
-                    visual.Created = true;
+                    if (!visual.TryCreate()) return null;
                     return kind.UseEffectObject
                         ? InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                             new EffectObject(x, y, kind.Art) { Flags0 = EffectObject.FixedRotation, Scale = scale }.Blob())

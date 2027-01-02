@@ -163,6 +163,7 @@ public static class AilmentPanelStats
         new(Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal),
         new(Stat.ActiveSkillAilmentDamagePlusPctFinal), new(Stat.UniqueRingSupportEffectDamagePlusPctFinal),
         new(Stat.DoedreAuraDamagePlusPctFinal), new(Stat.CastOnDamageTakenDamagePlusPctFinal),
+        new(Stat.CoveredInSpidersDamagePlusPctFinal),
         new(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal),
         new(Stat.SupportDivineCryDamagePlusPctFinal),
         new(Stat.SupportManaforgedArrowsDamagePlusPctFinal),
@@ -368,7 +369,11 @@ public static class AilmentPanelStats
         bool attack = context.Attack && !context.Spell;
         bool bowAttack = attack
             && get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType) == WeaponTypeStats.Bow;
-        if (context.Spell && get(Stat.StrongCasting) != 0) common += DamageStats.StrengthDamageBonus(get);
+        if (context.Spell)
+        {
+            common += get(Stat.DamageOverTimePlusPctWithSpells);
+            if (get(Stat.StrongCasting) != 0) common += DamageStats.StrengthDamageBonus(get);
+        }
         if (attack) common += get(Stat.AttackAilmentDamagePlusPct);
         if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowAilmentDamagePlusPct)
             + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills)
@@ -397,7 +402,8 @@ public static class AilmentPanelStats
             moreBuffer.Add(new(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
             moreBuffer.Add(new(Stat.CorrosiveShroudPoisonDamagePlusPctFinalWhileAccumulatingPoison));
         }
-        if (ailmentType == DamageType.Physical) moreBuffer.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
+        if (get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) != 0)
+            moreBuffer.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal, DamageTypeHistory.Physical));
         if (get(Stat.OccultistColdDamagePlusPctFinal) != 0)
             moreBuffer.Add(new(Stat.OccultistColdDamagePlusPctFinal, DamageTypeHistory.Cold));
         if (get(Stat.OccultistChaosDamagePlusPctFinal) != 0)
@@ -441,6 +447,7 @@ public static class AilmentPanelStats
                 + (ailment == "poison" ? context.PoisonDotMultiplierPlus : 0)
                 + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
                 + attackDotMultiplier + (attack ? get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0)
+                + (context.Spell ? get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)
                 + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
                 + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)
                 + (tinctureWeapon ? get(Stat.DamageOverTimeMultiplierPlusWithTincturedWeapons) : 0)

@@ -39,7 +39,7 @@ public sealed class CharacterBuildApi(ModuleLifetime lifetime, TimeProvider? tim
         var record = accounts.GetCharacter(player.Character.Id!.Value)
             ?? throw new InvalidDataException("The character no longer exists.");
         if (record.AccountId.ToString() != player.Character.Account && record.AccountId.ToString("N") != player.Character.Account
-            && !string.Equals(accounts.GetAccount(record.AccountId)?.Name, player.Character.Account, StringComparison.OrdinalIgnoreCase))
+            && !Saves.SaveNames.Equals(accounts.GetAccount(record.AccountId)?.Name, player.Character.Account))
             throw new InvalidDataException("Cannot confirm character ownership.");
         return record;
     }

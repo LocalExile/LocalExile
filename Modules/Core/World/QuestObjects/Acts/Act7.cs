@@ -40,8 +40,7 @@ static class Act7Objects
         SinsBarrier = "Metadata/QuestObjects/Act7/MaligaroSinsBarrier", SinsBarrierBlocker = "Metadata/QuestObjects/Act7/MaligaroSinsBarrierBlocker",
         PassageCover = "Metadata/QuestObjects/Act7/MaligaroPassageCover", BanditBlock = "Metadata/QuestObjects/Act7/BanditBlock",
         GreustShrine = "Metadata/QuestObjects/Act7/GreustShrine", TempleWeb = "Metadata/QuestObjects/Act7/ArakaaliTempleEntranceBlock",
-        ArakaaliBridge = "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge",
-        ArakaaliBridgeTransition = "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge_Transition";
+        YeenaPositionMarker = "Metadata/QuestObjects/Act7/YeenaPositionMarker";
     /// <summary>The quest portals the Reverie Device spawns beside itself, into Maligaro's Sanctum.</summary>
     public const string MaligaroPortal = "Metadata/QuestObjects/Act7/MaligaroPortalTransition";
     /// <summary>FireflyChest1 … FireflyChest7 (Chests 212–218): no room or tile has them, the engine scatters them.</summary>
@@ -131,18 +130,17 @@ sealed class Act7 : Act
                 On.Exit(SinsLevel2, Den, "a7q1-UsedKey"),
             },
             // a7q4 "The Mother of Spiders" (act7.md a7q4): Yeena's "Silk"; the webbed temple in The Vaal City is seen
-            // (a7q4-SeenBlockage, no setter: proximity), the Fireflies burn it (a7q7). Arakaali dies in The Temple of Decay
-            // Level 2 (boss.arm mapboss): KilledBoss (her Pantheon unlock), Sin appears (1135) until Act 8, and her bridge
-            // (Arakaali_Bridge, a TriggerableBlockage that starts blocked) lowers to the exit into The Sarn Ramparts.
+            // (a7q4-SeenBlockage, no setter: proximity), the Fireflies burn it (a7q7). Arakaali dies in The Temple of
+            // Decay Level 2 (boss.arm mapboss): KilledBoss (her Pantheon unlock), Sin appears (1135) until Act 8, and
+            // Arakaali.cs stages Silk devouring, bridge lowering and YeenaFox -> YeenaArakaali at YeenaPositionMarker.
             new Quest("a7q4")
             {
                 On.Near(VaalCity, Act7Objects.TempleWeb, "a7q4-SeenBlockage"),
                 On.Seen(TempleOfDecay2, Act7Monsters.Arakaali, "a7q4-SeenBoss"),
                 On.Killed(TempleOfDecay2, Act7Monsters.Arakaali, "a7q4-KilledBoss"),
                 On.Appears(TempleOfDecay2, Act7Monsters.Arakaali, Act7Objects.SinArakaali, "Visited-8_1"),
-                On.Appears(TempleOfDecay2, Act7Monsters.Arakaali, Act7Objects.YeenaArakaali, "Visited-8_1"),
-                On.Object(TempleOfDecay2, Act7Objects.ArakaaliBridge, "a7q4-KilledBoss"),
-                On.Object(TempleOfDecay2, Act7Objects.ArakaaliBridgeTransition, "a7q4-KilledBoss"),
+                On.Npc(TempleOfDecay2, Act7Objects.YeenaArakaali, "Visited-8_1",
+                    shownBy: Arakaali.YeenaArrivedFlag, atObject: Act7Objects.YeenaPositionMarker),
                 On.Exit(TempleOfDecay2, SarnRamparts, "a7q4-KilledBoss"),
             },
             // a7q5 "The Silver Locket" (act7.md a7q5): the Dirty Lockbox in The Broken Bridge's manor (manor.arm short line).

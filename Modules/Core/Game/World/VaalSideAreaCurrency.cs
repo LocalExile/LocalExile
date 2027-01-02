@@ -25,7 +25,7 @@ public static partial class VaalSideAreas
 
     static bool CanModify(Player p) =>
         MapModsOf(p)?.Get(Stat.MapVaalSideAreasAreNormalAndCanBeModified) > 0
-        && string.Equals(MapOwnerOf(p), CharacterName(p), StringComparison.OrdinalIgnoreCase);
+        && Saves.SaveNames.Equals(MapOwnerOf(p), CharacterName(p));
 
     static bool Entered(InstanceState instance, AreaTransitionObject gate) =>
         instance.ContentState.ContainsKey(EntranceSaveKey(gate.GridX, gate.GridY))
@@ -33,11 +33,12 @@ public static partial class VaalSideAreas
 
     public static byte[] TransitionBlob(Player player, AreaTransitionObject gate)
     {
-        if (!Entrance(gate) || player.Instance is not { } instance) return gate.Blob();
+        bool disabled = Game.TransitionDisabled(player, gate);
+        if (!Entrance(gate) || player.Instance is not { } instance) return gate.Blob(default, false, disabled);
         var roll = GateRoll(player, gate, SideLevel(player));
         bool allowCurrency = !roll.Corrupted && roll.Rarity != ItemRarity.Unique
             && CanModify(player) && !Entered(instance, gate);
-        return gate.Blob(roll.Properties(), allowCurrency);
+        return gate.Blob(roll.Properties(), allowCurrency, disabled);
     }
 
     static int SideLevel(Player player)

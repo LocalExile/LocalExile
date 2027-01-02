@@ -220,7 +220,9 @@ public static partial class Game
                 && MonsterAreaAlive(area, caster, monster) && monster.Hostile;
             var hitAttack = attack with
             {
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Chaos,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                    new DamageConversion().AddSkill(DamageType.Physical,
+                    DamageType.Chaos,
                     Own(Stat.SkillPhysicalDamagePctToConvertToChaos))),
             };
             ReleaseVoidSphere(caster, new VoidSpherePattern(duration, interval, radius, hinder, 0, default, false), centre, Current, (at, reach, _) =>
@@ -323,11 +325,7 @@ public static partial class Game
             if (spheres.GetValueOrDefault(sphere.Caster) != sphere) return;
             spheres.Remove(sphere.Caster);
             if (retire) RetireSkillEffectObject(sphere.Id);
-            else WorldRecords(sphere.Id, () =>
-            {
-                Player.UntrackProjectileObject(sphere.Id);
-                return [InstanceProtocol.RemoveObject(sphere.Id)];
-            }, remove: true);
+            else RemoveTrackedObject(sphere.Id);
         }
 
         void ClearVoidSpheres()

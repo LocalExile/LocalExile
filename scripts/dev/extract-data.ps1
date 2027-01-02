@@ -48,7 +48,7 @@ $manifest = @(
        Args = @('scripts/re/ot_components.py', '--all', '--json', 'data/object-types.json',
                 'Metadata/Terrain/Labyrinth/Objects/Elevator_Izaro', 'Metadata/Terrain/Labyrinth/Objects/BossObjectiveMarker',
                 'Metadata/Terrain/Leagues/Harvest/Objects/SoulTree', 'Metadata/Terrain/Leagues/Deepwater/Objects/CursedTreasureChestEncounterLamp',
-                'Metadata/Terrain/Leagues/Deepwater/BrinerotEncounter/BrinerotEmergeBarrel'); Version = 15; Needs = @('tables', 'area-transitions', 'room-points')
+                'Metadata/Terrain/Leagues/Deepwater/BrinerotEncounter/BrinerotEmergeBarrel'); Version = 16; Needs = @('tables', 'area-transitions', 'room-points')
        UsedBy = 'monsters (emergence, inherited Life corpse flags, Actor slow-animation policy, and StateMachine shared-state metadata), NPCs, area transitions, quest objects and chests, hideout decorations and stationary collision footprints' }
     @{ Name = 'hideouts'; Outputs = @('data\hideouts.json'); Runner = 'dotnet'
        Args = @('run', '--project', 'scripts/re/atlas', '--', 'Client', 'hideouts'); Version = 5; Needs = @('tables', 'object-types')
@@ -86,8 +86,8 @@ $manifest = @(
        Args = @('run', '--project', 'scripts/re/game-pack', '--', 'constants'); Version = 2; Needs = @()
        UsedBy = 'the Patch server''s root hash of the local GGPK (live.ps1 refreshes it before each client start; the HNC mask is in client.db)' }
     @{ Name = 'game-pack'; Outputs = @('data\game-files.zip'); Runner = 'dotnet'; Servers = $true
-       Args = @('run', '--project', 'scripts/re/game-pack', '--', 'pack'); Version = 11; Needs = @()
-       UsedBy = 'the files of server-side level generation (ServerLevels), the Viridian Wildwood feature rooms (11), the Phrecia classes'' graph check (GamePack), and Hall of Grandmasters snapshots (.gm)' }
+       Args = @('run', '--project', 'scripts/re/game-pack', '--', 'pack'); Version = 12; Needs = @()
+       UsedBy = 'the files of server-side level generation (ServerLevels), the Viridian Wildwood feature rooms (11), the Phrecia classes'' graph check (GamePack), Hall of Grandmasters snapshots (.gm), and the meshes'' bounds that fit Maven''s held bosses in their orbs (.sm)' }
     @{ Name = 'stat-descriptions'; Outputs = @('data\stat-descriptions.txt'); Runner = 'dotnet'
        Args = @('run', '--project', 'scripts/re/game-pack', '--', 'stat-descriptions'); Version = 2; Needs = @()
        UsedBy = 'the mod wording of the Gateway''s crafter mode, for tools such as the launcher''s item crafter (item-crafter.md)' }

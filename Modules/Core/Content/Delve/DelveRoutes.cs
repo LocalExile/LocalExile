@@ -40,7 +40,8 @@ public sealed partial class DelveModule
     }
     readonly ConcurrentDictionary<Guid, Attempt> _attempts = new();
     static Dictionary<int, int> CatchupDepths = [];
-    static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _charactersWithoutPendingIntro = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> _charactersWithoutPendingIntro =
+        new(Saves.SaveNames);
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ISavedData, string> _savedDataAccountKeys = new();
     static int Price(int depth) => DelveMine.Scaling(depth).SulphiteCost;
 
@@ -76,7 +77,7 @@ public sealed partial class DelveModule
     static void MarkCharacterWithoutPendingIntro(Player player)
     {
         var chars = _charactersWithoutPendingIntro.GetOrAdd(PendingIntroAccountKey(player),
-            static _ => new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase));
+            static _ => new ConcurrentDictionary<string, byte>(Saves.SaveNames));
         chars.TryAdd(CharacterIdentity(player), 0);
     }
 
@@ -114,7 +115,7 @@ public sealed partial class DelveModule
         if (mine.Pending is { } pending && _attempts.TryGetValue(pending.Id, out var found)
             && !found.Cancelled
             && found.Seed == player.Seed
-            && string.Equals(found.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            && Saves.SaveNames.Equals(found.Owner, CharacterName(player)))
         {
             plan = pending;
             attempt = found;
@@ -281,7 +282,7 @@ public sealed partial class DelveModule
                         string currentCharacter = CharacterIdentity(player);
                         bool progressionPendingForThisCharacter = after.PendingIntroProgressionDepth > 0
                             && (after.PendingIntroProgressionCharacter is null
-                                || string.Equals(after.PendingIntroProgressionCharacter, currentCharacter, StringComparison.OrdinalIgnoreCase));
+                                || Saves.SaveNames.Equals(after.PendingIntroProgressionCharacter, currentCharacter));
                         bool leagueFlagPending = after.PendingIntroProgressionDepth > 0
                             && !player.Character.LeagueQuestFlags.Contains(Quests.League.DelveEncounterComplete);
                         if (!progressionPendingForThisCharacter && !leagueFlagPending && after.PendingIntroAzurite == 0)
@@ -456,7 +457,7 @@ public sealed partial class DelveModule
         var pos = player.Walk.Position(AreaTime(player));
         if (!skipTeleportIfNear || DelveRailRoute.Distance(pos, start) > 45)
         {
-            Interlocked.Increment(ref player.ActionCount);
+            BumpPlayerAction(player);
             await global::Game.FadeTeleportPlayer(player, player.Layout.Near((start.X + 10, start.Y)), "Delve scene reset");
         }
         await global::Game.SendWorldRecord(modPlayer, state.Crawler, InstanceProtocol.AnimationUpdate(state.Crawler, 0, 0, 1));
@@ -551,7 +552,7 @@ public sealed partial class DelveModule
             await SetLeagueQuestFlags(player, [Quests.League.DelveEncounterComplete]);
         string currentCharacter = CharacterIdentity(player);
         string? pendingCharacter = mine.PendingIntroProgressionCharacter;
-        if (pendingCharacter is not null && !string.Equals(pendingCharacter, currentCharacter, StringComparison.OrdinalIgnoreCase))
+        if (pendingCharacter is not null && !Saves.SaveNames.Equals(pendingCharacter, currentCharacter))
             return;
         string accountKey = PendingIntroAccountKey(player);
         int legacyDepth = int.TryParse(WorldOf(modPlayer).AccountData.Get(DepthKey), out _)
@@ -563,7 +564,7 @@ public sealed partial class DelveModule
             {
                 if (m.PendingIntroProgressionDepth <= 0) return null;
                 if (m.PendingIntroProgressionCharacter is { } owner
-                    && !string.Equals(owner, currentCharacter, StringComparison.OrdinalIgnoreCase))
+                    && !Saves.SaveNames.Equals(owner, currentCharacter))
                     return null;
                 depthToApply = m.PendingIntroProgressionDepth;
                 return m with { PendingIntroProgressionDepth = 0, PendingIntroProgressionCharacter = null };

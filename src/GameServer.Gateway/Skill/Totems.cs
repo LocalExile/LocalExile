@@ -107,6 +107,8 @@ public sealed class TotemState
         public int BonusSlots;
         public int PlacementGroup { get; init; }
         public double NextCast;
+        /// <summary>Its one paid volley has been released. Kept here because it must outlive a module reload.</summary>
+        public bool VolleyReleased;
         public SingleUseCooldownState? Cooldown;
         public ushort Sequence;
         public uint Life = maxLife;

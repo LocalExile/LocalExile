@@ -98,8 +98,10 @@ public static partial class Game
     sealed record PersistedTalk534State(uint NpcId, int TalkRow, string Area, string[] DeferrableFlags, string[] DeferredEffective);
 
     static readonly RuleTable<Player, PendingTalkScript> PendingTalk534 = new();
+    static readonly RuleTable<Player, string> PendingTalk534Keys = new();
 
-    static string PendingTalk534Key(uint playerId) => $"PendingTalk534/{playerId}";
+    static string PendingTalk534Key(Player player) =>
+        PendingTalk534Keys.GetValue(player, static p => $"PendingTalk534/{p.Id}");
 
     static void PersistPendingTalk534(Player player, PendingTalkScript pending)
     {
@@ -110,12 +112,12 @@ public static partial class Game
             pending.Area,
             [.. pending.DeferrableFlags],
             [.. pending.DeferredEffective]);
-        instance.ContentState[PendingTalk534Key(player.Id)] = System.Text.Json.JsonSerializer.Serialize(saved);
+        instance.ContentState[PendingTalk534Key(player)] = System.Text.Json.JsonSerializer.Serialize(saved);
     }
 
     static void RemovePersistedPendingTalk534(Player player, InstanceState? instance = null)
     {
-        string key = PendingTalk534Key(player.Id);
+        string key = PendingTalk534Key(player);
         (instance ?? player.Instance)?.ContentState.TryRemove(key, out _);
         if (instance is not null && !ReferenceEquals(instance, player.Instance))
             player.Instance?.ContentState.TryRemove(key, out _);
@@ -132,17 +134,17 @@ public static partial class Game
     {
         if (PendingTalk534.TryGetValue(player, out var existing)) return existing;
         if (player.Instance is not { } instance) return null;
-        if (!instance.ContentState.TryGetValue(PendingTalk534Key(player.Id), out var raw)) return null;
+        if (!instance.ContentState.TryGetValue(PendingTalk534Key(player), out var raw)) return null;
         PersistedTalk534State? saved;
         try { saved = System.Text.Json.JsonSerializer.Deserialize<PersistedTalk534State>(raw); }
         catch (System.Text.Json.JsonException)
         {
-            instance.ContentState.TryRemove(PendingTalk534Key(player.Id), out _);
+            instance.ContentState.TryRemove(PendingTalk534Key(player), out _);
             return null;
         }
         if (saved is null)
         {
-            instance.ContentState.TryRemove(PendingTalk534Key(player.Id), out _);
+            instance.ContentState.TryRemove(PendingTalk534Key(player), out _);
             return null;
         }
         var talk = ResolveTalkRowForNpc(player, saved.NpcId, saved.TalkRow);
@@ -162,7 +164,7 @@ public static partial class Game
     {
         if (!PendingTalk534.TryGetValue(player, out var pending))
         {
-            if (!instance.ContentState.ContainsKey(PendingTalk534Key(player.Id))) return false;
+            if (!instance.ContentState.ContainsKey(PendingTalk534Key(player))) return false;
             pending = GetOrRestorePendingTalk534(player);
             if (pending is null) return false;
         }
@@ -299,10 +301,16 @@ public static partial class Game
         await ReconcileDeferredTalk534Flags(player, pending.Flags);
     }
 
-    internal static async Task FlushPendingTalk534OnTeardown(Player player)
+    static async Task FlushPendingTalk534OnTeardown(NpcDialogue dialogue)
     {
-        if (TakePendingTalk534ForTeardown(player) is { } pending)
-            await ReconcilePendingTalk534(player, pending);
+        var player = dialogue.Player;
+        PendingTalk534Reconcile? pending;
+        lock (player.Npcs)
+        {
+            if (!dialogue.Current()) return;
+            pending = TakePendingTalk534ForTeardown(player);
+        }
+        if (pending is not null) await ReconcilePendingTalk534(player, pending);
     }
 
     // NPCTalk 534 (DiallaRapture at the Rapture Device): the row's world transitions run on the dialogue close (C→S
@@ -437,22 +445,32 @@ public static partial class Game
 
     // A shortcut has no open talk to close. Let subscribers claim event-only rows before deciding
     // whether the caller should show the options. A handled event may open its own screen.
-    static async Task<bool> RunShortcutEvents(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk,
+    static async Task<bool> RunShortcutEvents(NpcDialogue dialogue, SpawnedNpc npc, NpcCatalog.Talk talk,
         IReadOnlyList<string> events, IReadOnlyList<string> dialogs)
     {
+        var player = dialogue.Player;
+        uint npcId = dialogue.Id;
         bool handled = false;
         foreach (string ev in events)
+        {
+            if (!dialogue.Current()) return true;
             handled |= await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, ev);
+        }
 
         List<string>? unhandledDialogs = null;
         foreach (string dialog in dialogs)
         {
+            if (!dialogue.Current()) return true;
             if (await GameEvents.DispatchRulesetEvent(player, npcId, npc, talk, "maven_dialog:" + dialog))
                 handled = true;
             else (unhandledDialogs ??= []).Add(dialog);
         }
         if (!handled) return false;
-        if (player.TalkingTo == npcId && !player.InNpcTalk) player.TalkingTo = 0;
+        lock (player.Npcs)
+        {
+            if (!dialogue.Current()) return true;
+            if (!player.InNpcTalk) player.TalkingTo = 0;
+        }
         if (!await GameEvents.RunNpcTalkScript(player, npcId, npc, talk) && unhandledDialogs is not null)
             foreach (string dialog in unhandledDialogs)
                 await SendMavenDialogAudio(player, npcId, npc, talk, dialog);
@@ -470,19 +488,23 @@ public static partial class Game
     /// <summary>When a row's talk ends (C→S 0x85 after it, or at once for a row without text): its next page
     /// (DoNPCChat), or the end of the dialogue (FinishNPCChat) with the screen it opens or the area it moves to. True when
     /// the script decided what comes next (the option list does not come back).</summary>
-    public static async Task<bool> EndTalkScript(Player player, uint npcId,
-        SpawnedNpc npc, NpcCatalog.Talk talk)
+    public static Task<bool> EndTalkScript(Player player, uint npcId, SpawnedNpc npc, NpcCatalog.Talk talk) =>
+        EndTalkScript(NpcDialogue.Capture(player, npcId), npc, talk);
+
+    static async Task<bool> EndTalkScript(NpcDialogue dialogue, SpawnedNpc npc, NpcCatalog.Talk talk)
     {
-        if (await BanditChoices.OpenVote(player, npcId, npc, talk)) return true;
+        var player = dialogue.Player;
+        uint npcId = dialogue.Id;
+        if (!dialogue.Current() || await BanditChoices.OpenVote(dialogue, npc, talk)) return true;
+        if (!dialogue.Current()) return true;
         if (talk.NextChat is int next && Npcs.TalkOf(npc.Npc, next) is { } page)
         {
-            player.InNpcTalk = true;
-            player.NpcFinishFlag = page.FinishFlag;
-            player.NpcFinishLeagueFlag = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? page.FinishLeagueFlag : null;
-            player.NpcTalkScript = EndsWithScript(page) ? page : null;
-            await ApplyQuestConversationStart(player, npcId, npc, page, applyRowRules: false);
-            await Send(player, InstanceNpcs.Talk(npcId, (byte)page.Index),
-                $"0x0084 npc 0x{npcId:x} {npc.Npc.Name} talks on: NPCTalk row {page.Row} (index {page.Index}, DoNPCChat)");
+            int? leagueFlag = GameEvents.UsesNpcLeagueFlags(player, npc.Npc) ? page.FinishLeagueFlag : null;
+            await dialogue.SendPage(page.Index, page.Row,
+                $"0x0084 npc 0x{npcId:x} {npc.Npc.Name} talks on: NPCTalk row {page.Row} " +
+                $"(index {page.Index}, DoNPCChat)",
+                (page.FinishFlag, leagueFlag, EndsWithScript(page) ? page : null),
+                start: () => ApplyQuestConversationStart(player, npcId, npc, page, applyRowRules: false));
             return true;
         }
         bool closes = talk.FinishesChat || talk.AreaTransition is not null || talk.OpenScreenRequest is not null
@@ -492,14 +514,16 @@ public static partial class Game
         if (!closes && !hasPostActions) return false;
         if (closes)
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            player.NpcFinishFlag = null;
-            player.NpcFinishLeagueFlag = null;
-            player.NpcTalkScript = null;
-            await Send(player, InstanceNpcs.Talk(0), $"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
+            if (dialogue.TryClose() is not { } closed) return true;
+            dialogue = closed;
+            await closed.SendClose($"0x0084 object 0: {npc.Npc.Name}'s dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
+            if (player.Closed || player.LeavingArea || player.PendingTransfer is not null) return true;
         }
+        // Hand-ins finish work committed when the row began, even if another interaction has
+        // taken the screen during the close. Travel and presentation still belong to the row.
+        if (talk.GoToKingsmarch && !dialogue.Current()) return true;
         if (await GameEvents.RunNpcTalkScript(player, npcId, npc, talk)) return true;
+        if (!dialogue.Current()) return true;
         if (talk.UnlocksHideout)
         {
             string claimArea = HideoutCatalog.ClaimForSpawnArea(player.Layout.Id)?.AreaId
@@ -566,7 +590,7 @@ public static partial class Game
                 }
                 else
                     await Send(player, InstanceWaypoints.OpenUi(kind, screenArg),
-                        $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})");
+                        $"0x007b open {screen} (arg {screenArg}, NPCTalk {talk.Row})", still: dialogue.Current);
             }
             else Console.WriteLine($"[gateway] {player.Connection.Remote} NPCTalk {talk.Row}: SendOpenScreen({screen}) is not mapped");
         }
@@ -654,11 +678,24 @@ public static partial class Game
     // instance (the Rapture Device, NPCTalk 534); their rule's own flag keeps that state on later visits.
     public static async Task QuestObjectTransition(Player player, string type, string why)
     {
-        List<(uint Id, QuestObjectTypes.Info Info)> objects;
-        lock (player.QuestObjects) objects = [.. player.QuestObjects.Where(o => o.Value.Rule.ObjectType == type).Select(o => (o.Key, o.Value.Info))];
-        foreach (var (id, info) in objects)
+        List<(uint Id, Quests.ObjectRule Rule, QuestObjectTypes.Info Info)> objects;
+        lock (player.QuestObjects)
+            objects = [.. player.QuestObjects.Where(o => o.Value.Rule.ObjectType == type)
+                .Select(o => (o.Key, o.Value.Rule, o.Value.Info))];
+        foreach (var (id, rule, info) in objects)
+        {
+            byte target = (byte)info.States;
+            // Skip script-driven transitions when the flag pass already transitioned the object to its final state
+            // (e.g. NPCTalk 1042 setting a7q7-DeliveredItems before ArakaaliTempleEntranceBlock DirtyTransition).
+            if (QuestObjectTransitioned(player, rule)
+                && (rule.TransitionedTo is null || rule.TransitionedTo >= target || rule.ThenFinalState))
+                continue;
             if (GameServer.Core.Protocol.Instance.QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
-                await Private(player, () => SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, (byte)info.States),
-                    $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {info.States} ({why})"));
+            {
+                var trPacket = InstanceEntities.TransitionableUpdate(id, (byte)index, target);
+                await Private(player, () => SendWorldRecord(player, id, trPacket,
+                    $"0x02bc quest object 0x{id:x} {type.Split('/')[^1]} Transitionable → {target} ({why})"));
+            }
+        }
     }
 }

@@ -123,43 +123,42 @@ public static partial class Game
     sealed class BlightDebuff(double now)
     {
         public readonly List<BlightLayer> Layers = [];
-        public double From = now, Carry;
+        public double From = now;
         public double HinderFrom, HinderUntil;
         public int Slow, Regeneration, ShownCount;
         public double VaalHinderUntil;
         public int VaalSlow, VaalChaosTaken;
         public uint ShownSource;
-        public Player? DamagingCaster;
+        public PendingDotDamage Damage;
 
         public void Accrue(SpawnedMonster monster, double now)
         {
             if (now <= From) return;
-            double damage = 0, strongest = 0;
-            double before = -1, after = -1;
             bool shielded = HasMonsterEnergyShield(monster);
-            for (int i = Layers.Count - 1; i >= 0; i--)
+            while (From < now && Layers.Count > 0)
             {
-                var layer = Layers[i];
-                double end = Math.Min(layer.Until, now);
-                if (layer.Until <= now) Layers.RemoveAt(i);
-                double dps = layer.Cast.DamagePerSecond(shielded);
-                if (end <= From || dps <= 0) continue;
-                if (before < 0) before = MonsterDotTaken(monster, DamageType.Chaos, From);
-                double amount = (end - From) * dps * before;
-                if (From < VaalHinderUntil && VaalHinderUntil < end)
+                double end = VaalHinderUntil > From ? Math.Min(now, VaalHinderUntil) : now;
+                double total = 0, strongest = 0;
+                Player? caster = null;
+                for (int i = Layers.Count - 1; i >= 0; i--)
                 {
-                    if (after < 0) after = MonsterDotTaken(monster, DamageType.Chaos, VaalHinderUntil);
-                    amount += (end - VaalHinderUntil) * dps * (after - before);
+                    var layer = Layers[i];
+                    if (layer.Until <= From) continue;
+                    end = Math.Min(end, layer.Until);
+                    double dps = layer.Cast.DamagePerSecond(shielded);
+                    if (dps <= 0) continue;
+                    total += dps;
+                    if (dps <= strongest) continue;
+                    strongest = dps;
+                    caster = layer.Cast.Caster;
                 }
-                damage += amount;
-                if (amount > strongest)
-                {
-                    strongest = amount;
-                    DamagingCaster = layer.Cast.Caster;
-                }
+                if (total > 0)
+                    Damage.Accrue(monster, From, end, DamageType.Chaos, total, caster);
+                From = end;
             }
-            Carry += damage;
             From = now;
+            for (int i = Layers.Count - 1; i >= 0; i--)
+                if (Layers[i].Until <= now) Layers.RemoveAt(i);
         }
 
         public void Add(BlightLayer layer, SpawnedMonster monster)
@@ -206,10 +205,10 @@ public static partial class Game
     internal static void ScheduleVaalBlight(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player, advance: false);
         var source = SupportedSkill(player, gem.Id);
-        double contact = startedAt + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double contact = startedAt + castMs / 1000d * spellAreaRelease;
         ProjectilesFor(player).ScheduleVaalBlight(gem.Id, source, aim, contact,
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration,
             () => CharacterPlayerStats(player), vaalUse.PactDamageMore,
@@ -332,7 +331,8 @@ public static partial class Game
         double dps = DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)
             || DamageStats.ProhibitedOverTime(DamageType.Chaos, Own) ? 0
             : unitDps * Math.Max(0, 1 + increased / 100d)
-                * Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)) / 100d)
+                * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
+                    + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d)
                 * more * DoedreSewers.MinionDamageFactor(player) * MapMinionDamageFactor(player);
         int slow = Math.Max(0, -Own(Stat.BaseMovementVelocityPlusPct));
         ApplyActorBlightPulse(player, fighter.Monster, action.Aim, ability.Radius, dps, limit, seconds, slow, hinder, now);

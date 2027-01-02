@@ -148,9 +148,11 @@ public static partial class Game
                     AdditionalMeleePhysicalMorePct = Get(Stat.UniqueLionsRoarMeleePhysicalDamagePlusPctFinal),
                     MaximumMore = (DamageTypeHistory.Physical, Get(Stat.MaximumPhysicalAttackDamagePlusPctFinal)),
                     AttackMorePct = Get(NonInstantAttackMore),
-                });
+                }).Scale(CoveredInSpidersMore(Get(Stat.CoveredInSpidersDamagePlusPctFinal)));
             var hit = Resolve(raw);
-            var ailmentStats = WithWeaponAilmentStats(own, weapon.LocalSources);
+            var ailmentStats = weapon.ItemClass is not null
+                ? WithWeaponHandDebuffStats(own, playerStats, weapon.LocalSources, weaponClass: weapon.ItemClass) ?? own
+                : WithWeaponAilmentStats(own, weapon.LocalSources);
             var blind = BlindHitInput.Capture(playerStats, own, weapon.LocalSources);
             var rolls = HitRollsFor(playerStats).ForSkill(own.GetValueOrDefault, spell: false).ForWeapon(weapon.LocalSources);
             var resistance = HitResistMods(playerStats, own, weapon.LocalSources);
@@ -195,7 +197,8 @@ public static partial class Game
                     if (Dist(at, aim) > radius) continue;
                     byte angle = HitAngle(at.X - aim.X, at.Y - aim.Y);
                     int blockedPct = -1;
-                    if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats))
+                    if (MonsterBlocks(enemy, random, spell: false, now, own, playerStats,
+                        playerId: player.Id, weapon: weapon))
                     {
                         session.World(id, InstanceProtocol.ActionHit(id, 0xffff, enemyId,
                             flags: MonsterHitFlags(blocked: true, critical: false), kind: 3, angle: angle));
@@ -233,15 +236,23 @@ public static partial class Game
                     // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
                     var ailments = added.IsZero ? defaultAilments : Ailments(basis);
                     AilmentsOnHitLocked(player, enemyId, enemy, mitigated, spell: false, critical, 100,
-                        playerStats, ailmentStats, now, random, attackGains: default, sourceEffect: effect, poison: ailments.Poison,
+                        playerStats, ailmentStats, now, random, attackGains: default,
+                        projectileDamage: false, projectileFreezeChance: 0,
+                        sourceEffect: effect, poison: ailments.Poison,
+                        weaponWitherChance: weapon.ItemClass is not null
+                            ? weapon.LocalSources?.GetValueOrDefault(
+                                Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0 : 0,
+                        weaponAllDamageChills: MasteryMechanics.WeaponAllDamageCanChill(playerStats,
+                            own, spell: false, weapon),
                         blind: blind, hitOrigin: aim, playerHit: false, attackerSize: LivingCollision.Size(body),
                         attackerHasReversedStat: false, playerAilmentOwned: false, who: CombatActors.Self);
+                    if (!enemy.Invulnerable) HallowOnMeleeHit(player, enemy, ailmentStats, now, playerStats, actor: id);
                     if (ailments.Ignite.Max > 0)
                         IgniteOnHitLocked(session, enemyId, enemy, ailments.Ignite, critical, now,
                             default(AttackAilmentGains), playerIgnite: false, ownIgnite: false, ailmentOwned: false);
                     if (physical > 0 && !enemy.Ailments.Shattered)
                         foreach (var packet in BleedOnHitLocked(player, enemyId, enemy, added.IsZero ? bleed : Bleed(basis),
-                            critical, now, reflect: false, playerOwned: false) ?? [])
+                            critical, now, reflect: false, playerOwned: false, spreadOwner: player) ?? [])
                             session.World(enemyId, packet);
                     byte code = HitCode(rolled, damage, enemy.MaxLife, critical || accepted.Life == 0);
                     ushort flags = (ushort)(0x4200 | HitTypeFlag(code) | (critical ? 0x0020 : 0));
@@ -282,10 +293,13 @@ public static partial class Game
                     more *= Math.Max(0, 1 + BrandStat(own, stat) / 100d);
                 }
                 double amount = GolemStat(own, term) / 600d * Math.Max(0, 1 + (DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get)
-                    + Get(Stat.DamageOverTimePlusPct) + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
+                    + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
+                    + Get(Stat.ElementalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
                     + Get(increased)) / 100d)
-                    * Math.Max(0, 1 + Get(Stat.DotMultiplierPlus) / 100d) * more
-                    * Game.SupportedDotMore(type, Get);
+                    * Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus)
+                        + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d) * more
+                    * Game.SupportedDotMore(type, Get)
+                    * CoveredInSpidersMore(Get(Stat.CoveredInSpidersDamagePlusPctFinal));
                 packet = packet.Add(type, new(amount, amount));
             }
             for (long at = finish + step; at <= until; at += step)

@@ -25,3 +25,36 @@ public static class RecipientEffectTime
             : Quantities.OfDouble("recipient_retimed_deadline", code, s_recipientRetimedDeadlineInputs, [deadline, now, previousRate, rate]);
     }
 }
+
+// A delayed kill can spread a debuff after it was refreshed, replaced or retimed.
+// Keep each deadline with the clock that produced it, including after natural expiry.
+internal readonly record struct EffectDeadline(double Until, double Rate)
+{
+    List<(double ChangedAt, double Until, double Rate)>? Prior { get; init; }
+
+    public EffectDeadline Change(double start, double now, double until, double rate)
+    {
+        if (Until == until && Rate == rate) return this;
+        if (now <= start) return new(until, rate);
+        var prior = Prior ?? [];
+        int stale = 0;
+        while (stale < prior.Count && prior[stale].ChangedAt <= now - 10) stale++;
+        if (stale > 0) prior.RemoveRange(0, stale);
+        if (prior.Count == 0 || prior[^1].ChangedAt < now) prior.Add((now, Until, Rate));
+        return new(until, rate) { Prior = prior };
+    }
+
+    public (double Until, double Rate) At(double sample)
+    {
+        if (Prior is not null)
+            foreach (var previous in Prior)
+                if (sample < previous.ChangedAt) return (previous.Until, previous.Rate);
+        return (Until, Rate);
+    }
+
+    public double Remaining(double at, double sample)
+    {
+        var (until, rate) = At(sample);
+        return Math.Max(0, until - at) * rate;
+    }
+}

@@ -225,7 +225,7 @@ static partial class QuestobjectsRules
             if (LiveAreaPlayer(carrier, instance) is not { } live) return true;
             await SendWorldRemoval(live, oldId, null);
             await SendIzaroChest(live, chest, "opened");
-            if (!trinket) await DropIzaroChestLoot(live, chest);
+            if (!trinket && LiveAreaPlayer(live, instance) is { } dropper) await DropIzaroChestLoot(dropper, chest);
             return true;
         }
         finally
@@ -264,6 +264,7 @@ static partial class QuestobjectsRules
 
     static readonly string[] LabUniques = ["Death's Door", "The Scales of Justice", "Steelworm", "Unyielding Flame", "Winds of Change", "Xirgil's Crank"];
 
+    // As the keys below: everything is on the ground before the first is shown.
     static async Task DropIzaroChestLoot(Player player, IzaroChest chest)
     {
         if (Environment.GetEnvironmentVariable("Game_DROPS") == "0" || !GameEvents.AllowsLoot(player)) return;
@@ -272,16 +273,19 @@ static partial class QuestobjectsRules
         var drops = DropsFor(player);
         var rolled = RollIzaroTreasure(player, chest.Type, level, rng);
         if (drops.Gold(level, MonsterRarity.Rare, rng, multiplier: 1, increasedRarity: 0, quantityFactor: 1) is { } gold) rolled.Add(gold);
+        List<(uint Id, WorldItemObject Item, string Log)> placed = [];
         foreach (var drop in ItemDrops.Stacked(rolled))
         {
             var at = player.Layout.Near((chest.X + rng.Next(-3, 4), chest.Y + rng.Next(-3, 4)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
-            uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"Izaro's Treasure drops {drop.Type.Name}", justDropped: true);
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            placed.Add((player.Instance.Ground.Add(ground, player), ground, $"Izaro's Treasure drops {name}"));
         }
+        await PresentDrops(player, placed);
     }
 
-    // Izaro's last trial: his Treasure Keys fall where the winner stands.
+    // Izaro's last trial: his Treasure Keys fall where the winner stands. Everything is on the ground before the first
+    // is shown: a winner who disconnects or changes instance during a send neither loses the rest nor takes it along.
     static async Task DropTreasureKeys(Player player)
     {
         if (player.Instance is not { } instance || LiveAreaPlayer(player, instance) is not { } live) return;
@@ -289,21 +293,30 @@ static partial class QuestobjectsRules
         foreach (var peer in IzaroClients(live))
             bonus = Math.Max(bonus, CharacterPlayerStats(peer).GetValueOrDefault(Stat.LabyrinthDarkshrineIzaroDropsXAdditionalTreasureKeys));
         int count = 1 + bonus;
+        var where = live.Walk.Position(AreaTime(live));
+        List<(uint Id, WorldItemObject Item, string Log)> drops = [];
         if (IzaroClients(live).Any(p => DarkshrineActive(p, Stat.LabyrinthDarkshrineIzaroDroppedUniqueItemsPlus)))
         {
             var rng = AreaRng(live);
             if (Uniques.Create(LabUniques[rng.Next(LabUniques.Length)], rng) is { } unique)
             {
-                var at = live.Walk.Position(AreaTime(live));
-                var ground = new WorldItemObject(at.X, at.Y, unique);
-                uint id = instance.Ground.Add(ground, live);
-                await SendGroundItem(live, id, ground, "Izaro drops an additional unique", justDropped: true);
+                var ground = new WorldItemObject(where.X, where.Y, unique);
+                drops.Add((instance.Ground.Add(ground, live), ground, "Izaro drops an additional unique"));
             }
         }
-        await DropTreasureKeysAt(live, live.Walk.Position(AreaTime(live)), count, "Izaro drops a Treasure Key");
+        PlaceTreasureKeys(live, where, count, "Izaro drops a Treasure Key", drops);
+        await PresentDrops(live, drops);
     }
 
     static async Task DropTreasureKeysAt(Player player, (int X, int Y) where, int count, string what)
+    {
+        List<(uint Id, WorldItemObject Item, string Log)> drops = [];
+        PlaceTreasureKeys(player, where, count, what, drops);
+        await PresentDrops(player, drops);
+    }
+
+    static void PlaceTreasureKeys(Player player, (int X, int Y) where, int count, string what,
+        List<(uint Id, WorldItemObject Item, string Log)> drops)
     {
         if (ItemsFor(player).Find(TreasureKeyType) is not { } key) return;
         var rng = AreaRng(player);
@@ -311,8 +324,7 @@ static partial class QuestobjectsRules
         {
             var at = player.Layout.Near((where.X + rng.Next(-4, 5), where.Y + rng.Next(-4, 5)));
             var ground = new WorldItemObject(at.X, at.Y, ItemCatalog.Create(key));
-            uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, what, justDropped: true);
+            drops.Add((player.Instance.Ground.Add(ground, player), ground, what));
         }
     }
 }

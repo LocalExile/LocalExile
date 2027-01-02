@@ -163,8 +163,8 @@ public static class MapEssenceCatalog
     public static MonsterModSet Mods(Player player, MonsterCatalog.Variety variety, byte level, IReadOnlyList<int> essences, string? forcedMod = null)
     {
         var basis = forcedMod is not null && Game.MonsterModRolls.Mods.ById(forcedMod) is { } touch
-            ? Game.RollRareWithForced(player, variety, level, Game.AreaRng(player), touch)
-            : Game.MonsterModsFor(player, variety, level, MonsterRarity.Rare, null, false);
+            ? Game.RollRareWithForced(player, variety, level, Game.AreaRng(player), touch, "essence_monster")
+            : Game.MonsterModsFor(player, variety, level, MonsterRarity.Rare, null, false, 0, 0, "essence_monster");
         var list = essences.Select(Find).OfType<Essence>().ToArray();
         var seen = new HashSet<int>();
         bool enhanced = Game.MapModsOf(player)?.Get(Stat.MapEssenceImprisonedMonstersEnhancedForEachEssence) > 0;

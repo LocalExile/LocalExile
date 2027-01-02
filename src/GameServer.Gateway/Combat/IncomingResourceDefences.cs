@@ -180,4 +180,28 @@ public static class IncomingResourceDefences
             0, int.MaxValue);
         return !Quantities.HasOverrides ? code : (uint)Math.Clamp(Quantities.Of("incoming_defence_es_maximum", code, DefenceEsMaxInputs, [ordinary, life, mana, increased, lifePercent, manaPercent]), 0, int.MaxValue);
     }
+
+    // Native 3.29.3c maximum ES (FUN_142531880): gain-as-extra terms scale from base Life/Mana with additive
+    // (source + ES) increased% and each source's more multiplier, avoiding double-dipping scaled pools.
+    public static uint MaximumFromBases(uint ordinary, decimal baseLife, long baseMana,
+        int lifeIncreased, int manaIncreased, int energyShieldIncreased,
+        decimal lifeMoreFactor, decimal manaMoreFactor,
+        int lifePercent, int manaPercent,
+        bool lifeIsOne = false, bool lifeAlreadyConverted = false,
+        int energyShieldMorePct = 0, int mapHiddenLifeAndEsMorePct = 0)
+    {
+        decimal esMore = Math.Max(0m, (100m + energyShieldMorePct) / 100m);
+        decimal mapHiddenMore = Math.Max(0m, (100m + mapHiddenLifeAndEsMorePct) / 100m);
+        decimal manaExtra = manaPercent <= 0 || baseMana <= 0 ? 0m
+            : (decimal)baseMana * manaPercent / 100m
+                * Math.Max(0m, 100m + manaIncreased + energyShieldIncreased) / 100m
+                * Math.Max(0m, manaMoreFactor) * esMore * mapHiddenMore;
+        decimal lifeExtra = lifePercent <= 0 ? 0m
+            : lifeIsOne ? (lifeAlreadyConverted ? 0m : 1m)
+            : Math.Max(0m, baseLife) * lifePercent / 100m
+                * Math.Max(0m, 100m + lifeIncreased + energyShieldIncreased) / 100m
+                * Math.Max(0m, lifeMoreFactor) * esMore;
+        decimal total = ordinary + Math.Round(manaExtra + lifeExtra, MidpointRounding.AwayFromZero);
+        return (uint)Math.Clamp(total, 0m, int.MaxValue);
+    }
 }

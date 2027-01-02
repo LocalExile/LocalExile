@@ -142,11 +142,13 @@ Part of [Status](../Status.md); what to build next in this area is in
   carts, route encounters, staged refuelling and separate ignition/flag use (live 2026-11-06); the escort uses the payload's displayed ring and current rail leg. Encounter counts still need comparison with the original server. The Brine King now has a separate staged controller
    (75/50/25% life gates, flood, tide, storm, defensive stance, minions and boss life bar): all three floods,
    tide buff entry/exit, combat and the post-kill Act 7 transition were verified live 2026-11-06.
+   The arena locks its exit until the king dies; Weylam's ship follows each kill, Sin only a character's first.
    A party member can finish while the instance host stays at the entrance or dies; late joins retain valid packets.
   The Belly side doors and the wall to The Harvest open in place with their animation and stay open (when used, after
   Piety's talk); the four arena doors go when their guardian dies. Malachai's
   first form retreats after Piety is cleansed at 75% and 50% life. His second form starts at 92% in the next arena.
-  Hearts open at 70%, 40% and 20%, each restoring 30% of his maximum life. His portal returns to Highgate.
+  Campaign hearts open at 75%, 50% and 25% life, healing him to 100%, 75% and 50%; his portal returns to Highgate.
+  Core's second form uses bounded visual states while logical heart progression continues.
   The Ossuary `PurityBox` triggers a skeleton ambush (with a Rare Bone Husk) and its lever opens the passage.
   `BloodWingBlockingDoor` opens on `a5q2-KilledBoss`; `SlavePenSecurityDoor` opens as an ordinary door.
   `OriathSquareToCourts` `On.Exists` is scoped to `1_5_3`, and `On.Exists` despawns tracked objects live.
@@ -157,8 +159,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   `WatchesClear` areas emit live `0x0018` countdown messages at `5..0` monsters remaining.
   `MudFlatsKaruiDoor` and `FortressKaruiDoor` blockers use radius `3` (`object_size - 1`).
   Control Blocks spawns `DestroyedOriathObstructions` after `a5q4-KilledBoss`.
-  The Grand Arena's four in-area arena exits are usable from area entry in LocalExile (observed server behavior;
-  original-game parity not verified).
+  The Grand Arena reverse arena exits are created at state 2 and usable from area entry.
+  Original-game parity is not verified.
   Original-server timing and damage comparison remain pending. Driver: `scripts/dev/campaign/quests/a[456]q*.py`.
   Code: `Acts/Act4.cs`, `Acts/Act5.cs`, `Acts/Act6.cs` (QuestObjects module), Highgate's two Diallas in `NPC/TownNpcs.cs`.
   Docs: [12](../docs/protocol/12-quests.md) §13–15; [act 4](../docs/game/campaign/act4.md),
@@ -197,6 +199,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Code: `Acts/Act7.cs` … `Acts/Act11.cs` (QuestObjects module), `NPC/TownNpcs.cs`, `CharacterVoiceLines.cs`.
   Act 6–10 quest/NPC fixes cover dual Shavronne/Brutus kill, Karui blockers, prerequisite-free Strand clear, all four
   Ralakesh avatars, Nessa/Yeena post-kill NPCs, Tolman/Kira kills, and Bannon town gating (not checked live).
+  Act 6–9 boss scenes stage Sin arrivals, spectral deaths, Shavronne/Arakaali intros and bridges, and gated exits.
   Docs: [12](../docs/protocol/12-quests.md) §16–19; [act 7](../docs/game/campaign/act7.md) …
   [act 10](../docs/game/campaign/act10.md).
 - Act 11 endgame storylines (verified live in 3.29.3d): `a11q1` ("A Call to Arms") Karui Shores Helena/Kirac dialogue
@@ -239,6 +242,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 - In Act 2, solo and party players talk to a bandit leader to open the native Help or Kill vote (S→C 0xbe / C→S 0xbd),
   tracking in-area voters and out-of-area party members (`WaitingToEnterArea`) until all eligible voters answer.
   Direct and area hits leave the dialogue leader available until the instance starts a fight.
+  Kraityn's camp waits for dialogue before combat and roadside tents release one to three bandits in sequence.
   An allied leader accepts both rivals' amulets for the reward, then offers the Apex; killing all three leads to Eramir.
   Bandit respec uses the Book of Reform recipe (20 Regrets + amulet) and right-click flag, stat and passive swap.
   `/passives` names the current bandit choice.

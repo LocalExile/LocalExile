@@ -407,6 +407,8 @@ public static partial class Game
     {
         StepMonsterCastShieldsLocked(area, players, now);
         StepMercenaryDecoyTotemsLocked(area, players, now);
+        StepBenevolentGuardiansLocked(area, players.FirstOrDefault(), living, now);
+        StepMonsterRejuvenationTotemsLocked(area, players, living, now);
         // 1. Gather living aura carriers (fast pass; avoids allocations when no carriers exist).
         List<(uint Id, SpawnedMonster Monster, (int X, int Y) At, MonsterAuraFlags Flags)>? carriers = null;
         for (int i = 0; i < living.Count; i++)
@@ -1200,6 +1202,7 @@ public static partial class Game
     /// <summary>Removes the monster's aura sources from the area when it dies or retires.</summary>
     public static void ClearMonsterAuraCarrier(GameArea area, SpawnedMonster m)
     {
+        ClearBenevolentGuardianLocked(area, m);
         if (MonsterCastShields.TryGetValue(area, out var shields) && shields.TryGetValue(m.ObjectId, out var shield)
             && ReferenceEquals(shield.Source, m) && shields.Remove(m.ObjectId))
             ClearCastShield(area, m.ObjectId, shield);

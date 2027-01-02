@@ -42,21 +42,46 @@ public static class ChargeTriggers
             Stat.CountAsHavingMaxEnduranceFrenzyPowerCharges];
 
     /// <summary>Whether the character cannot gain charges of the type.</summary>
-    public static bool CannotGain(ChargeType type, Func<uint, int> get) =>
-        get(CannotGainAny) != 0 || CannotGainStats[(int)type].Any(name => get(name) != 0);
+    public static bool CannotGain(ChargeType type, Func<uint, int> get)
+    {
+        if (get(CannotGainAny) != 0) return true;
+        foreach (uint name in CannotGainStats[(int)type])
+            if (get(name) != 0) return true;
+        return false;
+    }
+
+    internal readonly record struct MaximumEffects(bool GainFrenzy, bool LoseAll, bool BowArrows);
+
+    internal static MaximumEffects ReadMaximum(ChargeType type, Func<uint, int> get) => type switch
+    {
+        ChargeType.Power => new(get(FrenzyOnMaximumPower) != 0, get(LoseAllOnMaximumPower) != 0, false),
+        ChargeType.Endurance => new(false, get(LoseAllOnMaximumEndurance) != 0, false),
+        ChargeType.Frenzy => new(false, false, get(BowArrowsOnMaximumFrenzy) != 0),
+        _ => default,
+    };
+
+    internal static ChargeGains.Gain GainFrenzy() =>
+        new(ChargeType.Frenzy, 1, "gain_frenzy_charge_on_reaching_maximum_power_charges");
+
+    internal static ChargeGains.Gain LoseAll(ChargeType type) => new(type, ChargeGains.Gain.All, type switch
+    {
+        ChargeType.Power => "lose_all_power_charges_on_reaching_maximum_power_charges",
+        ChargeType.Endurance => "lose_all_endurance_charges_when_reaching_maximum",
+        _ => "bow_attacks_turn_frenzy_charges_into_additional_arrows",
+    });
 
     /// <summary>What the gain that brings the type to its maximum sets off, in order.</summary>
     public static IEnumerable<ChargeGains.Gain> OnMaximum(ChargeType type, Func<uint, int> get)
     {
         if (type == ChargeType.Power)
         {
-            if (get(FrenzyOnMaximumPower) != 0) yield return new(ChargeType.Frenzy, 1, "gain_frenzy_charge_on_reaching_maximum_power_charges");
-            if (get(LoseAllOnMaximumPower) != 0) yield return new(ChargeType.Power, ChargeGains.Gain.All, "lose_all_power_charges_on_reaching_maximum_power_charges");
+            if (get(FrenzyOnMaximumPower) != 0) yield return GainFrenzy();
+            if (get(LoseAllOnMaximumPower) != 0) yield return LoseAll(type);
         }
         if (type == ChargeType.Endurance && get(LoseAllOnMaximumEndurance) != 0)
-            yield return new(ChargeType.Endurance, ChargeGains.Gain.All, "lose_all_endurance_charges_when_reaching_maximum");
+            yield return LoseAll(type);
         if (type == ChargeType.Frenzy && get(BowArrowsOnMaximumFrenzy) != 0)
-            yield return new(ChargeType.Frenzy, ChargeGains.Gain.All, "bow_attacks_turn_frenzy_charges_into_additional_arrows");
+            yield return LoseAll(type);
     }
 
     /// <summary>One loss trigger: Life to recover and/or a charge gain.</summary>

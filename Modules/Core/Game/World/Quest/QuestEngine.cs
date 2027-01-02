@@ -453,26 +453,17 @@ public static partial class Game
                 }
             }
         }
-        // A room NPC this death frees (Quests.NpcRule.FreedBy) or transitions via committed kill flags (minion/merc
-        // kills commit quest flags directly via CommitQuestFlags without going through SetQuestFlags): update both
-        // quest objects/chests and quest NPCs so TransitionedBy NPCs (e.g. Helena climbing out of the vines) and
-        // OpensWith chests update immediately.
+        // A room NPC this death frees (Quests.NpcRule.FreedBy). What the kill's quest flags change (TransitionedBy
+        // NPCs, OpensWith chests, transitions) follows from PublishQuestFlagsAfterRecord on every kill path, not from
+        // here.
         bool frees;
         lock (player.QuestNpcs) frees = player.Character.KilledVarieties.Add(variety.Id) && QuestsOf(player).Frees(area, variety.Id);
         if (frees)
         {
             // The freed NPC stays freed after a relog: KilledVarieties is saved with the character.
             CharacterSaves.AddKilledVarieties(CharacterName(player), [variety.Id]);
-        }
-        IReadOnlyList<string> committedKillFlags = dropsCommitted ? QuestsOf(player).OnMonsterKilled(area, variety.Id) : [];
-        if (committedKillFlags.Count > 0)
-        {
-            await UpdateShownTransitions(player, $"quest flags {string.Join(", ", committedKillFlags)}");
-            await SyncCampaignTransitionsForFlags(player, committedKillFlags);
-            await UpdateQuestObjectStates(player, committedKillFlags);
-        }
-        if (frees || committedKillFlags.Count > 0)
             await UpdateQuestNpcs(player, $"{m.Label} died");
+        }
         if (QuestsOf(player).WatchesClear(area))
         {
             bool alive;
@@ -630,6 +621,9 @@ public static partial class Game
             UpdateQuestBlockers(player);
             await UpdateQuestObjectStates(player, flags);
             await UpdateShownTransitions(player, "instance door opened");
+            // A peer's own commit of the same instance flag changes nothing (InstanceState.SetState is already true),
+            // so an NPC the flag shows or transitions (WeylamReef2 on BrineKingSlain) follows it here.
+            await UpdateQuestNpcs(player, $"instance flags {string.Join(", ", flags)}");
         });
     }
 
@@ -649,6 +643,8 @@ public static partial class Game
         string? model = at.VirtualModel ? at.Model : info.Model ?? (info.OwnModel ? null : roomModel);
         return new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, (byte)(done ? info.States : 1), Blocked: !done)
         {
+            InteractionFlags = !done && rule.ObjectType == "Metadata/QuestObjects/Sewers/SewersGrate"
+                ? (byte)1 : (byte)0,
             Scale = at.Scale,
             Flipped = at.Flipped,
         }.Blob();
@@ -663,8 +659,7 @@ public static partial class Game
     {
         if (!blocked || !info.Components.Contains("TriggerableBlockage"))
         {
-            bool removed = player.DoorBarriers.Remove(id);
-            removed |= player.SightDoorBarriers.Remove(id);
+            bool removed = player.RemoveDoorBarrier(id);
             if (removed) player.UpdateBarrier();
             return;
         }
@@ -672,11 +667,8 @@ public static partial class Game
         if (string.IsNullOrEmpty(model)) return;
         var barrier = ServerLevels.ModelWalkCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
         if (barrier.Count == 0) return;
-        player.DoorBarriers[id] = barrier;
-        if (ServerLevels.HasModelHull(model))
-            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped);
-        else
-            player.SightDoorBarriers.Remove(id);
+        player.SetDoorBarrier(id, barrier, ServerLevels.HasModelHull(model)
+            ? ServerLevels.ModelSightCells(model, at.X, at.Y, at.Rotation, at.Scale, at.Flipped) : null);
         player.UpdateBarrier();
     }
 
@@ -895,6 +887,10 @@ public static partial class Game
                 }
                 else if (QuestObject.TransitionableIndex(info.Components) is int index and >= 0)
                 {
+                    if (done && rule.ObjectType == "Metadata/QuestObjects/Sewers/SewersGrate"
+                        && info.Components.ToList().IndexOf("InteractionAction") is int iaIdx and >= 0)
+                        await SendWorldRecord(player, id, InstanceEntities.ComponentUpdate(id, (byte)iaIdx, [0]),
+                            $"0x02bc quest object 0x{id:x} SewersGrate InteractionAction → 0");
                     byte target = done ? (rule.TransitionedTo ?? (byte)info.States) : (byte)1;
                     await SendWorldRecord(player, id, InstanceEntities.TransitionableUpdate(id, (byte)index, target),
                         $"0x02bc quest object 0x{id:x} {rule.ObjectType.Split('/')[^1]} Transitionable → {target}");
@@ -1027,8 +1023,8 @@ public static partial class Game
             uint next = player.TakeObjectId();
             lock (player.QuestChests) { player.QuestChests.Remove(id); player.QuestChests[next] = (rule, at); }
             player.RemoveBlocker(id);
-            player.SetObjectBlocker(next, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true,
-                collisionRadius: null, blocks: null, phased: true);
+            StationaryCollision.Chest(rule.ChestType, QuestChestSize).Place(player, next, at.X, at.Y,
+                QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
             await Private(player, async () =>
             {
                 await HideQuestObjectMinimapIcon(player, id, rule.ChestType);
@@ -1045,8 +1041,8 @@ public static partial class Game
             uint next = player.TakeObjectId();
             lock (player.GlyphNests) { player.GlyphNests.Remove(id); player.GlyphNests[next] = nest; }
             player.RemoveBlocker(id);
-            player.SetObjectBlocker(next, nest.At.X, nest.At.Y, GlyphQuest.NestSize, QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true,
-                collisionRadius: null, blocks: null, phased: true);
+            StationaryCollision.Chest(nest.Type, GlyphQuest.NestSize).Place(player, next, nest.At.X, nest.At.Y,
+                QuestObjectTypes.Find(nest.Type)?.ActorOrChest ?? true);
             await Private(player, async () =>
             {
                 await HideQuestObjectMinimapIcon(player, id, nest.Type);
@@ -1065,8 +1061,8 @@ public static partial class Game
         bool opened = collected || player.Instance.ChestOpened(at.X, at.Y, QuestChestOwner(player));
         uint id = player.TakeObjectId();
         lock (player.QuestChests) player.QuestChests[id] = (rule, at);
-        player.SetObjectBlocker(id, at.X, at.Y, QuestChestSize, QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true,
-            collisionRadius: null, blocks: null, phased: true);
+        StationaryCollision.Chest(rule.ChestType, QuestChestSize).Place(player, id, at.X, at.Y,
+            QuestObjectTypes.Find(rule.ChestType)?.ActorOrChest ?? true);
         bool pending = !opened && rule.Guards is not null && !QuestChestReady(player, rule);
         await Private(player, () => SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(rule.ChestType), QuestChestBlob(player, rule, at, opened, hideMinimapIcon: collected)),
             $"0x02bb quest chest 0x{id:x} {rule.ChestType} at ({at.X}, {at.Y}), opened={opened}" + (rule.OpensWith is { } f ? $", opens with {f}" : ""), wake: true, awaitBirth: false));
@@ -1085,17 +1081,22 @@ public static partial class Game
             Console.WriteLine($"[gateway] {player.Connection.Remote} {rule.ChestType}: cannot be opened before {needs}");
             return;
         }
-        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, QuestChestSize, out var objectWalk)) return;
+        int chestSize = StationaryCollision.Chest(rule.ChestType, QuestChestSize).Size;
+        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, chestSize, out var objectWalk)) return;
         var (action, now, here, stop, arrive) = objectWalk;
         if (!use.Started)   // a lockstep client got its start from the frame pass
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags, targetObjectId: use.TargetId),
                 $"0x01ab player opens quest chest 0x{use.TargetId:x} from ({here.X}, {here.Y}): reached at ({stop.X}, {stop.Y}) in {arrive - now:0.00} s",
                 still: () => PlayerActionCurrent(player, action));
         if (arrive > now) await AreaDelay(player, arrive - now);
-        if (!PlayerActionCurrent(player, action)) return;
-        if (!GameServer.Core.World.PlayerWalk.InReach(stop, (at.X, at.Y), QuestChestSize, player.Layout.Walkable) || !player.Instance.OpenChest(at.X, at.Y, QuestChestOwner(player)))
+        if (!PlayerActionCurrent(player, action) || player.Closed || player.LeavingArea || player.PlayerLife <= 0)
+            return;
+        var current = player.Walk.Position(AreaTime(player));
+        if (!GameServer.Core.World.PlayerWalk.InReach(current, (at.X, at.Y), chestSize, player.Layout.Walkable)
+            || !player.Instance.OpenChest(at.X, at.Y, QuestChestOwner(player)))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} {rule.ChestType}: out of reach from ({stop.X}, {stop.Y})");
+            Console.WriteLine(
+                $"[gateway] {player.Connection.Remote} {rule.ChestType}: out of reach from ({current.X}, {current.Y})");
             await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null);
             return;
         }
@@ -1202,7 +1203,7 @@ public static partial class Game
                 if (pietySpikeIntro)
                 {
                     // PietyBlockage.ot has no client PlayTextAudio; send her class-specific Prisoner's Gate line via 0x1c7.
-                    ushort line = player.Character.ClassRow switch
+                    ushort line = VisualClassRow(player) switch
                     {
                         4 => 388, // Duelist
                         5 => 389, // Shadow

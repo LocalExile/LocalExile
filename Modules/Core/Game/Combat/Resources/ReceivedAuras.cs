@@ -110,11 +110,14 @@ public static partial class Game
     static void SyncSharedAuraZones(Player player, IReadOnlyList<SharedAura> shared)
     {
         bool linkedOnly = NonCurseAurasOnlyReachLinks(player);
+        if (!player.CanPublishToArea) return;
         var ordinary = shared.Where(aura => !linkedOnly || !SharedPlayerAura(aura.Aura.EffectId));
         SyncZones(player, player.Id, SharedAuraZones, ordinary.Select(a => ((uint)a.Aura.SkillId, a.Radius, default((int, int)))),
             new(ReachesAlliesBut(player, player.Id), new EntityId(player.Id), id =>
             {
-                if (AreaPlayer(player, id.Value) is { } ally) PresentNearby(ally);
+                if (player.Instance.Player(id.Value) is { } ally
+                    && ReferenceEquals(ally.Frames.Area, player.Frames.Area))
+                    PresentNearby(ally);
                 else PresentStats(player);
             }));
     }
@@ -153,7 +156,7 @@ public static partial class Game
         && (ReferenceEquals(next.SkillStats, old.SkillStats)
             || next.SkillStats is { } stats && old.SkillStats is { } oldStats && stats.SequenceEqual(oldStats));
 
-    static byte[][] ReconcileReceivedAuraRecordsLocked(Player player)
+    static byte[][] ReconcileReceivedAuraRecordsLocked(Player player, bool restore)
     {
         var desired = player.PlayerLife == 0 || InTown(player) || player.Pools.ImmuneToAllyBuffAuras
             ? [] : player.Instance.PlayersExcept(player.Id)
@@ -168,8 +171,12 @@ public static partial class Game
         {
             // Peer snapshots can recreate the stat array without changing the received effect.
             if (desired.TryGetValue(key, out var next) && next.SourceBuff == old.SourceBuff && SameAuraEffect(old, next))
+            {
+                // A cancelled transfer can clear all rows while the same ally still reaches us.
+                if (restore && old.BuffRow != 0) player.Area.Buffs.SetForPlayer(player, new(old.BuffRow, key.Item1), keep: true);
                 continue;
-            if (old.BuffRow != 0) player.Area.Buffs.Clear(player.Id, old.BuffRow, key.Item1);
+            }
+            if (old.BuffRow != 0) player.Area.Buffs.ClearForPlayer(player, old.BuffRow, key.Item1);
             player.ReceivedAuras.Remove(key); changed = true;
         }
         foreach (var (key, candidate) in desired)
@@ -177,7 +184,7 @@ public static partial class Game
             if (player.ReceivedAuras.ContainsKey(key)) continue;
             player.ReceivedAuras[key] = candidate; changed = true;
             // A received buff has no cancellation association with an unrelated local skill id; its source is the caster.
-            if (candidate.BuffRow != 0) player.Area.Buffs.Set(player.Id, new(candidate.BuffRow, key.Item1));
+            if (candidate.BuffRow != 0) player.Area.Buffs.SetForPlayer(player, new(candidate.BuffRow, key.Item1));
         }
         if (changed)
         {
@@ -193,6 +200,7 @@ public static partial class Game
                 MarkPlayerStats(player, PlayerStatStep.Sources);
             }
             player.AuraStatsDirty = true;
+            MarkPlayerStats(player, PlayerStatStep.SelfVulnerability);
             MarkPlayerStats(player, PlayerStatStep.VaalAura);
             MarkPlayerStats(player, PlayerStatStep.Auras);
             player.Pools = BuildPoolsFor(player, player.Pools.Level);
@@ -333,6 +341,15 @@ public static partial class Game
         return values;
     }
 
+    static readonly CharacterStats.Bonus EmptyAuraBonus = new();
+    static readonly (uint Base, uint Immune)[] AilmentImmunities =
+    [
+        (Stat.BaseImmuneToIgnite, Stat.ImmuneToIgnite),
+        (Stat.BaseImmuneToFreeze, Stat.ImmuneToFreeze),
+        (Stat.BaseImmuneToChill, Stat.ImmuneToChill),
+        (Stat.BaseImmuneToShock, Stat.ImmuneToShock),
+    ];
+
     // The auras reaching an allied body (a minion, or a Mercenary): its owner's whose zone holds it (a body-less minion stands
     // with its owner, so all of his), the other players', their raw and temporary stats, the selected minion-aura stats, the
     // aura bonuses and the owner's Commander of Darkness when near.
@@ -345,25 +362,65 @@ public static partial class Game
         bool active = player.PlayerLife > 0 && !InTown(player);
         bool sharesSkillBuffs = active && !immuneToAllyBuffs && !player.Pools.BuffAurasDoNotReachAllies;
         int sharedEffect = active && player.Auras.Count > 0 ? SharedSkillAuraEffect(player) : 0;
-        var own = !sharesSkillBuffs ? [] : player.Auras.Values
-            .Where(a => !a.SelfOnly && SharedPlayerAura(a.EffectId) && (linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
-            .Select(a => a with { AffectsSelf = true, ExternalEffectPct = ActorScale.Saturate((long)sharedEffect
-                + a.SupportEffectPct + ownEffect) });
-        var directAvian = !sharesSkillBuffs ? [] : SharedAvianAuras(player).Where(a => Reaches(player.Id, a.Aura.SkillId))
-            .Select(a => a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect + ownEffect) });
-        var ownHelmet = player.SharedAuras
-            .Where(a => (a.Aura.EffectId is AuraCatalog.TyrantCrownAlly or AuraCatalog.TribunalAlly) && Reaches(player.Id, a.Aura.SkillId))
-            .Select(a => a.Aura);
-        var auras = own.Concat(directAvian).Concat(ownHelmet).Concat(player.Instance.PlayersExcept(player.Id).Where(p => p.PlayerLife > 0)
-                .SelectMany(p => p.SharedAuras.Where(a => Reaches(p.Id, a.Aura.SkillId))
-                    .Select(a => a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect })))
-            .ToList();
-        var shared = immuneToAllyBuffs ? [] : SelectMinionAuras(player, id, auras, 0);
-        var values = AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
-        if (minion)
+        List<AuraCatalog.Aura>? auraList = null;
+        if (sharesSkillBuffs)
         {
-            var aspects = auras.Where(a => a.EffectId is "AvianMightShared" or "AvianFlightShared").ToArray();
-            if (aspects.Length > 0)
+            if (player.Auras.Count > 0)
+            {
+                foreach (var a in player.Auras.Values)
+                {
+                    if (a.SelfOnly || !SharedPlayerAura(a.EffectId)
+                        || !(linkedOnly ? linked : Reaches(player.Id, a.SkillId)))
+                        continue;
+                    (auraList ??= []).Add(a with
+                    {
+                        AffectsSelf = true,
+                        ExternalEffectPct = ActorScale.Saturate((long)sharedEffect + a.SupportEffectPct + ownEffect),
+                    });
+                }
+            }
+            foreach (var a in SharedAvianAuras(player))
+            {
+                if (!Reaches(player.Id, a.Aura.SkillId)) continue;
+                (auraList ??= []).Add(a.Aura with { ExternalEffectPct = ActorScale.Saturate((long)a.Effect
+                    + ownEffect) });
+            }
+        }
+        if (player.SharedAuras.Count > 0)
+        {
+            foreach (var a in player.SharedAuras)
+            {
+                if (a.Aura.EffectId is not (AuraCatalog.TyrantCrownAlly or AuraCatalog.TribunalAlly)
+                    || !Reaches(player.Id, a.Aura.SkillId)) continue;
+                (auraList ??= []).Add(a.Aura);
+            }
+        }
+        var peers = player.Instance.PlayersSnapshot;
+        if (peers.Length > 1)
+        {
+            for (int pi = 0; pi < peers.Length; pi++)
+            {
+                var p = peers[pi];
+                if (p.Id == player.Id || !InstancePresence.IsInGame(p) || p.PlayerLife == 0
+                    || p.SharedAuras.Count == 0) continue;
+                foreach (var a in p.SharedAuras)
+                {
+                    if (!Reaches(p.Id, a.Aura.SkillId)) continue;
+                    (auraList ??= []).Add(a.Aura with { AffectsSelf = true, ExternalEffectPct = a.Effect });
+                }
+            }
+        }
+        var auras = auraList ?? [];
+        var shared = immuneToAllyBuffs ? [] : SelectMinionAuras(player, id, auras, 0);
+        var values = auras.Count == 0 ? new Dictionary<uint, int>()
+            : AuraCatalog.RawStats(auras, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
+        if (minion && auras.Count > 0)
+        {
+            List<AuraCatalog.Aura>? aspects = null;
+            for (int i = 0; i < auras.Count; i++)
+                if (auras[i].EffectId is "AvianMightShared" or "AvianFlightShared")
+                    (aspects ??= []).Add(auras[i]);
+            if (aspects is not null)
             {
                 var sharedAvian = AuraCatalog.RawStats(aspects, 0, skills, Stats).ToDictionary(p => p.Key, p => p.Value);
                 var ownerAvian = AvianRawStatsLocked(player, StatSourceValues(player), includeReceived: true)
@@ -381,11 +438,11 @@ public static partial class Game
                 MergeAvian(Stat.BaseMovementVelocityPlusPct, Stat.MinionMovementSpeedPlusPct);
             }
         }
-        WithTemporaryAuraStats(auras, 0, values);
-        foreach (string ailment in new[] { "ignite", "freeze", "chill", "shock" })
-            if (values.GetValueOrDefault(Stat.Of($"base_immune_to_{ailment}")) != 0) values[Stat.Of($"immune_to_{ailment}")] = 1;
-        var bonus = AuraCatalog.Bonus(auras, 0, skills, Stats);
-        bonus = WithTemporaryAuraBonus(auras, 0, bonus);
+        if (auras.Count > 0) WithTemporaryAuraStats(auras, 0, values);
+        for (int i = 0; i < AilmentImmunities.Length; i++)
+            if (values.GetValueOrDefault(AilmentImmunities[i].Base) != 0) values[AilmentImmunities[i].Immune] = 1;
+        var bonus = auras.Count == 0 ? EmptyAuraBonus : AuraCatalog.Bonus(auras, 0, skills, Stats);
+        if (auras.Count > 0) bonus = WithTemporaryAuraBonus(auras, 0, bonus);
         void Add(uint name, decimal raw)
         {
             int value = (int)Math.Clamp(raw, int.MinValue, int.MaxValue);

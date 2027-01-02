@@ -417,11 +417,10 @@ public static partial class MapAmbushes
     /// re-applied at half its duration while inside, so it runs out its own duration after the player leaves. The daemon
     /// is left out of the remaining-monsters count. Estimated, not in the client data: the zone base radius (the usual
     /// 22 curse radius, plus the skill's +24%), the daemon's life (DiesAfterTime has no value) and its drift speed.
-    /// What a Mark does to a player today: Assassin's crit chance against self works (Monsters.cs), its +44 crit
-    /// multiplier is not read. Poacher's life/mana-when-hit is only read for monster targets (Leech.cs) and its -20%
-    /// physical reduction only lowers a positive extra reduction (ChargeEffects.cs floors at 0). Warlord's has no
-    /// player-side effect (double stun duration is only read for monsters, HitReaction.cs; leech-when-hit has no reader):
-    /// icon only. The charges the marks grant on death and the daemon's own cast (GE 8375, empty action) are not modelled.</summary>
+    /// What a Mark does to a player hit by a monster (Monsters.cs): Assassin's crit chance and multiplier; Warlord's
+    /// attack leech and double stun duration; Poacher's life to the attacker and -20% additional physical damage
+    /// reduction, which may go below 0. Mana is not modelled for monsters. The charges the marks grant on death and the
+    /// daemon's own cast (GE 8375, empty action) are not modelled.</summary>
     sealed class MarkedGround : IAmbush
     {
         const double Life = 20, BaseRadius = 22, Speed = 3, MoveEvery = 1;

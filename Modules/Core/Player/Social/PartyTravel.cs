@@ -54,6 +54,8 @@ static class PartyTravel
                 ? member.Layout.Near((portal.X, portal.Y)) : member.Layout.Checkpoint(waypoint);
             destination = new(member.Layout.Hash, member.InstanceNumber, false, ArriveAt: arrival);
         }
+        if (destination.Area == StashCatalog.MenagerieHub && GameEvents.IsMenagerieDisabled(player))
+            return null;
         if (!Access.TryGetValue(destination.Area, out var required)) return null;
         var flags = PlayerQuestFlags(player).ToHashSet();
         return required.All(flags.Contains) ? destination : null;

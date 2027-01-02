@@ -301,7 +301,8 @@ public static partial class Game
         }
         hitCode = HitCode(mitigated);
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
-        double stunning = attack.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+        double stunning = attack.Secondary || attack.CannotStun || effects[Stat.CannotStun] != 0
+            || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
         int threshold = effects[Stat.BaseStunThresholdReductionPlusPct];
         bool companionHit = player.Companion?.EntityId == sourceId && ReferenceEquals(player.Companion.Monster, source);
@@ -315,13 +316,16 @@ public static partial class Game
         };
         if (companionHit)
             stun = AllyStunModifiers(stun, effects, skillStats, MonsterLifeIsFull(target, target.Life), critical);
+        stun = stun with { ThresholdReductionPct =
+            ActorScale.Saturate((long)stun.ThresholdReductionPct + attack.StunThresholdReductionPct) };
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, target, stun, now, random);
             if (MonsterBlockedDamagePct(target) is > 0 and var pct)
                 ApplyMonsterBlockedDamageLocked(player, target, pct, damage,
                     MonsterHitChaosDamage(target, mitigated, attack.Spell, now, damage, taken),
-                    now, allyAt: source.Walk.Position(now), byMinion: true);
+                    now, allyAt: source.Walk.Position(now), byMinion: true,
+                    onAccepted: flame is null ? null : () => ConsumeHallowingFlameLocked(player, target, flame, now));
             return false;
         }
         var cull = player.Companion?.EntityId == sourceId
@@ -427,8 +431,8 @@ public static partial class Game
             if (conditions.ElementalChance != 0)
                 ignite = ignite with { Chance = ActorScale.Saturate((long)ignite.Chance + conditions.ElementalChance) };
             if (ignite.Seconds > 0 && ignite.CanIgnite(rolled)
-                && IgniteOnHitLocked(player, targetId, target, ignite, critical, now, default, out _,
-                    playerIgnite: false, ailmentOwned: false) is not null
+                && IgniteOnHitLocked(player, targetId, target, ignite with { KillCreditOnly = true }, critical, now,
+                    default, out _, playerIgnite: false, ailmentOwned: false) is not null
                 && player.Companion?.EntityId == sourceId)
             {
                 if (CompanionEvents.TryGetValue(source, out var recent)) recent.Record(StatConditions.IgnitedEnemy, now);
@@ -437,13 +441,13 @@ public static partial class Game
             }
             if (bleed.Seconds > 0 && rolled[DamageType.Physical].Min > 0)
             {
-                var hitBleed = conditions.BleedChance == 0 ? bleed : bleed with
+                var hitBleed = (conditions.BleedChance == 0 ? bleed : bleed with
                 {
                     Chance = ActorScale.Saturate((long)bleed.Chance + conditions.BleedChance),
                     CriticalChance = ActorScale.Saturate((long)bleed.CriticalChance + conditions.BleedChance),
-                };
+                }) with { KillCreditOnly = true };
                 BleedOnHitLocked(player, targetId, target, hitBleed, critical, now, reflect: false,
-                    playerOwned: false, physicalHit: true, attackHit: true);
+                    playerOwned: false, physicalHit: true, attackHit: true, spreadOwner: player);
             }
             if (poison.Seconds > 0)
                 TryPoisonOnHitLocked(player, target, rolled, attack.Spell && !attack.Secondary, critical,

@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Globalization;
+using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
 using GameServer.Core.Protocol.Instance;
@@ -41,20 +42,9 @@ public static class KingsmarchHubWorld
     const string TypeNoticeboard = Prefix + "NoticeboardInteractable";
     const string TypeNoticeboardSmelting = Prefix + "NoticeboardInteractableSmelting";
     const string TypeRecombinatingBench = "Metadata/MiscellaneousObjects/Settlers/RecombinatingBench";
+    internal const string RecombinatorWindowPrefix = "settlers.recombinator:";
     const string TypeWorkerController = Prefix + "WorkerController";
     const string TypeTempWorker = Prefix + "TemporaryNPCWorker";
-
-    static readonly HashSet<string> StaticDecoTypes = new(StringComparer.Ordinal)
-    {
-        TypeDecoBase,
-        TypeDecoLarge,
-        TypeDecoAnimated,
-        TypeDecoLargeAnimate,
-        TypeDecoNpc,
-        TypeDecoNpcIdle,
-        TypeDecoAnimalCtrl,
-        TypeSheepUpgradeable,
-    };
 
     static readonly HashSet<string> AllManagedTypes = new(StringComparer.Ordinal)
     {
@@ -75,14 +65,20 @@ public static class KingsmarchHubWorld
         string Model,
         string Type,
         IReadOnlyDictionary<string, int> IntParams,
-        int AssociatedIndex = -1);
+        int AssociatedIndex = -1)
+    {
+        public float Scale { get; init; } = 1;
+        public bool Flipped { get; init; }
+        internal DecoBarrier? Barrier { get; init; }
+    }
+
+    internal sealed record DecoBarrier(IReadOnlySet<(int X, int Y)> Walk, IReadOnlySet<(int X, int Y)> Sight);
 
     sealed record TypeSpec(
         string Type,
         IReadOnlyList<string> WireComponents,
         byte StateMachineIndex,
-        StateMachineData DefaultStates,
-        bool Blocking);
+        StateMachineData DefaultStates);
 
     sealed record InteractableEntry(uint EntityId, int X, int Y, byte ScreenKind, uint Param1, string Label);
 
@@ -102,6 +98,7 @@ public static class KingsmarchHubWorld
         public TownScope? OwnerScope;
         public readonly HashSet<Player> PresentedPlayers = [];
         public readonly List<SpawnedRecord> AllObjects = [];
+        public readonly List<(uint Id, DecoBarrier Barrier)> Barriers = [];
         public readonly Dictionary<uint, int> RecordIndexById = [];
         public readonly Dictionary<uint, InteractableEntry> Interactables = [];
         public readonly List<LiveTrackedObject> Ships = [];
@@ -117,6 +114,7 @@ public static class KingsmarchHubWorld
     }
 
     static readonly ConditionalWeakTable<GameArea, InstanceVisuals> AreaVisuals = new();
+    static readonly ConditionalWeakTable<Player, Dictionary<uint, StateMachineData>> LastMapButtonByPlayer = new();
 
     static IReadOnlyList<ArmObject> _armObjects = [];
     static IReadOnlyDictionary<string, TypeSpec> _specs = new Dictionary<string, TypeSpec>(StringComparer.Ordinal);
@@ -161,7 +159,7 @@ public static class KingsmarchHubWorld
                     case "Metadata/NPC/League/Kalguur/VillageRog":
                     case "Metadata/NPC/League/Kalguur/VillageTujen":
                     {
-                        var sm = new StateMachineData([1, 1], 1).SetTimer(0, 45f);
+                        var sm = ServerSm([1, 1], 1, null).SetTimer(0, 45f);
                         try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 6, sm), $"0x02bc {npcId.Split('/')[^1]} visible+idle_talking"); }
                         catch { }
                         break;
@@ -169,7 +167,7 @@ public static class KingsmarchHubWorld
                     // StateMachine component index 6: shared states [can_talk, disable_proximity_trigger, visible], 0 shared timers
                     case "Metadata/NPC/League/Kalguur/VillageRecruiter":
                     {
-                        var sm = new StateMachineData([1, 0, 1], 0);
+                        var sm = ServerSm([1, 0, 1], 0, null);
                         try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, 6, sm), "0x02bc VillageRecruiter visible"); }
                         catch { }
                         break;
@@ -181,10 +179,35 @@ public static class KingsmarchHubWorld
     }
     public static void OnPlayerLeaving(Player player)
     {
+        LastMapButtonByPlayer.Remove(player);
         if (AreaVisuals.TryGetValue(player.Area, out var visuals))
         {
-            lock (visuals.Gate) visuals.PresentedPlayers.Remove(player);
+            bool changed;
+            lock (visuals.Gate)
+            {
+                visuals.PresentedPlayers.Remove(player);
+                changed = SetDecoBarriersLocked(player, visuals, entering: false);
+            }
+            if (changed) player.UpdateBarrier();
         }
+    }
+
+    // The area replays the creates to late joiners, but each player owns their walk and sight grids.
+    // Batch the changes for a single rebuild outside the town locks.
+    static bool SetDecoBarriersLocked(Player player, InstanceVisuals visuals, bool entering)
+    {
+        bool changed = false;
+        foreach (var (id, barrier) in visuals.Barriers)
+        {
+            if (!entering)
+                changed |= player.RemoveDoorBarrier(id, barrier.Walk);
+            else if (!ReferenceEquals(player.DoorBarrier(id), barrier.Walk))
+            {
+                player.SetDoorBarrier(id, barrier.Walk, barrier.Sight);
+                changed = true;
+            }
+        }
+        return changed;
     }
 
     static async Task EnsureAndPresentAsync(Player player)
@@ -193,8 +216,9 @@ public static class KingsmarchHubWorld
 
         var visuals = AreaVisuals.GetOrCreateValue(player.Area);
         var townState = VillageTownService.GetState(player);
-        var toPresent = new List<(uint Id, string Type, QuestObject Obj, string Log)>(_armObjects.Count);
-        bool builtNow = false;
+        SpawnedRecord[] toPresent = [];
+        TownScope? ownerScope = null;
+        bool changed;
 
         lock (townState.Gate)
         {
@@ -202,6 +226,7 @@ public static class KingsmarchHubWorld
 
             lock (visuals.Gate)
             {
+                if (player.Closed || player.LeavingArea) return;
                 if (!visuals.Built)
                 {
                     if (!TryRebuildIntoLocked(visuals, player, townState))
@@ -225,7 +250,7 @@ public static class KingsmarchHubWorld
                         }
                         visuals.OwnerScope = townState.Scope;
                         visuals.Built = true;
-                        builtNow = true;
+                        toPresent = [.. visuals.AllObjects];
                     }
                     else
                     {
@@ -233,49 +258,250 @@ public static class KingsmarchHubWorld
                     }
                 }
 
-                if (!visuals.PresentedPlayers.Add(player) || !builtNow)
-                    return; // Already presented to this connection, or AreaObjectRecords.Join will deliver to later joiners.
+                ownerScope = visuals.OwnerScope;
+                visuals.PresentedPlayers.Add(player);
+                changed = SetDecoBarriersLocked(player, visuals, entering: true);
+            }
+        }
 
-                for (int i = 0; i < visuals.AllObjects.Count; i++)
+        if (changed) player.UpdateBarrier();
+        if (toPresent.Length > 0)
+        {
+            // Send creates with ViewOf = null so AreaObjectRecords records them for joiners and hot-reload.
+            var previousView = Program.ViewOf.Value;
+            Program.ViewOf.Value = null;
+            try
+            {
+                foreach (var rec in toPresent)
                 {
-                    var rec = visuals.AllObjects[i];
-                    var qObj = new QuestObject(
-                        rec.Arm.X,
-                        rec.Arm.Y,
-                        rec.Spec.WireComponents,
-                        Rotation: rec.Arm.Rotation,
-                        Height: rec.Arm.Z,
-                        Model: string.IsNullOrEmpty(rec.Arm.Model) ? null : rec.Arm.Model,
-                        Blocked: false)
+                    var obj = rec.Arm;
+                    bool blocked = obj.Barrier is not null;
+                    var qObj = new QuestObject(obj.X, obj.Y, rec.Spec.WireComponents, Rotation: obj.Rotation,
+                        Height: obj.Z, Model: string.IsNullOrEmpty(obj.Model) ? null : obj.Model, Blocked: blocked)
                     {
+                        Scale = blocked ? obj.Scale : 1f,
+                        Flipped = blocked && obj.Flipped,
                         StateMachine = rec.CurrentStates,
                         IntVariables = rec.IntVariables,
                     };
-                    toPresent.Add((rec.EntityId, rec.Arm.Type, qObj,
-                        $"0x02bb kingsmarch {rec.Arm.Type.Split('/')[^1]} 0x{rec.EntityId:x} at ({rec.Arm.X}, {rec.Arm.Y})"));
+                    byte[] create = InstanceEntities.CreateObject(
+                        rec.EntityId, InstanceEntities.ObjectTypeHash(obj.Type), qObj.Blob());
+                    string tail = obj.Type.Split('/')[^1];
+                    string log = $"0x02bb kingsmarch {tail} 0x{rec.EntityId:x} at ({obj.X}, {obj.Y})";
+                    await G.SendWorldCreate(player, rec.EntityId, () => create, log, wake: true, awaitBirth: false);
                 }
             }
+            finally { Program.ViewOf.Value = previousView; }
         }
-
-        // Send all creates cleanly with ViewOf = null so AreaObjectRecords records every object for later joiners AND hot-reload recovery.
-        var previousView = Program.ViewOf.Value;
-        Program.ViewOf.Value = null;
-        try
-        {
-            foreach (var (id, type, qObj, log) in toPresent)
-            {
-                byte[] create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), qObj.Blob());
-                await G.SendWorldCreate(player, id, () => create, log, wake: true, awaitBirth: false);
-            }
-        }
-        finally { Program.ViewOf.Value = previousView; }
+        var visualTownState = ownerScope is { } owner && owner != townState.Scope
+            ? VillageTownService.GetState(owner.Account, owner.League)
+            : townState;
+        await SendMapButtonsForViewerAsync(player, visuals, visualTownState);
     }
 
     // ---- ObjectUse: clicking Kingsmarch interactables opens exact 0x007b windows ------------------------------------
 
+    internal sealed record RecombinatorWindowState(string Window, uint BenchId, int X, int Y);
+    sealed class WindowSlot
+    {
+        public readonly Lock Gate = new();
+        public RecombinatorWindowState? Active;
+    }
+
+    static readonly ConditionalWeakTable<Player, WindowSlot> OpenRecombinatorWindows = new();
+
+    delegate bool TryResolveRecombinatorBench(out (int X, int Y) anchor);
+
+    internal static string RecombinatorWindow(uint entityId) => $"{RecombinatorWindowPrefix}{entityId}";
+
+    internal static bool IsRecombinatorWindow(string? window) =>
+        window is not null && window.StartsWith(RecombinatorWindowPrefix, StringComparison.Ordinal);
+
+    static void ClearModuleWindowToken(Player player)
+    {
+        // Leave ModuleWindowAnchor untouched: clearing the 24-byte tuple after CAS risks clobbering a concurrent writer;
+        // InteractionClose and HideoutEditingFeature ignore the anchor whenever ModuleWindow is null or another token.
+        string? current = Volatile.Read(ref player.ModuleWindow);
+        while (IsRecombinatorWindow(current))
+        {
+            string? observed = Interlocked.CompareExchange(ref player.ModuleWindow, null, current);
+            if (ReferenceEquals(observed, current)) return;
+            current = observed;
+        }
+    }
+
+    internal static void ClearRecombinatorWindow(Player player)
+    {
+        if (OpenRecombinatorWindows.TryGetValue(player, out var slot))
+        {
+            lock (slot.Gate)
+            {
+                Volatile.Write(ref slot.Active, null);
+                ClearModuleWindowToken(player);
+            }
+            return;
+        }
+        ClearModuleWindowToken(player);
+    }
+
+    internal static void ClearRecombinatorWindowIfCurrent(Player player, RecombinatorWindowState expected)
+    {
+        if (OpenRecombinatorWindows.TryGetValue(player, out var slot))
+        {
+            lock (slot.Gate)
+            {
+                if (!ReferenceEquals(Volatile.Read(ref slot.Active), expected)) return;
+                Volatile.Write(ref slot.Active, null);
+                Interlocked.CompareExchange(ref player.ModuleWindow, null, expected.Window);
+            }
+            return;
+        }
+        Interlocked.CompareExchange(ref player.ModuleWindow, null, expected.Window);
+    }
+
+    internal static RecombinatorWindowState SetRecombinatorWindow(Player player, uint entityId, (int X, int Y) anchor)
+    {
+        string window = RecombinatorWindow(entityId);
+        var state = new RecombinatorWindowState(window, entityId, anchor.X, anchor.Y);
+        var slot = OpenRecombinatorWindows.GetOrCreateValue(player);
+        lock (slot.Gate)
+        {
+            Volatile.Write(ref slot.Active, state);
+            player.ModuleWindowAnchor = (window, anchor.X, anchor.Y);
+            Volatile.Write(ref player.ModuleWindow, window);
+        }
+        return state;
+    }
+
+    internal static bool HasCompetingNpcPanel(Player player) => G.HasActiveNpcPanel(player);
+
+    internal static bool HasCompetingPanel(Player player) =>
+        player.StashOpen || player.GuildStashOpen || player.TradeStashOpen
+        || Volatile.Read(ref player.BenchOpen) || HasCompetingNpcPanel(player);
+
+    internal static bool HasOpenRecombinator(Player player, bool checkOwnership, bool allowRebuildVisuals) =>
+        TryValidateOpenRecombinator(player, checkOwnership, allowRebuildVisuals, out _);
+
+    internal static bool TryValidateOpenRecombinator(
+        Player player,
+        bool checkOwnership,
+        bool allowRebuildVisuals,
+        out string? refusal)
+    {
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null)
+        {
+            refusal = "cannot use the Recombinator right now";
+            return false;
+        }
+        if (player.PlayerLife == 0)
+        {
+            refusal = "cannot use the Recombinator while dead";
+            return false;
+        }
+        if (player.Trade is not null)
+        {
+            refusal = "cannot use the Recombinator while trading";
+            return false;
+        }
+        if (!player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
+        {
+            refusal = "the Recombinator is not unlocked";
+            return false;
+        }
+        if (HasCompetingPanel(player))
+        {
+            refusal = "close other panels before using the Recombinator";
+            return false;
+        }
+
+        string? window = Volatile.Read(ref player.ModuleWindow);
+        RecombinatorWindowState? state = OpenRecombinatorWindows.TryGetValue(player, out var slot)
+            ? Volatile.Read(ref slot.Active)
+            : null;
+        if (state is null || !string.Equals(state.Window, window, StringComparison.Ordinal))
+        {
+            refusal = "the Recombinator is not open";
+            return false;
+        }
+
+        if (IsKingsmarch(player))
+        {
+            InstanceVisuals visuals;
+            if (allowRebuildVisuals)
+            {
+                if (!TryGetOrRebuildVisuals(player, out visuals))
+                {
+                    refusal = "the Recombinator is no longer there";
+                    return false;
+                }
+            }
+            else if (!AreaVisuals.TryGetValue(player.Area, out visuals!) || !visuals.Built)
+            {
+                refusal = "the Recombinator is no longer there";
+                return false;
+            }
+
+            InteractableEntry? entry;
+            lock (visuals.Gate)
+                visuals.Interactables.TryGetValue(state.BenchId, out entry);
+            if (entry is null || entry.ScreenKind != InstanceVillage.RecombinatorWindowUi
+                || (entry.X, entry.Y) != (state.X, state.Y))
+            {
+                refusal = "the Recombinator is no longer there";
+                return false;
+            }
+
+            var here = player.Walk.Position(G.AreaTime(player));
+            int liveReach = Math.Max(4, player.StationaryInteractionSize(state.BenchId));
+            if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (entry.X, entry.Y), liveReach))
+            {
+                refusal = "you are too far from the Recombinator";
+                return false;
+            }
+            refusal = null;
+            return true;
+        }
+
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is not null)
+        {
+            if (checkOwnership && !G.OwnHideout(player))
+            {
+                refusal = G.IsGuildHideoutInstance(player)
+                    ? "you must be a guild officer or leader to use the Recombinator in a guild hideout"
+                    : "you must be in Kingsmarch or your own hideout to use the Recombinator";
+                return false;
+            }
+
+            HideoutCatalog.Doodad? live;
+            lock (player.HideoutDoodads)
+                live = player.HideoutDoodads.GetValueOrDefault(state.BenchId);
+            if (live is null || live.Type != TypeRecombinatingBench
+                || (live.X, live.Y) != (state.X, state.Y))
+            {
+                refusal = "the Recombinator is no longer there";
+                return false;
+            }
+
+            var here = player.Walk.Position(G.AreaTime(player));
+            int liveReach = Math.Max(4, player.StationaryInteractionSize(state.BenchId));
+            if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(here, (live.X, live.Y), liveReach))
+            {
+                refusal = "you are too far from the Recombinator";
+                return false;
+            }
+            refusal = null;
+            return true;
+        }
+
+        refusal = "you must be in Kingsmarch or your own hideout to use the Recombinator";
+        return false;
+    }
+
     public static async Task<bool> OnObjectUseAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
-        if (!use.InitialPress || !IsKingsmarch(player)) return false;
+        if (!use.InitialPress) return false;
+        if (!IsKingsmarch(player))
+            return await TryUseHideoutRecombinatorAsync(player, use, requestedAt);
         if (!TryGetOrRebuildVisuals(player, out var visuals)) return false;
 
         InteractableEntry? entry;
@@ -283,12 +509,19 @@ public static class KingsmarchHubWorld
             visuals.Interactables.TryGetValue(use.TargetId, out entry);
         if (entry is null) return false;
 
+        if (entry.ScreenKind == InstanceVillage.RecombinatorWindowUi)
+            return await TryUseKingsmarchRecombinatorAsync(player, use, requestedAt, visuals, entry);
+
         if (!G.TryBeginObjectWalk(player, requestedAt, entry.X, entry.Y, 4, out var walk))
             return true;
 
+        var area = player.Area;
+        var instance = player.Instance;
         var (action, now, _, _, arrive) = walk;
         if (arrive > now) await G.AreaDelay(player, arrive - now);
-        if (!G.PlayerActionCurrent(player, action)) return true;
+        if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+            || !ReferenceEquals(player.Instance, instance) || !G.PlayerActionCurrent(player, action))
+            return true;
 
         // Sync fresh town state right before opening the window so timers & balances are exact.
         await VillageTownService.TickPlayerAsync(player);
@@ -296,9 +529,231 @@ public static class KingsmarchHubWorld
         await VillageTownService.SyncStateAsync(player);
         await Program.Send(player, InstanceWaypoints.OpenUi(entry.ScreenKind, entry.Param1),
             $"0x007b kingsmarch open {entry.Label} (kind=0x{entry.ScreenKind:x2}, p1={entry.Param1})",
-            still: () => G.PlayerActionCurrent(player, action));
+            still: () =>
+            {
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)
+                    || !ReferenceEquals(player.Instance, instance) || !G.PlayerActionCurrent(player, action))
+                    return false;
+                ClearRecombinatorWindow(player);
+                return true;
+            });
         return true;
     }
+
+    static Task<bool> TryUseKingsmarchRecombinatorAsync(
+        Player player,
+        InstanceTransfer.UseSkillOnObject use,
+        double requestedAt,
+        InstanceVisuals visuals,
+        InteractableEntry entry)
+    {
+        if (use.SkillId != 0x266) return Task.FromResult(false);
+        return TryUseRecombinatorCoreAsync(
+            player,
+            use,
+            requestedAt,
+            (entry.X, entry.Y),
+            checkHideoutOwnership: false,
+            "kingsmarch",
+            (out (int X, int Y) anchor) =>
+            {
+                anchor = default;
+                if (!IsKingsmarch(player)) return false;
+                InteractableEntry? live;
+                lock (visuals.Gate)
+                    visuals.Interactables.TryGetValue(use.TargetId, out live);
+                if (live is null || live.ScreenKind != InstanceVillage.RecombinatorWindowUi) return false;
+                anchor = (live.X, live.Y);
+                return true;
+            });
+    }
+
+    static Task<bool> TryUseHideoutRecombinatorAsync(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (use.SkillId != 0x266 || HideoutCatalog.ByArea(player.Layout.Hash) is null) return Task.FromResult(false);
+
+        HideoutCatalog.Doodad? doodad;
+        lock (player.HideoutDoodads)
+            doodad = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+        if (doodad?.Type != TypeRecombinatingBench) return Task.FromResult(false);
+
+        return TryUseRecombinatorCoreAsync(
+            player,
+            use,
+            requestedAt,
+            (doodad.X, doodad.Y),
+            checkHideoutOwnership: true,
+            "hideout",
+            (out (int X, int Y) anchor) =>
+            {
+                anchor = default;
+                HideoutCatalog.Doodad? live;
+                lock (player.HideoutDoodads)
+                    live = player.HideoutDoodads.GetValueOrDefault(use.TargetId);
+                if (live is null || live.Type != TypeRecombinatingBench) return false;
+                anchor = (live.X, live.Y);
+                return true;
+            });
+    }
+
+    static async Task<bool> TryUseRecombinatorCoreAsync(
+        Player player,
+        InstanceTransfer.UseSkillOnObject use,
+        double requestedAt,
+        (int X, int Y) initialPos,
+        bool checkHideoutOwnership,
+        string logAreaLabel,
+        TryResolveRecombinatorBench tryResolveLive)
+    {
+        if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
+            || player.PlayerLife == 0
+            || player.Trade is not null
+            || (checkHideoutOwnership && !G.OwnHideout(player))
+            || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
+            return true;
+
+        int reach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
+        if (!G.TryBeginObjectWalk(player, requestedAt, initialPos.X, initialPos.Y, reach, out var walk))
+            return true;
+
+        var area = player.Area;
+        var instance = player.Instance;
+        var (action, now, _, _, arrive) = walk;
+        if (arrive > now) await G.AreaDelay(player, arrive - now);
+        // Movement speed changes (e.g. a flask expiring mid-walk) or frame rounding can extend ArrivesAt without cancelling action.
+        while (!player.Closed && !player.LeavingArea && !player.RageRetired && player.PendingTransfer is null
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && player.PlayerLife > 0 && player.Trade is null && G.PlayerActionCurrent(player, action))
+        {
+            double t = G.AreaTime(player);
+            double remaining = player.Walk.ArrivesAt - t;
+            if (remaining <= 1e-6) break;
+            await G.AreaDelay(player, remaining);
+            if (G.AreaTime(player) <= t) break;
+        }
+
+        bool Current(bool checkOwnership, out (int X, int Y) anchor)
+        {
+            anchor = default;
+            if (player.Closed || player.LeavingArea || player.RageRetired || player.PendingTransfer is not null
+                || !ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)
+                || player.PlayerLife == 0
+                || player.Trade is not null
+                || (checkOwnership && !G.OwnHideout(player))
+                || !G.PlayerActionCurrent(player, action)
+                || !player.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfRecombinatorUnlocked))
+                return false;
+
+            if (!tryResolveLive(out var livePos)) return false;
+
+            var here = player.Walk.Position(G.AreaTime(player));
+            int liveReach = Math.Max(4, player.StationaryInteractionSize(use.TargetId));
+            if (!GameServer.Core.World.PlayerWalk.InWalkUpRange(here, livePos, liveReach))
+                return false;
+
+            anchor = livePos;
+            return true;
+        }
+
+        if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
+
+        var request = G.NpcDialogue.ForOption(player);
+        await VillageTownService.TickPlayerAsync(player);
+        await Operations.OperationsSubsystem.TickOperationsAsync(player, 0.0);
+        await VillageTownService.SyncStateAsync(player);
+        if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
+
+        if (await G.CloseNpcForOtherPanel(player, "0x0084 close NPC dialogue before opening recombinator",
+            action, request) is not { } closed) return true;
+        if (!Current(checkOwnership: checkHideoutOwnership, out _)) return true;
+
+        // Only guild hideouts can lose ownership mid-flight (via rank demotion/kick); keep personal alt-hideout SQLite lookups outside SendGate.
+        bool checkGuildOwnership = checkHideoutOwnership && G.IsGuildHideoutInstance(player);
+        bool admitted = false;
+        bool benchClosed = false;
+        long benchCloseGen = 0;
+        bool CanClearBench() => !player.Closed && !player.LeavingArea && !player.RageRetired
+            && player.PendingTransfer is null
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance)
+            && G.NoBenchOpenSince(player, benchCloseGen);
+        RecombinatorWindowState? openedState = null;
+        try
+        {
+            await Program.Send(player, InstanceWaypoints.OpenUi(InstanceVillage.RecombinatorWindowUi, 0),
+                $"0x007b {logAreaLabel} open Recombinating Bench 0x{use.TargetId:x} (kind=0x{InstanceVillage.RecombinatorWindowUi:x2})",
+                still: () =>
+                {
+                    if (!Current(checkOwnership: checkGuildOwnership, out var liveAnchor)) return false;
+                    lock (player.Npcs)
+                    {
+                        if (!closed.Current() || HasCompetingNpcPanel(player)) return false;
+                        openedState = SetRecombinatorWindow(player, use.TargetId, liveAnchor);
+                    }
+                    // Full barrier pairs with SocialModule.AcceptTradeRequest (write Trade -> barrier -> clear ModuleWindow)
+                    // and GuildFeature.SetMemberRank/LeaveOrKick (persist rank/membership -> barrier -> clear ModuleWindow).
+                    Interlocked.MemoryBarrier();
+                    if (Volatile.Read(ref player.Trade) is not null
+                        || (checkGuildOwnership && !G.OwnHideout(player)))
+                    {
+                        ClearRecombinatorWindowIfCurrent(player, openedState);
+                        openedState = null;
+                        return false;
+                    }
+                    bool rejectPostBarrier = false;
+                    lock (player.Npcs)
+                    {
+                        if (!closed.Current() || HasCompetingNpcPanel(player)
+                            || Volatile.Read(ref player.Trade) is not null
+                            || !ReferenceEquals(Volatile.Read(ref player.ModuleWindow), openedState.Window))
+                        {
+                            rejectPostBarrier = true;
+                        }
+                        else
+                        {
+                            player.StashOpen = false;
+                            player.GuildStashOpen = false;
+                            player.TradeStashOpen = false;
+                            benchCloseGen = G.CloseBenchState(player);
+                            benchClosed = true;
+                        }
+                    }
+                    if (rejectPostBarrier)
+                    {
+                        ClearRecombinatorWindowIfCurrent(player, openedState);
+                        openedState = null;
+                        return false;
+                    }
+                    admitted = true;
+                    return true;
+                });
+        }
+        catch (Exception ex)
+        {
+            if (openedState is not null) ClearRecombinatorWindowIfCurrent(player, openedState);
+            if (benchClosed && !IsDisconnectError(ex) && player.Connection.Connected && CanClearBench())
+            {
+                try
+                {
+                    await G.RefreshBenchBalance(player, clear: true, still: CanClearBench);
+                }
+                catch (Exception clearEx) when (clearEx is not OutOfMemoryException) { }
+            }
+            throw;
+        }
+        if (admitted && openedState is not null
+            && (!ReferenceEquals(player.Area, area) || !ReferenceEquals(player.Instance, instance)
+                || (checkGuildOwnership && !G.OwnHideout(player))))
+        {
+            ClearRecombinatorWindowIfCurrent(player, openedState);
+            admitted = false;
+        }
+        if (benchClosed)
+            await G.RefreshBenchBalance(player, clear: true, still: CanClearBench);
+        return true;
+    }
+
+    static bool IsDisconnectError(Exception ex) =>
+        ex is IOException or ObjectDisposedException or SocketException or OperationCanceledException;
 
     // ---- Live StateMachine updates when town state mutates ----------------------------------------------------------
 
@@ -307,14 +762,22 @@ public static class KingsmarchHubWorld
         if (!IsKingsmarch(player) || !TryGetOrRebuildVisuals(player, out var visuals))
             return;
 
+        TownScope? ownerScope;
         lock (visuals.Gate)
         {
             visuals.PresentedPlayers.Add(player);
-            if (visuals.OwnerScope is { } owner && owner != townState.Scope)
-                return;
+            ownerScope = visuals.OwnerScope;
+        }
+        if (ownerScope is { } owner && owner != townState.Scope)
+        {
+            var ownerTownState = VillageTownService.GetState(owner.Account, owner.League);
+            await SendMapButtonsForViewerAsync(player, visuals, ownerTownState);
+            return;
         }
 
         var updates = new List<(uint Id, byte SmIdx, StateMachineData Sm, string Log)>();
+        var mapButtonSnapshots = new List<(
+            uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)>();
 
         lock (townState.Gate)
         {
@@ -334,7 +797,7 @@ public static class KingsmarchHubWorld
                 // 1. WorkerController (SM idx 2, 8 shared states)
                 if (visuals.WorkerController is { } wc)
                 {
-                    var next = new StateMachineData(
+                    var next = ServerSm(
                         [outOfGold ? 1 : 0, idleWorkers, disenchantWorkers, miningWorkers, smeltingWorkers,
                          haveDisenchantItems ? 1 : 0, isMining ? 1 : 0, isSmelting ? 1 : 0],
                         wc.LastSent.SharedTimers, wc.LastSent.Names);
@@ -352,7 +815,7 @@ public static class KingsmarchHubWorld
                     int sIdx = Math.Clamp(tracked.Index, 0, VillageData.ShipCount - 1);
                     var ship = townState.Ships[sIdx];
                     int crew = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobShippingFirst + sIdx));
-                    var next = new StateMachineData([1, 0, 0, ship.IsAtSea ? 1 : 0, crew > 0 ? 1 : 0],
+                    var next = ServerSm([1, 0, 0, ship.IsAtSea ? 1 : 0, crew > 0 ? 1 : 0],
                         tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
@@ -368,7 +831,7 @@ public static class KingsmarchHubWorld
                     int pIdx = Math.Clamp(tracked.Index, 0, VillageData.FarmPlotCount - 1);
                     int plant = CropToPlantState(townState.FarmPlotCropResource[pIdx]);
                     int farmers = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobFarmingFirst + pIdx));
-                    var next = new StateMachineData([plant, farmers, outOfGold ? 1 : 0],
+                    var next = ServerSm([plant, farmers, outOfGold ? 1 : 0],
                         tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
@@ -383,7 +846,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.FarmButtons[i];
                     int pIdx = Math.Clamp(tracked.Index, 0, VillageData.FarmPlotCount - 1);
                     int farmers = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobFarmingFirst + pIdx));
-                    var next = new StateMachineData([1, 0, 0, farmers, outOfGold ? 1 : 0],
+                    var next = ServerSm([1, 0, 0, farmers, outOfGold ? 1 : 0],
                         tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
@@ -398,7 +861,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.MapDevices[i];
                     int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
                     int active = MapDeviceActiveState(townState.MapDevices[dIdx]);
-                    var next = new StateMachineData([1, 0, 0, active], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([1, 0, 0, active], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.MapDevices[i] = tracked with { LastSent = next };
@@ -406,19 +869,16 @@ public static class KingsmarchHubWorld
                     }
                 }
 
-                // 6. MapDeviceButtons (visible=1, blocking=0, epk=0, active, num_workers)
+                // 6. MapDeviceButtons are sent per viewer below with ViewOf = recipient so LqfMappingTalkIsla never
+                // overwrites another player's visibility on the shared AreaObjectRecords entity.
                 for (int i = 0; i < visuals.MapButtons.Count; i++)
                 {
                     var tracked = visuals.MapButtons[i];
                     int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
                     int active = MapDeviceActiveState(townState.MapDevices[dIdx]);
                     int runners = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobMappingFirst + dIdx));
-                    var next = new StateMachineData([1, 0, 0, active, runners], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
-                    if (!StateEquals(tracked.LastSent, next))
-                    {
-                        visuals.MapButtons[i] = tracked with { LastSent = next };
-                        updates.Add((tracked.EntityId, tracked.StateMachineIndex, next, $"kingsmarch map button {dIdx}"));
-                    }
+                    mapButtonSnapshots.Add((tracked.EntityId, tracked.StateMachineIndex, dIdx, active, runners,
+                        tracked.LastSent.SharedTimers, tracked.LastSent.Names));
                 }
 
                 // 7. MapDevicePortals (active)
@@ -427,7 +887,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.MapPortals[i];
                     int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
                     int portalActive = townState.MapDevices[dIdx].IsRunning ? 1 : 0;
-                    var next = new StateMachineData([portalActive], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([portalActive], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.MapPortals[i] = tracked with { LastSent = next };
@@ -441,7 +901,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.DisenchantWorkers[i];
                     int vis = disenchantWorkers > i ? 1 : 0;
                     int work = vis == 1 && isDisenchanting ? 1 : 0;
-                    var next = new StateMachineData([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.DisenchantWorkers[i] = tracked with { LastSent = next };
@@ -453,7 +913,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.DisenchantItems[i];
                     int vis = haveDisenchantItems ? 1 : 0;
                     int work = isDisenchanting ? 1 : 0;
-                    var next = new StateMachineData([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.DisenchantItems[i] = tracked with { LastSent = next };
@@ -467,7 +927,7 @@ public static class KingsmarchHubWorld
                     var tracked = visuals.TempWorkers[i];
                     int vis = i < activeBudget ? 1 : 0;
                     int work = vis == 1 && !outOfGold ? 1 : 0;
-                    var next = new StateMachineData([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
+                    var next = ServerSm([vis, work], tracked.LastSent.SharedTimers, tracked.LastSent.Names);
                     if (!StateEquals(tracked.LastSent, next))
                     {
                         visuals.TempWorkers[i] = tracked with { LastSent = next };
@@ -488,28 +948,128 @@ public static class KingsmarchHubWorld
             recipients = [.. visuals.PresentedPlayers.Where(p => !p.Closed && !p.LeavingArea)];
         }
 
-        if (updates.Count == 0 || recipients.Length == 0) return;
-        bool framed = player.Area.Owned && player.Connection.WorldOutput.Started;
-        if (framed)
+        if (recipients.Length == 0) return;
+        if (updates.Count > 0)
         {
-            foreach (var (id, smIdx, sm, log) in updates)
+            bool framed = player.Area.Owned && player.Connection.WorldOutput.Started;
+            if (framed)
             {
-                try { await G.SendWorldRecord(player, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}"); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
+                foreach (var (id, smIdx, sm, log) in updates)
+                {
+                    try
+                    {
+                        await G.SendWorldRecord(
+                            player, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}");
+                    }
+                    catch (Exception ex) when (ex is IOException
+                        or ObjectDisposedException or InvalidOperationException)
+                    {
+                    }
+                }
             }
-            return;
+            else
+            {
+                foreach (var recipient in recipients)
+                {
+                    foreach (var (id, smIdx, sm, log) in updates)
+                    {
+                        try
+                        {
+                            await G.SendWorldRecord(
+                                recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}");
+                        }
+                        catch (Exception ex) when (ex is IOException
+                            or ObjectDisposedException or InvalidOperationException)
+                        {
+                        }
+                    }
+                }
+            }
         }
-        foreach (var recipient in recipients)
+        if (mapButtonSnapshots.Count > 0)
         {
-            foreach (var (id, smIdx, sm, log) in updates)
-            {
-                try { await G.SendWorldRecord(recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm), $"0x02bc {log}"); }
-                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
-            }
+            foreach (var recipient in recipients)
+                await SendMapButtonSnapshotsForViewerAsync(recipient, mapButtonSnapshots);
         }
     }
 
+    static Task SendMapButtonsForViewerAsync(Player player, InstanceVisuals visuals, VillageTownState townState)
+    {
+        var snapshots = new List<(
+            uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers, IReadOnlyList<string>? Names)>();
+        lock (townState.Gate)
+        {
+            lock (visuals.Gate)
+            {
+                for (int i = 0; i < visuals.MapButtons.Count; i++)
+                {
+                    var tracked = visuals.MapButtons[i];
+                    int dIdx = Math.Clamp(tracked.Index, 0, VillageData.MapDeviceCount - 1);
+                    int active = MapDeviceActiveState(townState.MapDevices[dIdx]);
+                    int runners = CountWorkersOnJobLocked(townState, (byte)(VillageData.JobMappingFirst + dIdx));
+                    snapshots.Add((tracked.EntityId, tracked.StateMachineIndex, dIdx, active, runners,
+                        tracked.LastSent.SharedTimers, tracked.LastSent.Names));
+                }
+            }
+        }
+        return snapshots.Count == 0 ? Task.CompletedTask : SendMapButtonSnapshotsForViewerAsync(player, snapshots);
+    }
+
+    static async Task SendMapButtonSnapshotsForViewerAsync(
+        Player recipient,
+        List<(uint Id, byte SmIdx, int DevIdx, int Active, int Runners, int Timers,
+            IReadOnlyList<string>? Names)> snapshots)
+    {
+        if (recipient.Closed || recipient.LeavingArea) return;
+        int visible = recipient.Character.HasLeagueQuestFlag(KaruiShoresIntro.LqfMappingTalkIsla) ? 1 : 0;
+        var cache = LastMapButtonByPlayer.GetOrCreateValue(recipient);
+        var toSend = new List<(uint Id, byte SmIdx, int DevIdx, StateMachineData Sm)>();
+        lock (cache)
+        {
+            foreach (var (id, smIdx, dIdx, active, runners, timers, names) in snapshots)
+            {
+                var next = ServerSm([visible, 0, 0, active, runners], timers, names);
+                if (cache.TryGetValue(id, out var prev) && StateEquals(prev, next)) continue;
+                toSend.Add((id, smIdx, dIdx, next));
+            }
+        }
+        if (toSend.Count == 0) return;
+
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = recipient;
+        try
+        {
+            foreach (var (id, smIdx, dIdx, sm) in toSend)
+            {
+                if (recipient.Closed || recipient.LeavingArea) break;
+                try
+                {
+                    await G.SendWorldRecord(recipient, id, InstanceEntities.StateMachineUpdate(id, smIdx, sm),
+                        $"0x02bc kingsmarch map button {dIdx} (visible={visible})");
+                    if (!recipient.Closed && !recipient.LeavingArea)
+                        lock (cache) cache[id] = sm;
+                }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException)
+                {
+                }
+            }
+        }
+        finally { Program.ViewOf.Value = previousView; }
+    }
+
     // ---- Initial StateMachine & variable builders -------------------------------------------------------------------
+
+    // Mark all server-driven states Overridden (0x02) so FUN_141e42a90 keeps them instead of resetting defaults.
+    static readonly IReadOnlySet<int>[] OverriddenCache =
+        Enumerable.Range(0, 12).Select(n => (IReadOnlySet<int>)Enumerable.Range(0, n).ToHashSet()).ToArray();
+
+    static StateMachineData ServerSm(int[] states, int sharedTimers, IReadOnlyList<string>? names) =>
+        new(states, sharedTimers, names)
+        {
+            Overridden = (uint)states.Length < (uint)OverriddenCache.Length
+                ? OverriddenCache[states.Length]
+                : Enumerable.Range(0, states.Length).ToHashSet(),
+        };
 
     static StateMachineData BuildInitialStateMachineLocked(
         ArmObject obj,
@@ -529,38 +1089,39 @@ public static class KingsmarchHubWorld
                 int sIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.ShipCount - 1);
                 var ship = state.Ships[sIdx];
                 int crew = CountWorkersOnJobLocked(state, (byte)(VillageData.JobShippingFirst + sIdx));
-                return new([1, 0, 0, ship.IsAtSea ? 1 : 0, crew > 0 ? 1 : 0], timers, names);
+                return ServerSm([1, 0, 0, ship.IsAtSea ? 1 : 0, crew > 0 ? 1 : 0], timers, names);
             }
             case TypeFarmingPlot:
             {
                 int pIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.FarmPlotCount - 1);
                 int plant = CropToPlantState(state.FarmPlotCropResource[pIdx]);
                 int farmers = CountWorkersOnJobLocked(state, (byte)(VillageData.JobFarmingFirst + pIdx));
-                return new([plant, farmers, outOfGold ? 1 : 0], timers, names);
+                return ServerSm([plant, farmers, outOfGold ? 1 : 0], timers, names);
             }
             case TypeFarmingInteractable:
             {
                 int pIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.FarmPlotCount - 1);
                 int farmers = CountWorkersOnJobLocked(state, (byte)(VillageData.JobFarmingFirst + pIdx));
-                return new([1, 0, 0, farmers, outOfGold ? 1 : 0], timers, names);
+                return ServerSm([1, 0, 0, farmers, outOfGold ? 1 : 0], timers, names);
             }
             case TypeMapDevice:
             {
                 int dIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.MapDeviceCount - 1);
                 int active = MapDeviceActiveState(state.MapDevices[dIdx]);
-                return new([1, 0, 0, active], timers, names);
+                return ServerSm([1, 0, 0, active], timers, names);
             }
             case TypeMapDeviceButton:
             {
                 int dIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.MapDeviceCount - 1);
                 int active = MapDeviceActiveState(state.MapDevices[dIdx]);
                 int runners = CountWorkersOnJobLocked(state, (byte)(VillageData.JobMappingFirst + dIdx));
-                return new([1, 0, 0, active, runners], timers, names);
+                // Shared AreaObjectRecords stays at visible=0 (Overridden); per-viewer updates send unlock state.
+                return ServerSm([0, 0, 0, active, runners], timers, names);
             }
             case TypeMapDevicePortal:
             {
                 int dIdx = Math.Clamp(obj.AssociatedIndex, 0, VillageData.MapDeviceCount - 1);
-                return new([state.MapDevices[dIdx].IsRunning ? 1 : 0], timers, names);
+                return ServerSm([state.MapDevices[dIdx].IsRunning ? 1 : 0], timers, names);
             }
             case TypeDisenchantingWorker:
             {
@@ -568,19 +1129,19 @@ public static class KingsmarchHubWorld
                 bool haveItems = state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0;
                 int idx = Math.Max(0, obj.AssociatedIndex);
                 int vis = dis > idx ? 1 : 0;
-                return new([vis, vis == 1 && haveItems && !outOfGold ? 1 : 0], timers, names);
+                return ServerSm([vis, vis == 1 && haveItems && !outOfGold ? 1 : 0], timers, names);
             }
             case TypeDisenchantingItem:
             {
                 int dis = CountWorkersByJobTypeLocked(state, VillageData.JobTypeDisenchanting);
                 bool haveItems = state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0;
-                return new([haveItems ? 1 : 0, dis > 0 && haveItems && !outOfGold ? 1 : 0], timers, names);
+                return ServerSm([haveItems ? 1 : 0, dis > 0 && haveItems && !outOfGold ? 1 : 0], timers, names);
             }
             case TypeTempWorker:
             {
                 int ord = tempWorkerOrdinal++;
                 int vis = ord < activeWorkerBudget ? 1 : 0;
-                return new([vis, vis == 1 && !outOfGold ? 1 : 0], timers, names);
+                return ServerSm([vis, vis == 1 && !outOfGold ? 1 : 0], timers, names);
             }
             case TypeWorkerController:
             {
@@ -591,15 +1152,17 @@ public static class KingsmarchHubWorld
                 bool haveDis = state.DisenchantQueue.Count > 0 || state.DisenchantTotal > 0;
                 bool isMin = mine > 0 && HasAnyPendingOreLocked(state) && !outOfGold;
                 bool isSme = smelt > 0 && HasAnyRawOreLocked(state) && !outOfGold;
-                return new([outOfGold ? 1 : 0, idle, dis, mine, smelt, haveDis ? 1 : 0, isMin ? 1 : 0, isSme ? 1 : 0], timers, names);
+                return ServerSm(
+                    [outOfGold ? 1 : 0, idle, dis, mine, smelt, haveDis ? 1 : 0, isMin ? 1 : 0, isSme ? 1 : 0],
+                    timers, names);
             }
             default:
             {
-                // DecoUpgrade*, NoticeboardInteractable*, RecombinatingBench: visible=1, blocking=0, epk=0.
+                // Keep the decoration's shared blocking state in sync with its TriggerableBlockage.
                 int[] values = [.. defaults.SharedStates];
                 if (values.Length > 0) values[0] = 1; // visible = 1
-                if (values.Length > 1) values[1] = 0; // blocking = 0
-                return new(values, timers, names);
+                if (values.Length > 1) values[1] = obj.Barrier is null ? 0 : 1;
+                return ServerSm(values, timers, names);
             }
         }
     }
@@ -617,6 +1180,7 @@ public static class KingsmarchHubWorld
 
     static void TrackSpawnedLocked(InstanceVisuals visuals, uint id, ArmObject obj, TypeSpec spec, StateMachineData sm)
     {
+        if (obj.Barrier is { } barrier) visuals.Barriers.Add((id, barrier));
         switch (obj.Type)
         {
             case TypeNoticeboard:
@@ -793,7 +1357,8 @@ public static class KingsmarchHubWorld
             {
                 if (pos >= blob.Length) return false;
                 byte valType = blob[pos++];
-                // QuestObject IntVariables (9), FloatVariables (8), EntityVariables (1) are 4 bytes per value.
+                // QuestObject wire tags (EntityVariableTypes.WireTag): int 8, float 9, entity 1, each 4 bytes per
+                // value.
                 if (valType is not (1 or 8 or 9)) return false;
                 pos += valCount * 4;
             }
@@ -851,6 +1416,9 @@ public static class KingsmarchHubWorld
         if (a.SharedStates.Count != b.SharedStates.Count) return false;
         for (int i = 0; i < a.SharedStates.Count; i++)
             if (a.SharedStates[i] != b.SharedStates[i]) return false;
+        if (a.Overridden.Count != b.Overridden.Count) return false;
+        for (int i = 0; i < a.SharedStates.Count; i++)
+            if (a.Overridden.Contains(i) != b.Overridden.Contains(i)) return false;
         return true;
     }
 
@@ -872,8 +1440,7 @@ public static class KingsmarchHubWorld
                 if (smIdx < 0) continue;
                 var sm = ObjectTypes.StateMachine(row, sharedStates);
                 if (sm is null || !QuestObject.CanSerialize(wireComps, haveStateMachine: true)) continue;
-                bool blocking = ObjectTypes.Flag(row, "positioned_blocking") == true;
-                specs[type] = new TypeSpec(type, wireComps, (byte)smIdx, sm, blocking);
+                specs[type] = new TypeSpec(type, wireComps, (byte)smIdx, sm);
             }
         }
         catch (Exception ex) when (ex is IOException or Microsoft.Data.Sqlite.SqliteException)
@@ -901,7 +1468,8 @@ public static class KingsmarchHubWorld
             if (TryParseArmLine(line) is { } obj && AllManagedTypes.Contains(obj.Type))
             {
                 string resolved = ResolveAoModel(obj.Model, obj.X, obj.Y, parsed.Count, aoSetCache);
-                parsed.Add(resolved == obj.Model ? obj : obj with { Model = resolved });
+                if (resolved != obj.Model) obj = obj with { Model = resolved };
+                parsed.Add(DecoCollision(obj) is { } barrier ? obj with { Barrier = barrier } : obj);
             }
         }
 
@@ -941,6 +1509,19 @@ public static class KingsmarchHubWorld
         }
 
         return parsed;
+    }
+
+    // These server-only room props do not contribute to the generated terrain. Stamp the same
+    // transformed .ao hull as the client's TriggerableBlockage, including the player's clearance.
+    static DecoBarrier? DecoCollision(ArmObject obj)
+    {
+        if (obj.Type is not (TypeDecoBase or TypeDecoLarge or TypeDecoAnimated or TypeDecoLargeAnimate)
+            || !_specs.TryGetValue(obj.Type, out var spec) || !spec.WireComponents.Contains("TriggerableBlockage")
+            || string.IsNullOrEmpty(obj.Model)) return null;
+        var walk = ServerLevels.ModelWalkCells(obj.Model, obj.X, obj.Y, obj.Rotation, obj.Scale, obj.Flipped);
+        if (walk.Count == 0) return null;
+        var sight = ServerLevels.ModelSightCells(obj.Model, obj.X, obj.Y, obj.Rotation, obj.Scale, obj.Flipped);
+        return new(walk, sight);
     }
 
     // kingsmarch.arm references AOSet wrapper files (e.g. RandomFarmer.ao, RandomDisenchantingItem.ao) that contain
@@ -1032,7 +1613,8 @@ public static class KingsmarchHubWorld
         if (nums.Length < cursor + 8) return null;
 
         if (!float.TryParse(nums[cursor], NumberStyles.Float, CultureInfo.InvariantCulture, out float angle)) return null;
-        // Skip qx, qy, qz, qw, a, b (6 tokens) -> hasZ at cursor + 7
+        // After the quaternion: local X flip, reserved, hasZ, optional height, uniform scale.
+        bool flipped = int.TryParse(nums[cursor + 5], NumberStyles.Integer, CultureInfo.InvariantCulture, out int flip) && flip != 0;
         int hasZIdx = cursor + 7;
         float? z = null;
         if (hasZIdx < nums.Length && int.TryParse(nums[hasZIdx], NumberStyles.Integer, CultureInfo.InvariantCulture, out int hasZ) && hasZ == 1)
@@ -1060,6 +1642,14 @@ public static class KingsmarchHubWorld
             }
         }
 
-        return new ArmObject(rx + RoomOffsetX, ry + RoomOffsetY, rot, z, model, type, intParams);
+        int scaleIndex = hasZIdx + (z.HasValue ? 2 : 1);
+        float scale = scaleIndex < nums.Length
+            && float.TryParse(nums[scaleIndex], NumberStyles.Float, CultureInfo.InvariantCulture, out var parsedScale)
+            && float.IsFinite(parsedScale) && parsedScale > 0 ? parsedScale : 1f;
+        return new ArmObject(rx + RoomOffsetX, ry + RoomOffsetY, rot, z, model, type, intParams)
+        {
+            Scale = scale,
+            Flipped = flipped,
+        };
     }
 }

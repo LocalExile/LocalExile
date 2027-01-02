@@ -302,7 +302,10 @@ public static partial class Game
     {
         int blockChance = ReflectBlockChanceLocked(player, monster, stats, skillStats, map, now, spell, projectile);
         if (blockChance <= 0) return false;
-        return RollPlayerBlock(player, blockChance, stats, now, spell);
+        if (!RollPlayerBlock(player, blockChance, stats, now, spell)) return false;
+        player.RecentEvents.Record(StatConditions.Blocked, now);
+        player.RecentEvents.Record(spell ? StatConditions.BlockedSpell : StatConditions.BlockedAttack, now);
+        return true;
     }
 
     static void ReflectAttackSelfHitLocked(Player player, IReadOnlyDictionary<uint, int> playerStats, double now,
@@ -319,14 +322,14 @@ public static partial class Game
         int finalDamage = (int)Math.Round(remaining);
         if (finalDamage <= 0) return;
         ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, finalDamage, finalDamage), now,
-            "death from reflected attack self-damage", reflectedPhysical: true);
+            "death from reflected attack self-damage", reflectedPhysical: true, source: monster);
     }
 
     // One evade roll and one block roll for a map Thorns packet (poewiki Thorns: reflected Thorns damage can be mitigated by
     // Evasion and Block). ESTIMATED: no 3.29 source gives Thorns' accuracy or block type; it uses the Thorns monster's own
     // accuracy and the attack block chance, as that monster's melee attack hit does. Returns null when evaded, else the
     // share of the packet kept: 100, or the player's "% of damage taken from blocked hits" for the packet's type when
-    // blocked. No on-block recovery or triggers fire.
+    // blocked. The block counts as a recent block, but no on-block recovery or triggers fire.
     static double? MapThornsKeptLocked(Player player, uint id, SpawnedMonster monster, DamageType type,
         IReadOnlyDictionary<uint, int> stats, MapMods? map, double now)
     {
@@ -336,6 +339,8 @@ public static partial class Game
         if (!cannotEvade && EvadesLocked(player, hitChance, Math.Max(now, player.LastEvasionAt))) return null;
         int blockChance = ReflectBlockChanceLocked(player, monster, stats, null, map, now, spell: false);
         if (!RollPlayerBlock(player, blockChance, stats, now, spell: false)) return 100;
+        player.RecentEvents.Record(StatConditions.Blocked, now);
+        player.RecentEvents.Record(StatConditions.BlockedAttack, now);
         return PlayerDamageTaken.BlockedPct(type, stats);
     }
 
@@ -380,7 +385,8 @@ public static partial class Game
         }
 
         // Percentage reflected attack/spell damage can be blocked (respecting Glancing Blows and cannot-block sources)
-        // without triggering any on-block effects or block recovery. Secondary reflected damage cannot be blocked.
+        // and counts as a recent block, but still fires no on-block effects or block recovery. Secondary reflected
+        // damage cannot be blocked.
         if (!secondary && (pctPhys > 0 || anyPctElem)
             && ReflectBlockedLocked(player, monster, playerStats, skillStats, mapMods, now, spell, projectile))
         {
@@ -436,7 +442,7 @@ public static partial class Game
                     ReflectedHitDamageInputs, [rawPhys, preventPhys, 1, 1], LeagueFor(player)), 0, int.MaxValue);
             if (finalPhys > 0)
                 ApplyImmediateSelfHitLocked(player, DamagePacket.Of(DamageType.Physical, finalPhys, finalPhys), now,
-                    "death from reflected physical damage", reflectedPhysical: true);
+                    "death from reflected physical damage", reflectedPhysical: true, source: monster);
         }
 
         if (anyElem && player.PlayerLife > 0)
@@ -459,7 +465,7 @@ public static partial class Game
             }
             if (deliver)
                 ApplyImmediateSelfHitLocked(player, finalElem, now,
-                    "death from reflected elemental damage", reflectedElemental: true);
+                    "death from reflected elemental damage", reflectedElemental: true, source: monster);
         }
     }
 

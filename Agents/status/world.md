@@ -13,6 +13,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   from the tile placements; during the three waves the gates close and the portals show outside them, and clicking
   one walks to the portal and fade-teleports inside (co-op join past closed gates); clearing or wiping hides them
   and unlocks the gates (verified live with two clients; `artifacts/daresso-pit-coop-live-2026-12-18.log`).
+- Daresso's Dream final pit: the shut gates open as an active player approaches them (single-player approach verified
+  live at the west gate; multi-player approach verified in a server scene only;
+  [act4.md](../docs/game/campaign/act4.md)).
 - Voyage chart modifiers place Wealthy Barrels and empower monsters with Wisps in the affected cells.
 - Retail area/world framing parity: `0x0020` (`preload=0`) before `0x001d`, `0x001d` preloads (`v1`/`v4`/`optc8`),
   `0x0023` mid-instance preloads, `0x0021` hideout/portal/tail flags, awake-on-create `0x02bb` with 23-cell tile wake
@@ -133,6 +136,16 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- Local tests cover staggered entry, private replacements, replay updates, canceled travel and reload cleanup.
+
+- Viridian Wildwood: Fallen Split joins the Vivid clearing pool (not checked live).
+
+- Chests, breakables, quest containers, strongboxes, Vaal vessels, Expedition, Allflame, and Heist caches fountain
+  committed loot with retail stagger; strongboxes, Vaal vessels, and Expedition open in place with unlocked `0x01bd`
+  flags, while Allflame replaces the entity via `0x01b2` (not checked live).
+  Ultimatum shatters the altar before fountaining rewards and destroys daemons via `0x01a8` (not checked live).
+  Incursion delays return loot and portal `fadein_present` teardown (not checked live).
+  Chest collision and interaction range use the same client footprint, including Rhoa nests.
 - Both temple plates unlock one [Twilight's End](../docs/game/campaign/act8.md) reward per character.
 
 - A survivor can claim the remaining Voyage lanterns without taking map ownership. The handoff trigger is estimated.
@@ -151,7 +164,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   compares client tile hashes against server-generated `TileHash` (not yet checked live).
   Docs: [02](../docs/protocol/02-instance-connection.md), [03](../docs/protocol/03-area-and-world.md).
 - Campaign world objects and encounters: ordinary clickable doors, ordinary breakables/chests, biome-filtered packs,
-  Essences, Voltaxic Sulphite deposits and Act 6–10 Smuggler's Caches spawn across Acts 1–10 (not checked live).
+  Essences, Voltaxic Sulphite deposits and Act 6–10 Smuggler's Caches spawn across Acts 1–10 (not checked live);
+  `CampaignDoors` also spawns ordinary supported doors (such as `thinwall_door.ao`) in `MapWorldsDungeon`
+  (checked live) and `MapAtlasDungeon` (not checked live).
+- Campaign league visuals, town props and Act 6–8 zone hazards: Breach Act 6 Coast barrier extras and Monastery
+  props (`OutdoorBrazierOff`, `AcolyteMeditateGather01..03`), Expedition Part 2 town doodads and `TownStash`,
+  Fellshrine Sanctum entrance blocker/markers, Act 7 Causeway dart traps, Act 8 pus bubbles and Act 6/8 secret
+  doors spawn across Acts 6–8 and Epilogue towns (checked live); Act 7+ Breach Hive wave count, Magic campaign
+  Abyss chests, indoor Smuggler's Caches and Bestiary wild beast-mod daemons are wired from 3.29 data (not checked
+  live; `HellionBestiaryClone` skipping `AbberathsFury` checked live).
 - HUD mission timers (S→C 0x163) and countdown timers (S→C 0x162): protocol encoders implemented and wired into
   Allflame lantern collapse (`Deepwater`) and Survivors stage countdowns (`Generic`); not yet checked live.
 - Life-0 `0x2bb` dead-pose bytes and `0x2bc` updates for shrines, ground effects and beams (not checked live).
@@ -166,6 +187,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Nova daemons play their native actions; Ice Nova contacts follow the expanding ring. Standing and claimed Shocking
   Shrines use their separate radii and ground counts. The Gull triggers lesser shrines with an initial cooldown and
   recovery paused while the object is active; their buffs accept shrine effect and duration modifiers.
+  Allflame encounter areas roll no random shrines: they place shrines only where a room has its own shrine lines.
+  A Brine King's Domain room's three placed shrines appear unguarded, their types rolled from the area seed
+  (3.29.3d, room forced by a bench-only change; one clicked giving its buff, the other two not clicked; summoned
+  creatures and entry from a chart not checked).
   Special shrine rooms share the generated room budget and guard plan; Conqueror buffs can roll influenced rare gear.
   Retained shrines bind to each joining connection without granting spent buffs again.
   Evolution and Apparition Scarabs open their encounters.
@@ -187,19 +212,27 @@ Part of [Status](../Status.md); what to build next in this area is in
   The content, item and guard mods act; warband caches bring their warband. The daemon mods act when the box opens
   (each daemon sends its skill; the server applies its hit, ailment or ground at the area level; live: Ice Nova,
   Firestorm, Lightning Storm, a curse, corpse detonation, the torment and sandstorm streams): the summons arrive in
-  waves and guard the box, Revive raises the dead near it. An opening plays as the game's (live 2026-11-22): the
+  waves and guard the box, Revive raises the dead near it.
+  The map's monster damage and area mods apply to non-Vaal daemon skills; penetration and crit do not
+  (the storm radius and a lightning storm's damage seen live).
+  An opening plays as the game's (live 2026-11-22): the
   model's own `open` clip with its lid sounds, the rarity's `ChestEffects` glow while closed and its open effect, the
   box shown opened once the clip is over; the guards' dust columns and spawn sounds come in three waves 7, 14 and 22
   frames after the click, and the items drop only once all the guards are dead.
-  Firestorm and Lightning Storm use native art and shared storm falls. Putrifying checks corpses through the last wave.
+  Firestorm and Lightning Storm hit the cells the client draws its strikes on (`ClientStorm`,
+  [03](../docs/protocol/03-area-and-world.md)); strike cells and times seen live on 3.29.3d.
+  The storm traps on a Betrayal safehouse's reward chest run the same cast (the trap call seen live, the raid
+  not checked).
+  Firestorm and Lightning Storm use native art. Putrifying checks corpses through the last wave.
+  The Maelström Cell's Lightning and Final Dario summon his Orb of Storms daemon (checked headless).
   Gems with experience drop at a random level up to 20. Deshret's weapons drop identified and the
   party's currency bonus applies (not to Diviner's or Cartographer's).
   3.29: Arcanist's holds no quality currency (not checked in the client).
   Magic+ boxes spawn unidentified (poewiki); Wisdom or activating identifies them, rolling currency refuses them.
   The Upper Prison's secret wall hides a rare Chemist's Strongbox (flasks; mods ESTIMATED; robot-checked). Strongbox
   Rogue Exiles spawn on ambush.
-  The Vaalsmithed Firestorm, Caustic Arrow and Flameblast daemons and the Of the Vaal suffix's Blade Vortex daemon act
-  (`StrongboxDaemonSpells.cs`); the other Vaalsmithed daemons remain open (roadmap, "Vaal Vessels").
+  The Vaalsmithed and Of the Vaal daemons act (`StrongboxDaemonSpells.cs`;
+  on 3.29.3d Volcanic Fissure's eruptions seen live, a continuous crack along its legs not clearly).
   Currency changes a closed
   box (C→S 0x74, live: Transmutation, Alteration, Regal, Chaos), Annulment, Divine and Chance (which may make it
   unique, at our 5%) included; a Vaal Orb corrupts it and its contents; unique boxes take none (our choice). The orb is
@@ -214,6 +247,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Source: `Modules/Core/Game/World/MapStrongboxes.cs` and the `Strongbox*.cs` beside it;
   [03](../docs/protocol/03-area-and-world.md#strongbox-objects-metadatachestsstrongboxes).
 
+- Strongboxes: the Maelström Cell's daemon summons Void Constructs ([03](../docs/protocol/03-area-and-world.md)).
+  Its final Dario summons them too: element from the summon rows' register keys, variant 1 or 2 at random.
+- Strongboxes: the Maelström Cell drops its divination cards ([03](../docs/protocol/03-area-and-world.md)).
+- Strongboxes: Grandmaster's Trove and Corrupted Cache extras drop ([03](../docs/protocol/03-area-and-world.md)).
 - Lockstep is served whenever the client picks it (no server setting; the log notes Predictive is preferred). The
   player's walk, attacks, spells (holds, repeats, channels, instant skills), pick-ups and object uses, monsters'
   orders, hit recoveries, emerges and corpses, phasing and immobile monster types, and other players (copies stepped
@@ -276,6 +313,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   Native-client checks cover a normal zombie, unique Hillock and an injected remote player object.
   Remote player creation, movement, life, departure and skill actions are replicated.
   Predictive Leap Slam acknowledges without the old source-cell echo; the Delve follow-up live check is pending.
+  Lockstep bow and wand repeats release on the contact frame, pending a live check with held Move Only.
+  Interrupted leaps land on legal ground. Predictive charge corpses stop at the kill cell.
+  Late viewers get the stop cell after collision checks. A charge stops if its monster dies during windup.
+  Leap and charge stuns survive runner or shooter departure. Reload sends the stop cell if recovery is pending.
+  When the last living player dies, the server sends the stop position of an interrupted monster leap or charge.
+  A pull cancels the landing hit and ground effect. Frostblink's same-cell blocker correction preserves both.
+  Changing areas clears the old travel path even after a hit recovery.
+  A charge's startup clip follows action speed changes and contact follows the run through target changes.
+  Leap takeoff, landing and recovery follow changes in action speed.
   Code: `LivingCollision.cs`, `Player.LivingCollision.cs`, `Modules/Core/Game/Combat/LivingCollision.cs`, `InstancePlayers.cs`.
   Docs: [07](../docs/protocol/07-latency-visibility-movement.md).
 - **Shared instance** (two clients, 2026-11-05): an instance's monsters are its own (`InstanceWorld`), on its clock and
@@ -328,6 +374,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Gateway generates them (`server_level_areas`); a live capture of each (2026-11-19, a one-room chart and a 3 × 3
   Voyage) matches the port in walk and projectile grids, cell heights and doodads
   (`levelgen walk`, `heights`, `doodads`).
+  Allflame start capsules search radial reachable offsets away from the Bathysphere; deck exit clears env under fade.
   An unattended tour of every WorldAreas row with a topology (2026-10-27, `scripts/re/levelgen/tourloop.py`, which
   restarts and logs in the client by itself) left 234 of the 1932 rows with no client-side level to match: 17 without a
   topology, 202 that need data from the server (Incursion temples, Delve cells and biomes, Heist contracts, Synthesis
@@ -482,11 +529,12 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Breach: Unstable Breaches, kill-driven Hives/Fortress, Monastery, Genesis Tree, Wombgifts, Foulborn, Vruun & Tul/Esh.
   Unstable Breaches, Hive and Fortress waves count indirect kills once, including shattered victims.
-  Unstable wave packs check the wake zone of nearby living players before placement.
+  Unstable wave packs scale their quota by pack size, clamp to the active ring and wake range, retry failed
+  placements without starving the wave budget, and honour map magic/rare pack modifiers.
   Map Hives: burnable wall rings and rifts within reach of the arrival, a burning aura and zone sound, hunting waves,
   loot held to the end; the defence HUD (Ailith, waves) and dissolving corpses in Hives and the Fortress.
   Unstable Breach wave counts and pack rarity are calibrated from official runs. Waves move outward as the ring grows,
-  and kills advance the bar by experience and rarity. Stabilising always releases its final rares (2, or 4 with Clawed
+  and kills advance the bar by experience and rarity. Stabilising always releases its final rares (4, or 6 with Clawed
   Open), and the Breach closes after them; killing them can summon Vruun and three Flesh Bells.
   The hand stays after the ring closes and stacked loot falls around the player. Ring, boss and payout timings
   are estimates for 3.29 based on 3.30 captures.
@@ -498,6 +546,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: the Hive Fortress escape pulse is a physical, blockable hit (15% of life ESTIMATED; checked in the client).
   3.29.2: no Abyss inside a Breach Hive's area; the rest of a campaign area keeps its Abyss (robot-checked).
   Ground Hives in maps and from the Act 6 Mud Flats use their room's stabiliser and exclude Unstable Breaches.
+  Dimensional Foothold converts a rolled Breach into a ground Hive with walkable placement fallback.
   Delve's Breach rooms (DelveFeatures row 8, depth 10+) hold an Unstable Breach at the depth's level.
   A stabilising Breach that releases its boss plays the hand's draw-in effect (robot-checked).
   Ailith's Freeze Pulse freezes for 3 s (ESTIMATED; Hinder not modelled; robot-checked on Hiveborn).
@@ -505,7 +554,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   3.29: the Genesis Tree stays open when clicked from afar, so Wombgifts birth from there (not checked in the client).
   Wombgifts stored in the Breach stash tab's hidden pages feed the Genesis Tree through the tab's Breach affinity.
   Act 6 Coast (`2_6_2`) spawns Ailith (`NPCs#773`) and `MudFlatsBlocker`; Mud Flats (`2_6_4`) guarantees the first
-  Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on completion.
+  Hive via `MapFirstBrequelEncounter` and opens `MonasteryPortal` on first completion only.
+  Hive defence starts 3.6 s after the stabiliser click; the wave counter starts at 0/Total.
+  Hive end: state 2 at the final kill, wall/spawner burst at +1.7 s, state 3 + barrier shrink 100->0 at +2.5 s,
+  env clear at +3.5 s then state 4, and MonasteryPortal 3.3 s after state 3.
   Hive walls burn cleanly without `BurnWaveArt` spam around players (kept on spawner covers); Ailith emits `0x01c7`
   voice lines and Breach uses localized `0x0018` `ClientStrings` notices instead of chat `.Tell` lines.
 
@@ -517,11 +569,14 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Not working yet
 
+- Strongboxes: the Maelström Cell drops no extra Shaper or Elder cards ([03](../docs/protocol/03-area-and-world.md)).
 - Area transitions of a generated area the Gateway does not generate itself need a `-Walkmaps` capture for its seed.
-  Exits the game opens later are not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back) are
-  created open.
-  An "entranceN" with no object of its own (the portal to Highgate after Malachai, Weylam's boat) is an exit without a
-  model at its point, there from the start.
+  Exits the game opens later are mostly not modelled: "teleportNdisabled" gates (an arena's way in, a shortcut back)
+  are created open, except where an encounter gates them itself or a quest rule (`DisabledTeleportRule`) opens
+  them, for example in the Desert Spring map (`MapWorldsDesertSpring`, `MapAtlasOasis`), where they stay closed
+  until both Shakari bosses are dead.
+  An "entranceN" with no object of its own (Weylam's boat at The Beacon) is an exit without a model at its point,
+  there from the start.
   Quest objects with extra components are sent as plain AreaTransition, so The Twilight Strand's gate appears without
   its animation ([12](../docs/protocol/12-quests.md) §6); the Doorman and opening tutorial force walls 1/2 are now created.
   Only quests a1q1 and a1q4 are scripted; the client builds the quest tracker from the flags.

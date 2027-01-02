@@ -142,8 +142,10 @@ public static partial class Game
         if (catalog.CastsOnDeath(effect) || BossKits.IsDamageTakenTrigger(catalog, effect)
             || MonsterCandidateCues.IsHarvestHellionDeathGround(variety, effect)
             || BossKits.IsUnsafeGenericTarget(effect)
+            || MonsterSkills.WaitsForCorpseConsume(catalog, effect)
             || (catalog.IsAura(effect) && !catalog.IsAttack(effect))
             || (variety is not null && BossKits.IsMissingContactAnimationPool(catalog, variety, effect))
+            || (variety is not null && BossKits.IsMissingTransitionable(variety, effect))
             || catalog.HasType(effect, "Triggered") || catalog.HasType(effect, "RemoteMined"))
             return false;
         foreach (var stat in catalog.EffectStats(effect, 1))

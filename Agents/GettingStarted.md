@@ -229,7 +229,7 @@ client closed. A second run prints `game data up to date`.
 
 | File | Feature without it |
 |---|---|
-| `data\game-files.zip` (about 121 MB) | the levels the Gateway generates itself, the Phrecia classes' passive graph check |
+| `data\game-files.zip` (about 155 MB) | the levels the Gateway generates itself, the Phrecia classes' passive graph check, the Maven Crucible's boss sizes in their orbs |
 | `data\client-constants.json` | the root hash of your GGPK: the Patch server closes each client's connection |
 
 After extraction the servers never open `Client\` or need Node: `data\` is enough to run them (`live.ps1 -NoClient`).

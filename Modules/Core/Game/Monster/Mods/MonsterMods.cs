@@ -67,7 +67,9 @@ public static partial class Game
                 ? IncomingResourceDefences.AttributeLessTakenPct(e[Stat.Strength], e[Stat.Dexterity], e[Stat.Intelligence], strPer, dexPer, intPer)
                 : 0;
             double lessFactor = Math.Max(0, 1 - less / 100d);
-            double commonFinal = More(e, Stat.DamageTakenPlusPctFinal) * More(e, IncomingResourceDefences.TakenStat) * lessFactor;
+            double commonFinal = More(e, Stat.DamageTakenPlusPctFinal) * More(e, IncomingResourceDefences.TakenStat) *
+                lessFactor
+                * More(e, Stat.DamageTakenPlusPctFinalFromSoulEaterIfNotPlayer);
             double sane = Math.Max(0, 1 + e[IncomingResourceDefences.UnhingedSaneDamageFinal] / 100d);
             for (int i = 0; i < 5; i++)
             {
@@ -213,6 +215,8 @@ public static partial class Game
             AdditionalSupportedMods = new HashSet<string>(StringComparer.Ordinal) { "MonsterModSoulConduit", "MonsterModFinalGasp", "MonsterModTreantHorde" },
         };
         MonsterModRolls.WarmUp();
+        LegionVarietyRows = GameServer.Core.ClientTables.TableOrEmpty("LegionMonsterVarieties")
+            .Select(r => r.Int("MonsterVarietiesKey")).ToHashSet();
         LoadMonsterChargesData();
         LoadMonsterAurasData();
         LoadMonsterGroundAndMarkModData();
@@ -250,22 +254,32 @@ public static partial class Game
     /// <summary>The mods a new monster gets: <paramref name="kept"/> (a monster of a kept instance, a /mob_mods
     /// choice) when it has any, else freshly rolled for its rarity. Area packs pass <paramref name="alone"/> false;
     /// their magic monsters share one roll per monster name in the instance.</summary>
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
         MonsterModSet? kept, bool alone) =>
         MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods: 0);
 
     /// <summary>Overload allowing an area/cell to grant additional modifiers to magic monsters
     /// (<c>map_magic_monster_num_additional_modifiers</c>).</summary>
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
         MonsterModSet? kept, bool alone, int extraMagicMods) =>
         MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods: 0);
 
-    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level, MonsterRarity rarity,
-        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods)
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods) =>
+        MonsterModsFor(player, variety, level, rarity, kept, alone, extraMagicMods, extraRareMods, spawnTag: null);
+
+    /// <summary>Overload for a spawn that adds a tag to the monster's tags, such as an essence's monster.</summary>
+    public static MonsterModSet MonsterModsFor(Player player, MonsterCatalog.Variety variety, byte level,
+        MonsterRarity rarity,
+        MonsterModSet? kept, bool alone, int extraMagicMods, int extraRareMods, string? spawnTag)
     {
         if (kept is { Mods.Count: > 0 } or { ShrineBuffRows: not null }
             || kept is not null && rarity == MonsterRarity.Normal) return kept;
         var rolls = MonsterModRolls;
+        spawnTag ??= MonsterSpawnTag(player, variety);
         int magicExtra = rarity == MonsterRarity.Magic
             ? Math.Max(0, extraMagicMods + (MapModsOf(player)?.Get(Stat.MapMagicMonsterNumAdditionalModifiers) ?? 0))
             : 0;
@@ -277,40 +291,59 @@ public static partial class Game
         {
             var rng = AreaRng(player);
             int count = ActorScale.Saturate(MonsterModCatalog.AffixCount(rarity, level, rng) + rareExtra);
-            return rolls.Roll(variety, level, rarity, rng, alone, count: count);
+            return rolls.Roll(variety, level, rarity, rng, alone, count, forced: null, spawnTag);
         }
-        if (rarity != MonsterRarity.Magic) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
+        if (rarity != MonsterRarity.Magic)
+            return rolls.Roll(variety, level, rarity, AreaRng(player), alone, count: null, forced: null, spawnTag);
         if (magicExtra == 0)
         {
-            if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone);
+            if (alone) return rolls.Roll(variety, level, rarity, AreaRng(player), alone,
+                count: null, forced: null, spawnTag);
             var shared = MagicModsOf.GetValue(player.Instance, _ => []);
-            lock (shared) return rolls.SharedMagic(shared, variety, level, AreaRng(player));
+            lock (shared) return rolls.SharedMagic(shared, variety, level, AreaRng(player), spawnTag);
         }
         int want = 1 + magicExtra;
-        if (alone) return RollMagicWithExtra(rolls, variety, level, want, alone: true, AreaRng(player));
+        if (alone) return RollMagicWithExtra(rolls, variety, level, want, alone: true, AreaRng(player), spawnTag);
         var sharedExtra = MagicModsOf.GetValue(player.Instance, _ => []);
-        string key = $"{variety.Name}|+{magicExtra}";
+        string key = $"{variety.Name}|+{magicExtra}|{spawnTag ?? ""}";
         lock (sharedExtra)
         {
-            var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone: false);
+            var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone: false).ToHashSet();
+            if (spawnTag is { } tag) tags.Add(tag);
             bool Fits(MonsterModSet s) => s.Affixes.All(a => rolls.Mods.ByHash(a.Hash) is { } m && m.Level <= level && m.WeightFor(tags) > 0);
             if (sharedExtra.TryGetValue(key, out var existing) && Fits(existing)) return existing;
             string scopedKey = key + "|" + string.Join(",", tags.Order(StringComparer.Ordinal));
             if (!sharedExtra.TryGetValue(scopedKey, out existing))
-                sharedExtra[scopedKey] = existing = RollMagicWithExtra(rolls, variety, level, want, alone: false, AreaRng(player));
+                sharedExtra[scopedKey] = existing = RollMagicWithExtra(rolls, variety, level, want,
+                    alone: false, AreaRng(player), spawnTag);
             sharedExtra.TryAdd(key, existing);
             return existing;
         }
     }
 
-    static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level, int want, bool alone, Random rng)
+    static HashSet<int> LegionVarietyRows = [];
+
+    /// <summary>The tag an area or encounter adds to its monsters' spawn tags: a LegionMonsterVarieties monster is a
+    /// legion_monster (the Faridun soldiers' rows lack the tag), every monster of the Azurite Mine a delve_monster,
+    /// every Abyss monster an abyss_monster. An imprisoned essence monster's essence_monster is passed by
+    /// its caller.</summary>
+    internal static string? MonsterSpawnTag(Player player, MonsterCatalog.Variety variety) =>
+        LegionVarietyRows.Contains(variety.Row) ? "legion_monster"
+        : player.Layout.Id == "Delve_Main" ? "delve_monster"
+        : variety.BaseType.StartsWith("Metadata/Monsters/LeagueAbyss", StringComparison.Ordinal) ? "abyss_monster"
+        : null;
+
+    static MonsterModSet RollMagicWithExtra(MonsterModCatalog rolls, MonsterCatalog.Variety variety, int level,
+        int want, bool alone,
+        Random rng, string? spawnTag = null)
     {
-        var set = rolls.Roll(variety, level, MonsterRarity.Magic, rng, alone, count: want);
+        var set = rolls.Roll(variety, level, MonsterRarity.Magic, rng, alone, count: want, forced: null, spawnTag);
         var currentAffixes = set.Affixes.ToList();
         if (currentAffixes.Count >= want) return set;
         // Rarity.dat caps magic prefix+suffix at 1+1=2; when a map/cell grants +2 additional magic mods (want=3),
         // draw remaining distinct-family mods from the monster's pool so all requested affixes apply.
-        var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone);
+        var tags = rolls.TagsOf(variety, MonsterRarity.Magic, alone).ToHashSet();
+        if (spawnTag is { } tag) tags.Add(tag);
         var pool = rolls.Pool(tags, level, rolls.RollUnsupported);
         var chosen = currentAffixes.Select(a => rolls.Mods.ByHash(a.Hash)).OfType<ModCatalog.Mod>().ToList();
         var all = set.Mods.ToList();
@@ -465,7 +498,8 @@ public static partial class Game
         int lowLife = MonsterOnLowLife(m) ? e[Stat.DamagePlusPctWhenOnLowLife] : 0;
         if (executioner > 0 || spiderDamage != 0 || lowLife != 0)
         {
-            int increased = e[Stat.DamagePlusPct] + e[Stat.PhysicalDamagePlusPct];
+            int increased = e[Stat.DamagePlusPct] + e[MonsterModEffects.FightDamagePlusPct] +
+                e[Stat.PhysicalDamagePlusPct];
             factor *= 100d + increased > 0 ? Math.Max(0, 100d + increased + executioner + spiderDamage + lowLife) / (100d + increased) : 0;
         }
         return factor == 1 ? rolled : rolled.Scale(factor);
@@ -629,7 +663,8 @@ public static partial class Game
         if (type == DamageType.Chaos)
         {
             if (derived.ChaosResLowLife != 0 && MonsterOnLowLife(m)) conditional += derived.ChaosResLowLife;
-            if (derived.ChaosResStationary != 0 && !m.Walk.Moving(now)) conditional += derived.ChaosResStationary;
+            if (derived.ChaosResStationary != 0 && !(overTime ? MovingDuringDot(m, now) : m.Walk.Moving(now)))
+                conditional += derived.ChaosResStationary;
             if (overTime) conditional += derived.ChaosResOverTime;
         }
         int tyrant = 0;
@@ -647,7 +682,8 @@ public static partial class Game
             + ScorchedResistance(m, type, now)
             + (DamageTypes.IsElemental(type) ? IgnitedOrChilledResistancePct(m, now) : 0)
             + (type == DamageType.Chaos ? PoisonedChaosResistancePct(m, now) + VoidGazeChaosResistancePct(m, now) : 0)
-            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now) + ActiveWitherResistances(m, now)));
+            + (type == DamageType.Physical ? 0 : m.SpiderWebs.Resistance(now)
+                + (overTime || m.Withered.Count > 0 || AnyToxicVines ? ActiveWitherResistances(m, now) : 0)));
         int eye = 0;
         if (type is DamageType.Fire or DamageType.Cold)
         {
@@ -745,12 +781,9 @@ public static partial class Game
         long flat = derived.PdrBase + derived.PdrNoPlayer;
         if (hit) flat += derived.PdrHits;
         if (derived.PdrLowLife != 0 && MonsterOnLowLife(m)) flat += derived.PdrLowLife;
-        if (m.Walk.Moving(now)) flat += derived.PdrMoving;
-        else
-        {
-            flat += derived.PdrStationary;
-            if (minion) flat += derived.PdrMinionStationary;
-        }
+        long stationary = (long)derived.PdrStationary + (minion ? derived.PdrMinionStationary : 0);
+        flat += derived.PdrMoving == stationary || (hit ? m.Walk.Moving(now) : MovingDuringDot(m, now))
+            ? derived.PdrMoving : stationary;
         return ActorScale.Saturate(Math.Max(0, flat) - CrushReduction(m, now));
     }
 
@@ -1137,7 +1170,8 @@ public static partial class Game
     static void ApplyMonsterBlockedDamageLocked(Player player, SpawnedMonster monster, int percent, int damage,
         int chaosDamage, double now, (int X, int Y)? allyAt = null, bool ignoresProximityShield = false,
         bool bypassesShell = false, bool cannotKill = false, bool byMinion = false, bool byTotem = false,
-        IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false, bool partyScaled = false)
+        IReadOnlyDictionary<uint, int>? skillStats = null, bool meleeKill = false, bool partyScaled = false,
+        Action? onAccepted = null)
     {
         System.Diagnostics.Debug.Assert(percent > 0);
         if (damage <= 0 || monster is { Dead: true } or { Life: 0 } or { Invulnerable: true }
@@ -1151,6 +1185,7 @@ public static partial class Game
         factor *= Math.Max(0, 1 + monster.Effects[Stat.BlightMonstersDamageTakenFromPlayerSourcesPlusPctFinal] / 100d);
         damage = ActorScale.Saturate((long)Math.Round(damage * factor));
         if (damage <= 0 || AvoidsMonsterHit(monster)) return;
+        onAccepted?.Invoke();
         chaosDamage = Math.Min(damage, ActorScale.Saturate((long)Math.Round(chaosDamage * factor)));
         int afterFrost = AbsorbMercenaryFrostShieldLocked(player, monster, damage, ref chaosDamage, allyAt, now);
         int afterMoltenShell = AbsorbMercenaryMoltenShell(player.Area, monster, afterFrost, ref chaosDamage, now);
@@ -1278,14 +1313,137 @@ public static partial class Game
         double now = double.NaN) => MonsterBurn(m, burn, seconds, now, m.Burn);
 
     static (int Damage, double Carry) MonsterBurn(SpawnedMonster m, DamageOverTime burn, double seconds,
-        double now, double carry) =>
-        (burn with { DamagePerSecond = burn.DamagePerSecond * MonsterDotTakenOver(m, burn.Type, now - seconds, now, now) })
-            .Tick(seconds, carry);
+        double now, double carry)
+    {
+        if (burn.Expired) return (0, 0);
+        double duration = Math.Clamp(seconds, 0, burn.RemainingSeconds);
+        if (duration == 0) return (0, carry);
+        double from = now - seconds;
+        double factor = MonsterDotTakenOver(m, burn.Type, from, from + duration, now);
+        // The caller has the duration before subtraction of two large area timestamps loses precision.
+        double total = Math.FusedMultiplyAdd(Math.Max(0, burn.DamagePerSecond) * factor, duration, carry);
+        int damage = (int)Math.Clamp(Math.Floor(total + 1e-10), 0, int.MaxValue);
+        return (damage, total >= int.MaxValue ? 0 : total - damage);
+    }
 
-    static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample) =>
-        from < until && MaimDotTaken.TryGetValue(monster, out var maim) && maim.Overlaps(from, until)
-            ? maim.Average(from, until, taken => MonsterDotTaken(monster, type, sample, taken))
-            : MonsterDotTaken(monster, type, sample, maimTaken: 0);
+    // A poison, beam or ground effect can pay after several path changes, even
+    // when no bleed or ignite was ticking. Keep only the elapsed moving intervals
+    // for monsters whose mitigation can depend on them, never the paths themselves.
+    sealed class DotMovement
+    {
+        public readonly TimedEnemyModifier Moving = new();
+        public double Through = double.NegativeInfinity;
+    }
+    static readonly RuleTable<SpawnedMonster, DotMovement> DotMovements = new();
+
+    internal static void RecordDotMovement(SpawnedMonster m, double now)
+    {
+        if (m.Walk.MovingInterval is not { } path) return;
+        var e = m.Effects;
+        if (e.Stats.Count == 0 || e[Stat.ChaosDamageResistancePctWhenStationary] == 0
+            && e[Stat.FireDamageTakenPlusPctWhileMoving] == 0 && e[Stat.ElementalDamageTakenPlusPctWhileStationary] == 0
+            && e[Stat.PhysicalDamageTakenPlusPctWhileMoving] == 0 && e[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving] == 0
+            && e[Stat.AdditionalPhysicalDamageReductionPctWhileMoving] == 0 && e[Stat.WhileStationaryGainAdditionalPhysicalDamageReductionPct] == 0
+            && e[Stat.PhysicalDamageReductionRatingPctWhileNotMoving] == 0) return;
+        var history = DotMovements.GetOrCreateValue(m);
+        history.Moving.ForgetEnded(now - 10);
+        history.Moving.Add(Math.Max(history.Through, path.From), Math.Min(now, path.Until), 1);
+        history.Through = Math.Max(history.Through, now);
+    }
+
+    static bool MovingDuringDot(SpawnedMonster m, double at) =>
+        DotMovements.TryGetValue(m, out var history) && at < history.Through
+            ? history.Moving.ActiveFrom(0, at) : m.Walk.Moving(at);
+
+    static List<double>? MonsterDotTakenBoundaries(SpawnedMonster m, double from, double until)
+    {
+        if (!(from < until)) return null;
+        List<double>? cuts = null;
+        double current = from;
+        if (DotMovements.TryGetValue(m, out var movement) && from < movement.Through)
+        {
+            movement.Moving.CollectChanges(from, until, ref cuts);
+            // A speed change may backdate the new first step to preserve its fraction.
+            current = movement.Through;
+            if (current < until) (cuts ??= []).Add(current);
+        }
+        for (double at = current; at < until && m.Walk.MovingChangesIn(at) is double delay;)
+        {
+            double change = at + delay;
+            if (!(change > at && change < until)) break;
+            (cuts ??= []).Add(change);
+            at = change;
+        }
+        if (AshTaken.TryGetValue(m, out var ash)) ash.CollectChanges(from, until, ref cuts);
+        else if (from < m.CoveredInAshUntil && m.CoveredInAshUntil < until) (cuts ??= []).Add(m.CoveredInAshUntil);
+        if (HinderChaosTaken.TryGetValue(m, out var hinder)) hinder.CollectChanges(from, until, ref cuts);
+        if (m.HasCurses)
+            foreach (var curse in m.Curses.Applications)
+            {
+                if (curse.HinderChaosTaken <= 0) continue;
+                if (from < curse.HindersFrom && curse.HindersFrom < until) (cuts ??= []).Add(curse.HindersFrom);
+                if (from < curse.Until && curse.Until < until) (cuts ??= []).Add(curse.Until);
+            }
+        if (MaimDotTaken.TryGetValue(m, out var maim)) maim.CollectChanges(from, until, ref cuts);
+        if (FleshrendDebuffs.TryGetValue(m, out var rend)) rend.CollectChanges(from, until, ref cuts);
+        if (m.MaledictedUntil > from)
+        {
+            if (MinionMalediction.TryGetValue(m, out var intervals))
+            {
+                intervals.CollectChanges(from, until, ref cuts);
+            }
+            else if (m.MaledictedUntil < until) (cuts ??= []).Add(m.MaledictedUntil);
+        }
+        if (!m.SettlingPath)
+        {
+            if (m.Walk.HasPath) m.ActiveArea?.SampleMonsterPath(m, until);
+            m.Ailments.SettleEndedHolds(until);
+        }
+        CollectWitherChanges(m, from, until, ref cuts);
+        for (double at = m.Ailments.NextChangeAt(from); at < until; at = m.Ailments.NextChangeAt(at))
+            (cuts ??= []).Add(at);
+        for (double at = m.RuleAilments.NextChangeAt(from, IsAlternateElementalAilment); at < until;
+            at = m.RuleAilments.NextChangeAt(at, IsAlternateElementalAilment))
+            (cuts ??= []).Add(at);
+        SpreadChill.CollectChanges(m, from, until, ref cuts);
+        if (m.HasSourceValues || m.HasPriorSourceValues || m.HasCopiedValues)
+        {
+            m.CollectSourceMarkChanges(from, until, ref cuts);
+            SpreadShock.CollectChanges(m, from, until, ref cuts);
+            SpreadFreeze.CollectChanges(m, from, until, ref cuts);
+            // Poison also affects chaos resistance independently of increased damage per ailment.
+            m.Poisons.CollectChanges(from, until, ref cuts);
+            m.Bleeds.CollectChanges(from, until, ref cuts);
+        }
+        // Ignites can grant Malediction or increased damage taken without any per-source stats.
+        m.Ignites.CollectChanges(from, until, ref cuts);
+        if (cuts is { Count: > 1 })
+        {
+            cuts.Sort();
+            int write = 1;
+            for (int i = 1; i < cuts.Count; i++)
+                if (cuts[i] != cuts[write - 1]) cuts[write++] = cuts[i];
+            cuts.RemoveRange(write, cuts.Count - write);
+        }
+        return cuts;
+    }
+
+    static double MonsterDotTakenOver(SpawnedMonster monster, DamageType type, double from, double until, double sample)
+    {
+        if (!(from < until)) return MonsterDotTaken(monster, type, sample, maimTaken: 0);
+        var cuts = MonsterDotTakenBoundaries(monster, from, until);
+        double final = MonsterDotTaken(monster, type, Math.BitDecrement(until));
+        if (cuts is null) return final;
+        // Accumulate differences so a uniform factor survives arbitrarily many irrelevant cuts.
+        double start = from, delta = 0;
+        foreach (double cut in cuts)
+        {
+            double factor = MonsterDotTaken(monster, type, Math.BitDecrement(cut));
+            delta += (factor - final) * (cut - start);
+            start = cut;
+        }
+        return final + delta / (until - from);
+    }
 
     /// <summary>The share of damage over time of this type a monster takes (Righteous Fire's burn, ignites): less its
     /// resistance (its type's base and its mods', as for hits, without penetration) and with its damage taken
@@ -1306,20 +1464,20 @@ public static partial class Game
         if (effects[Stat.UnaffectedByShock] != 0
             || minion is not null && effects[Stat.UnaffectedByShockWhileEsLeeching] != 0 && MinionShieldLeeching(minion, now))
             increase -= m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, now);
+        if (type == DamageType.Chaos) return increase + effects[Stat.ChaosDamageTakenPlusPct];
+        var derived = Derived(effects);
+        long moving = 0, stationary = 0;
         if (type == DamageType.Physical)
         {
             increase += (long)effects[Stat.BasePhysicalDamageOverTimeTakenPlusPct] + effects[Stat.PhysicalDamageOverTimeTakenPlusPct];
-            if (m.Walk.Moving(now)) increase += effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
+            moving = (long)derived.MovingPhysical + effects[Stat.PhysicalDamageOverTimeTakenPlusPctWhileMoving];
         }
-        else if (type == DamageType.Chaos)
-            increase += effects[Stat.ChaosDamageTakenPlusPct];
-        var derived = Derived(m.Effects);
-        return increase + (m.Walk.Moving(now) ? type switch
+        else if (DamageTypes.IsElemental(type))
         {
-            DamageType.Physical => derived.MovingPhysical,
-            DamageType.Fire => derived.MovingFire,
-            _ => 0,
-        } : DamageTypes.IsElemental(type) ? derived.StationaryElemental : 0);
+            if (type == DamageType.Fire) moving = derived.MovingFire;
+            stationary = derived.StationaryElemental;
+        }
+        return increase + (moving == stationary || MovingDuringDot(m, now) ? moving : stationary);
     }
 
     static double MonsterDotFinalFactor(SpawnedMonster m, DamageType type, double now, bool minion)
@@ -1355,7 +1513,7 @@ public static partial class Game
     static double MonsterDotTaken(SpawnedMonster m, DamageType type, double now, int? maimTaken,
         GolemState.Golem? minion = null, bool spell = false)
     {
-        if (m.Effects.BaseCannotBeDamaged || m.Effects.IsImmuneTo(type)) return 0;
+        if (m.Effects.BaseCannotBeDamaged || MonsterIsImmuneTo(m.Effects, type)) return 0;
         var resistance = MonsterDotResistance(m, type, now);
         double increasedTaken = type switch
         {
@@ -1545,7 +1703,18 @@ public static partial class Game
         if (amount > 0) GrantMonsterLifeLeech(monster, now, amount);
     }
 
-    static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount, double instantPct = 0)
+    static void GainMonsterLifeOnHitLocked(GameArea area, uint id, SpawnedMonster monster, int amount)
+    {
+        var effects = monster.Effects;
+        if (monster.Dead || monster.Life == 0 || LifeRecovery.NonLeechBlocked(key => effects[key])) return;
+        uint ceiling = MonsterRecoveryCeiling(monster, monster.Life, monster.MaxLife);
+        if (monster.Life >= ceiling) return;
+        monster.Life = (uint)Math.Min(ceiling, monster.Life + (long)amount);
+        area.Life.Set(id, AreaLife.LifePool, monster.Life);
+    }
+
+    internal static double GrantMonsterLifeLeech(SpawnedMonster monster, double now, double amount,
+        double instantPct = 0)
     {
         var effects = monster.Effects;
         var rules = MonsterLeechFor(monster);
@@ -1613,6 +1782,7 @@ public static partial class Game
             flatPerMinute = effects[Stat.BaseLifeRegenerationRatePerMinute]
                 + (long)effects[Stat.LifeRegenerationPerMinutePer1PctUncappedFireDamageResistance]
                     * Math.Max(0, effects[Stat.UncappedFireDamageResistancePct]);
+            flatPerMinute += MonsterRejuvenationPerMinute(m, now);
         }
         var rejuvenation = MonsterAuraStates.TryGetValue(m, out var aura) ? aura.Rejuvenation : null;
         if (rejuvenation is { } expired && expired.End <= now - seconds)
@@ -1626,9 +1796,15 @@ public static partial class Game
             MercenaryRelicRegeneration.Remove(m);
             relicRecovery = null;
         }
+        MonsterSkills.LanternHeals.TryGetValue(m, out var lantern);
+        if (lantern is not null && lantern.Until <= now - seconds)
+        {
+            MonsterSkills.LanternHeals.Remove(m);
+            lantern = null;
+        }
         double recovery = 0, periodicRecovery = 0;
         if (seconds > 0 && (perMinute > 0 || flatPerMinute > 0 || Quantities.HasOverrides
-            || periodic > 0 || rejuvenation is not null || relicRecovery is not null))
+            || periodic > 0 || rejuvenation is not null || relicRecovery is not null || lantern is not null))
         {
             double from = now - seconds;
             FrostBombDebuffs.TryGetValue(m, out var frostBomb);
@@ -1650,6 +1826,10 @@ public static partial class Game
             if (!zealot && relicRecovery is { } relic)
                 recovery += relic.PerSecond * Math.Max(0, 1 + effects[Stat.LifeRegenerationRatePlusPct] / 100d)
                     * Integrate((first, last) => Math.Max(0, Math.Min(last, relic.Until) - Math.Max(first, relic.Since)));
+            if (!zealot && lantern is { } heal)
+                recovery += (double)m.MaxLife * heal.PerMinute / 6000
+                    * Math.Max(0, 1 + effects[Stat.LifeRegenerationRatePlusPct] / 100d)
+                    * Integrate((first, last) => Math.Max(0, Math.Min(last, heal.Until) - Math.Max(first, heal.Since)));
             if (m.PeriodicLifeRegenStarted is double start)
                 periodicRecovery = (double)m.MaxLife * periodic / 6000
                     * Integrate((first, last) => last > first

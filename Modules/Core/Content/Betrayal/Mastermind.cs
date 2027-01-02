@@ -14,6 +14,25 @@ public sealed partial class BetrayalEncounter
     const string Volatile = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaHalfSkeleton";
     const string WaveKey = "Betrayal.Catarina.wave";
 
+    internal static void OnDrops(DropRoll roll)
+    {
+        if (roll.Monster.VarietyId != FinalForm) return;
+        roll.Changes.Add((drop, rng) =>
+        {
+            if (drop.Item.Rarity != ItemRarity.Unique) return [drop];
+            var items = ItemsFor(roll.Player);
+            if (drop.Item.Mods.Any(m => items.Mods.ByHash(m.Hash)?.Domain == VeiledOrbs.VeiledDomain)) return [drop];
+            var uniques = UniquesFor(roll.Player);
+            if (uniques.DefinitionOf(drop.Item) is not { } basis
+                || !BetrayalRewards.MastermindVeiledUniques.Contains(basis.Name))
+                return [drop];
+            if (BetrayalRewards.CreateVeiledUnique(uniques, basis, drop.Item.ItemLevel, rng) is not { } veiled)
+                return [drop];
+            return [drop with { Item = UniqueCatalog.WithUniqueSockets(veiled, drop.Type, items, rng,
+                naturalDropSockets: true) }];
+        });
+    }
+
     // The Ziggurat boss has no Garden controller. Her .ot hides the staff on
     // create_state_engage_0, while the default no_normal_staff=0 shows it.
     // Keep both mesh callbacks consistent until her first committed attack.
@@ -261,7 +280,7 @@ public sealed partial class BetrayalEncounter
             var at = body.Walk.Position(now);
             if (!retire)
             {
-                if (body.Asleep || body.BusyUntil > now || MonsterActionFactor(body, now) <= 0) continue;
+                if (body.Asleep || body.Busy(now) || MonsterActionFactor(body, now) <= 0) continue;
                 clients ??= Clients(player);
                 if (clients.Where(c => c.PlayerLife > 0 && !InGracePeriod(c))
                     .MinBy(c => Distance(at, c.Walk.Position(now))) is not { } target) continue;

@@ -34,6 +34,7 @@ Nothing yet.
   Gem XP receives the configured Ruthless multiplier.
   Ruthless availability excludes the 13 original movement gems, Venom Gyre and Item Rarity Support.
   Drops, vendor stock and runtime use enforce those exclusions; Quickstep remains permitted.
+  Twilight Strand Hillock drops Quickstep in Ruthless instead of the ordinary starter kit.
   An alternate Frostblink hardmode row does not make that unavailable gem playable.
   Automated mode catalog, acquisition and runtime checks pass.
   Ruthless Nessa, Siosa and unavailable-gem cases have automated coverage.
@@ -51,7 +52,8 @@ Nothing yet.
   monster meets, unlevelled and without a rarity roll (`ItemDrops`, `GemSources.DropPool`,
   [15](../docs/protocol/15-progression.md) §3).
   The pool is the quest reward gems, the starting gems and the drop-only exceptional supports; the data's Graft,
-  item-granted/legacy (Envy, Death Aura, Quickstep) and placeholder ("...") rows never drop.
+  item-granted/legacy (Envy, Death Aura, Quickstep) and placeholder ("...") rows never drop from the random pool
+  (Twilight Strand Hillock drops Quickstep in Ruthless).
   The rate is our own until the game's drop pools are known.
   Live: rare monsters dropped normal skill and support gems. The first attempt used the data's ShopTag gems, which
   include the item-granted/legacy rows, so the pool was narrowed to the quest/starting/exceptional sets.
@@ -109,8 +111,8 @@ Nothing yet.
   for gems in their source item, independently of links; automated tests cover their addition and removal.
   Ruthless counts released uses. Cascade waves, Arrow Nova order and support DoT conditions need native checks.
   Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, scaling hits, resistance
-  penetration and damaging ailments from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each
-  counter's buff carries its amount, which fills the Resonance ring.
+  penetration and damaging ailments from the lowest counter ([25](../docs/protocol/25-gem-supports.md)).
+  Hits read the exact counters. The Resonance ring and lowest-counter stat update in steps of five.
   Local socketed level/quality bonuses apply to physical gems, including support gems, without raising requirements.
   Cast when Damage Taken checks its level cap against an equipment-granted skill's level; Varunastra fits one-hand
   melee skill and support restrictions.

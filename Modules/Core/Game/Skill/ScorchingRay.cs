@@ -42,19 +42,19 @@ public static partial class Game
     sealed class RayBurn(double now)
     {
         public readonly Dictionary<RaySource, RayMark> Marks = [];
-        public double Cursor = now, Carry;
-        public Player? DamageOwner;
+        public double Cursor = now;
+        public PendingDotDamage Damage;
         public uint ShownSource;
         public int ShownStages;
 
         public void Accrue(SpawnedMonster target, double now)
         {
             if (now <= Cursor) return;
-            double factor = MonsterDotTaken(target, DamageType.Fire, Cursor);
             Dictionary<Player, double> perCaster = [];
             while (Cursor < now && Marks.Count > 0)
             {
                 perCaster.Clear();
+                Player? caster = null;
                 double end = now, best = 0;
                 foreach (var (source, mark) in Marks)
                 {
@@ -63,9 +63,10 @@ public static partial class Game
                     perCaster[source.Caster] = Math.Max(perCaster.GetValueOrDefault(source.Caster), mark.Dps);
                     if (mark.Dps <= best) continue;
                     best = mark.Dps;
-                    DamageOwner = source.Caster;
+                    caster = source.Caster;
                 }
-                Carry += perCaster.Values.Sum() * factor * (end - Cursor);
+                if (best > 0)
+                    Damage.Accrue(target, Cursor, end, DamageType.Fire, perCaster.Values.Sum(), caster);
                 Cursor = end;
             }
             Cursor = now;

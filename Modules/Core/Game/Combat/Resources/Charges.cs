@@ -358,10 +358,15 @@ public static partial class Game
     // it); this one call is the rule. A dead player carries nothing (Resurrect in Town changes area while dead).
     public static void CarryCharges(Player player, uint ticket)
     {
+        var session = ChargesOf(player);
+        if (player.PlayerLife == 0) session.Die();
+        double now = AreaTime(player);
         List<Charges.Carried> carried;
-        if (player.PlayerLife == 0) ChargesOf(player).Die();
-        carried = ChargesOf(player).State.Carry(AreaTime(player));
-        if (ChargesOf(player).State.CarryBrine(AreaTime(player)) is { } brine) carried.Add(brine);
+        lock (session.StateGate)
+        {
+            carried = session.State.Carry(now);
+            if (session.State.CarryBrine(now) is { } brine) carried.Add(brine);
+        }
         foreach (var (old, entry) in CarriedCharges)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCharges.TryRemove(old, out _);
         if (carried.Count > 0) CarriedCharges[ticket] = (DateTime.UtcNow, carried);
@@ -385,19 +390,13 @@ public static partial class Game
         var session = ChargesOf(player);
         // The session's limits, periodic stats and conversion flags follow every change of the character's stats
         // from here, so the ticker never polls them.
-        session.Observe(stats);
-        var lim0 = session.Limits(ChargeType.Endurance);
-        var lim1 = session.Limits(ChargeType.Frenzy);
-        var lim2 = session.Limits(ChargeType.Power);
-        int held0 = session.Effective(ChargeType.Endurance);
-        int held1 = session.Effective(ChargeType.Frenzy);
-        int held2 = session.Effective(ChargeType.Power);
-        int convertedMask = (session.Converted(ChargeType.Endurance) ? 1 : 0)
-            | (session.Converted(ChargeType.Frenzy) ? 2 : 0)
-            | (session.Converted(ChargeType.Power) ? 4 : 0);
-        int minConvertedMask = (session.MinimumConverted(ChargeType.Endurance) ? 1 : 0)
-            | (session.MinimumConverted(ChargeType.Frenzy) ? 2 : 0)
-            | (session.MinimumConverted(ChargeType.Power) ? 4 : 0);
+        var (lim0, lim1, lim2, held0, held1, held2, brine) = session.ObserveProjection(Get);
+        int convertedMask = 0, minConvertedMask = 0;
+        foreach (var type in Charges.Types)
+        {
+            if (Get(Charges.ConversionFlag(type)) != 0) convertedMask |= 1 << (int)type;
+            if (Get(Charges.MinimumConversionFlag(type)) != 0) minConvertedMask |= 1 << (int)type;
+        }
         Charges.Limits LimitOf(ChargeType t) => t == ChargeType.Endurance ? lim0 : t == ChargeType.Frenzy ? lim1 : lim2;
         int HeldOf(ChargeType t) => t == ChargeType.Endurance ? held0 : t == ChargeType.Frenzy ? held1 : held2;
         bool ConvertedOf(ChargeType t) => (convertedMask & (1 << (int)t)) != 0;
@@ -417,11 +416,13 @@ public static partial class Game
         // Expand is a pure function of the coefficients (the stats), the counts and the conversions: the last
         // expansion is reused while they are the same (every stat snapshot expands twice, idle or not).
         var slot = ChargeExpansions.GetValue(player, _ => new());
+        var maxima = (lim0.Maximum, lim1.Maximum, lim2.Maximum);
         long chargeRev = ChargeEffects.TableRevision;
         var league = ChargeEffects.HasOverlays ? LeagueFor(player) : null;
         Dictionary<uint, int> added;
         if (slot.Last is { } last && last.ChargeTableRevision == chargeRev
             && (!ChargeEffects.HasOverlays || ReferenceEquals(last.League, league))
+            && last.Maxima == maxima
             && last.Held0 == held0 && last.Held1 == held1 && last.Held2 == held2
             && last.ConvertedMask == convertedMask && last.CountsAsMaxMask == countsAsMaxMask
             && SameInOrder(last.Stats, stats))
@@ -429,7 +430,8 @@ public static partial class Game
         else
         {
             added = Expand();
-            slot.Last = new(chargeRev, league, new(stats), held0, held1, held2, convertedMask, countsAsMaxMask, added);
+            slot.Last = new(chargeRev, league, new(stats), maxima, held0, held1, held2,
+                convertedMask, countsAsMaxMask, added);
         }
         Dictionary<uint, int> Expand()
         {
@@ -457,7 +459,6 @@ public static partial class Game
         bool maxEndStun = atMaxEnd && Get(Stat.CannotBeStunnedWhileAtMaxEnduranceCharges) != 0;
         bool maxEndVaalPact = atMaxEnd && Get(Stat.GainVaalPactWhileAtMaximumEnduranceCharges) != 0;
         bool maxPowMom = atMaxPow && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0;
-        int brine = session.Brine;
         List<(uint Stat, int Value)>? extra = null;
         if (brine > 0)
         {
@@ -505,8 +506,8 @@ public static partial class Game
 
     // One per connection: the last charge expansion and what it was expanded from. Never changed after it is published.
     sealed record ChargeExpansion(long ChargeTableRevision, LeagueRuntime? League,
-        Dictionary<uint, int> Stats, int Held0, int Held1, int Held2, int ConvertedMask,
-        int CountsAsMaxMask, Dictionary<uint, int> Added);
+        Dictionary<uint, int> Stats, (int, int, int) Maxima, int Held0, int Held1, int Held2,
+        int ConvertedMask, int CountsAsMaxMask, Dictionary<uint, int> Added);
     sealed class ChargeExpansionSlot { public volatile ChargeExpansion? Last; }
     static readonly Store<Player, ChargeExpansionSlot> ChargeExpansions = new();
     static long ChargeReuseMismatches;
@@ -760,7 +761,8 @@ public static partial class Game
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label}")));
             else
             {
-                session.State.Restore(carried, updates.Schedule.Now(player));
+                double now = updates.Schedule.Now(player);
+                lock (session.StateGate) session.State.Restore(carried, now);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label} ({c.Remaining:0.0} s left)")));
             }
@@ -784,8 +786,15 @@ public static partial class Game
     /// <summary>The additional arrows waiting for the player's next bow attack (The Gluttonous Tide,
     /// <see cref="ChargeSession.BowArrows"/>). 0 for another attack and for a spell.</summary>
     static int BowArrowsFor(Player player, int effect) =>
-        PendingBowArrows(player) is var arrows and not 0 && WeaponProfileFor(player, activeSet: true).Bow
-            && SkillsFor(player).IsAttack(effect) ? arrows : 0;
+        BowVolleyFor(player, effect).Arrows;
+
+    static (int Arrows, int Gains) BowVolleyFor(Player player, int effect)
+    {
+        if (!ChargeSessions.TryGetValue(player, out var session)) return default;
+        var volley = session.ReadBowArrows();
+        return volley.Arrows != 0 && WeaponProfileFor(player, activeSet: true).Bow && SkillsFor(player).IsAttack(effect)
+            ? volley : default;
+    }
 
     /// <summary>The additional arrows of the player's next bow attack, whatever its skill: the skill records count them.</summary>
     static int NextBowArrows(Player player, IReadOnlyDictionary<uint, int> stats) =>
@@ -803,8 +812,8 @@ public static partial class Game
     static int TakeBarrageArrows(Player player, int counted, int gains, int minionArrows)
     {
         TakeMinionArrows(player, minionArrows);
-        if (counted == minionArrows || ChargesOf(player).BowArrowsGains != gains) return counted;
-        return ChargesOf(player).TakeBowArrows() + minionArrows;
+        if (counted == minionArrows) return counted;
+        return ChargesOf(player).TakeCurrentArrows(gains, counted - minionArrows) + minionArrows;
     }
 
     static readonly RuleTable<PlayerUpdatesState, object> ChargeTickers = new();
@@ -846,13 +855,18 @@ public static partial class Game
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 if (player.LeavingArea) return;
                 now = ProjectileWorldTime(player);
+                if (!double.IsFinite(now))
+                {
+                    if (player.PlayerLife == 0) session.Die();
+                    return;
+                }
                 session.SettleDegeneration(now);
                 // Idle charges have no deadline to retime; degeneration still settles on its own clock.
                 if (session.TimesCharges)
                 {
                     var recipient = CharacterPlayerStats(player);
-                    session.State.SetExpiryRate(now, RecipientEffectTime.Rate(3,
-                        name => name is var k ? recipient.GetValueOrDefault(k) : 0));
+                    var rate = RecipientEffectTime.Rate(3, recipient.GetValueOrDefault);
+                    lock (session.StateGate) session.State.SetExpiryRate(now, rate);
                 }
                 step = session.StepWithActiveRules(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),
@@ -948,23 +962,30 @@ public static partial class Game
         string why = "changed")
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired) return;
-        var skills = PlayerSkills(player);
-        if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)))
+        bool membershipChanged = false;
+        await SendSkillSnapshot(player, () =>
         {
-            await PublishCharacterStats(player, PlayerStatChange.Sources);
-            return;
-        }
-        await SendPlayerStatSnapshot(player, () =>
-        {
+            // Another refresh can change membership while this one waits. A stat-only presenter can
+            // also add a skill to the wire that gameplay never acquired and therefore cannot revoke.
+            var skills = PlayerSkills(player);
+            if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id))
+                || !player.SkillListPending && player.PublishedSkillIds is { } sent && !sent.IsSubsetOf(player.ClientSkillIds))
+            {
+                membershipChanged = true;
+                return [];
+            }
             byte[] statsPacket = PublishPlayerStats(player);
             byte[][] skillPackets = PlayerSkillsBatchesIfChanged(player, skills);
+            if (!player.HasClient && VaalSoulPresentation(player) is { } souls)
+                skillPackets = [.. skillPackets, souls];
             if (statsPacket.Length == 0) return skillPackets;
             if (skillPackets.Length == 0) return [statsPacket];
             var combined = new byte[1 + skillPackets.Length][];
             combined[0] = statsPacket;
             Array.Copy(skillPackets, 0, combined, 1, skillPackets.Length);
             return combined;
-        }, $"0x01b3 player stats + {skills.Count} skill(s) ({why})");
-        await SendPlayerEnergyShield(player);
+        }, $"0x01b3 player stats + skills ({why})");
+        if (membershipChanged) await PublishCharacterStats(player, PlayerStatChange.Sources);
+        else await SendPlayerEnergyShield(player);
     }
 }

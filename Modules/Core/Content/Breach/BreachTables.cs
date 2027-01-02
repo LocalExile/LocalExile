@@ -35,6 +35,8 @@ public static class BreachTables
     public const string MudFlatsBlockerType = "Metadata/MiscellaneousObjects/Brequel/MudFlatsBlocker";
     public const string ChayulaFarmerMonsterType = "Metadata/Monsters/Breach/NPC/ChayulaFarmer";
     public const string ChayulaFarmerWildMonsterId = "Metadata/Monsters/Breach/NPC/ChayulaFarmerWild";
+    public const string FortressExplosionDaemonId = "Metadata/Monsters/Daemon/ChayulaFortressExplosion__";
+    public static byte BrequelBloodPopupIcon { get; private set; } = 28;
     public const string DialogueControllerType = "Metadata/Monsters/BreachBossFallenKnight/EshTulDialogueTimerController";
     public const string BirthingSackType = "Metadata/Monsters/BreachBossHandMage/BirthingSack";
     public const string BossDoorType = "Metadata/MiscellaneousObjects/BossForceFieldDoor";
@@ -143,9 +145,10 @@ public static class BreachTables
     /// of 151.5 (the stabilising lines took 2.3-5.6 s for 25-63) [capture]. The enraged line goes out when it gets there.</summary>
     public const double StabiliseSpeed = 11 / 151.5;
 
-    /// <summary>How long state 2 (enraged) lasts at least before state 3 (closing_enraged): 1.0 s. ESTIMATED. A stabilised
-    /// Breach stays enraged (open at its full radius) until its final group is dead.</summary>
-    public const double EnragedSeconds = 1.0;
+    /// <summary>How long state 2 (enraged) lasts at least before state 3 (closing_enraged): 3.6 s [capture:
+    /// capture-20261210-153705 Dunes #1 no-boss st=2 to st=3]. A stabilised Breach stays enraged until its
+    /// final group is dead.</summary>
+    public const double EnragedSeconds = 3.6;
 
     /// <summary>The environment override's blend time (seconds): 2.0, a fade in. ESTIMATED (Delirium's pattern).</summary>
     public const double EnvSeconds = 2.0;
@@ -180,8 +183,8 @@ public static class BreachTables
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double WaveMaxDistance = 110;
     [Obsolete("Main's step ramp; the Breach ring now runs on BreachTables' timer and kill bar. Kept so compiled mods still load.")] public const double RulesetGap = 0.2;
 
-    /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn. ESTIMATED from
-    /// the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
+    /// <summary>The held loot's walk around the player: 36 items a turn, 16 cells out, 6 further each turn.
+    /// ESTIMATED from the capture's items (10° apart, 10-30 cells from their centre, two turns).</summary>
     public const int LootPerTurn = 36;
     public const double LootRadius = 16, LootTurnStep = 6;
 
@@ -220,8 +223,10 @@ public static class BreachTables
     public static (double Inner, double Outer) WaveBand(double age, double reach)
     {
         age = Math.Max(0, age);
-        double outer = reach * (1 - 0.78 * Math.Exp(-age / 10));
-        return (outer * (0.8 - 0.35 * Math.Exp(-age / 2)), outer);
+        reach = Math.Max(0, reach);
+        double outer = Math.Clamp(reach * (1 - 0.78 * Math.Exp(-age / 10)), 0, reach);
+        double inner = Math.Clamp(outer * (0.8 - 0.35 * Math.Exp(-age / 2)), 0, outer);
+        return (inner, outer);
     }
 
     /// <summary>How many members one tick spawns at most: 16.</summary>
@@ -262,6 +267,19 @@ public static class BreachTables
     {
         if (amount <= 0 || player.Closed || player.LeavingArea) return;
         if (AwardHiveblood is { } award) await award(player, amount);
+    }
+
+    /// <summary>Sends S→C 0x0278 <c>WorldPopupIcon</c> (<c>BrequelBlood</c>, 1-based row 28)
+    /// for completion Hiveblood.</summary>
+    public static async Task EmitHivebloodPopupAsync(Player player, int x, int y, uint entityId, int amount)
+    {
+        if (amount <= 0 || player.Closed || player.LeavingArea || !player.Connection.PlayerSent) return;
+        try
+        {
+            await Send(player, InstanceEntities.WorldPopupIcon(x, y, entityId, BrequelBloodPopupIcon, amount),
+                $"0x0278 BrequelBlood popup +{amount}");
+        }
+        catch (Exception ex) when (IsOutputFailure(player, ex)) { }
     }
 
     /// <summary>Creates a Wombgift via <see cref="CreateWombgift"/> when wired, falling back to a plain BaseType item.
@@ -312,6 +330,7 @@ public static class BreachTables
     /// music (LeagueBrequelHiveEncounter_Music).</summary>
     public static ushort? HiveEnvRow { get; private set; }
     public static ushort? HiveMusicEnvRow { get; private set; }
+    public static ushort? FortressEnragedEnvRow { get; private set; }
 
     /// <summary>Rulesets rows: 164 Expanding, 165 Established, 166 Barrier.</summary>
     public static byte? RulesetRow { get; private set; }
@@ -397,6 +416,11 @@ public static class BreachTables
             .Select(r => (int?)r.Index).FirstOrDefault() is int row and >= 0 and <= ushort.MaxValue ? (ushort)row : null;
         HiveEnvRow = EnvRowById("LeagueBrequelHiveEncounter") ?? EnvRow;
         HiveMusicEnvRow = EnvRowById("LeagueBrequelHiveEncounter_Music");
+        FortressEnragedEnvRow = EnvRowById("BreachTowerEnvEnraged");
+        BrequelBloodPopupIcon = ClientTables.TableOrEmpty("WorldPopupIconTypes")
+            .Where(r => r.TextOrNull("Id") == "BrequelBlood" && r.Index is >= 0 and < byte.MaxValue)
+            .Select(r => (byte)(r.Index + 1))
+            .FirstOrDefault() is byte icon and > 0 ? icon : (byte)28;
 
         byte? FindRuleset(string id) => ClientTables.TableOrEmpty("Rulesets")
             .Where(r => r.TextOrNull("Id") == id)
@@ -536,6 +560,10 @@ public static class BreachTables
     public static ushort[] AilithDyingFailVoices { get; private set; } = [];
     public static ushort[] AilithNearSuccessVoices { get; private set; } = [];
     public static ushort[] AilithExplodeSuccessVoices { get; private set; } = [];
+    public static ushort[] AilithFortressPortalInVoices { get; private set; } = [];
+    public static ushort[] AilithFortressBeingHitVoices { get; private set; } = [];
+    public static ushort[] AilithFortressNearSuccessVoices { get; private set; } = [];
+    public static ushort[] AilithFortressEscapeVoices { get; private set; } = [];
     public static ushort[][] AilithSkillVoices { get; private set; } = [];
 
     static void LoadAilithVoices()
@@ -565,6 +593,10 @@ public static class BreachTables
         AilithDyingFailVoices = Group("Ailith_Wild_FortDyingFail_");
         AilithNearSuccessVoices = Group("Ailith_Wild_FortNearSuccess_");
         AilithExplodeSuccessVoices = Group("Ailith_Wild_FortExplodeSuccess_");
+        AilithFortressPortalInVoices = Group("Ailith_Wild_HivePortalIn_");
+        AilithFortressBeingHitVoices = Group("Ailith_Wild_HiveBeingHit_");
+        AilithFortressNearSuccessVoices = Group("Ailith_Wild_HiveNearSuccess_");
+        AilithFortressEscapeVoices = Group("Ailith_Wild_HiveSuccess_");
         // Skill indices match BrequelEncounterSkills rows 0..7.
         AilithSkillVoices =
         [
@@ -619,6 +651,11 @@ public static class BreachTables
         (byte)Math.Clamp(MapRunOf(player) is { Area.Level: > 0 } map ? map.Area.Level : ServerLevels.PlayedLevel(player.Layout.Id, player.Seed), 1, 100);
 
     public static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
+
+    public static bool IsOutputFailure(Player player, Exception error) =>
+        error is IOException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || (player.Closed || player.LeavingArea || player.Connection.Ended.Task.IsCompleted)
+            && error is OperationCanceledException or InvalidOperationException;
 
     public static List<Player> Members(Player player) => [.. player.Instance.PlayersExcept(player.Id).Prepend(player)
         .Where(c => Current(c) && ReferenceEquals(c.Instance, player.Instance)).Distinct()];
@@ -717,13 +754,21 @@ public static class BreachTables
         return true;
     }
 
-    public static async Task SetObjectStates(Player runner, uint id, string type, params (string Name, int Value)[] states)
+    public static Task SetObjectStates(Player runner, uint id, string type, params (string Name, int Value)[] states) =>
+        SetObjectStates(runner.Instance, runner.Area, Members(runner), id, type, states);
+
+    internal static async Task SetObjectStates(
+        InstanceState instance, GameArea area, IReadOnlyList<Player> members,
+        uint id, string type, params (string Name, int Value)[] states)
     {
         if (Spec(type) is not { StateMachineIndex: >= 0, States: { } sm } spec) return;
         foreach (var (name, value) in states)
             if (sm.IndexOf(name) >= 0) sm = sm.Set(name, value);
         var bytes = InstanceEntities.StateMachineUpdate(id, (byte)spec.StateMachineIndex, sm);
-        await global::Game.SendToAreaMembers(Members(runner), member => SendWorldRecord(member, id, bytes.ToArray(), null));
+        var live = members
+            .Where(m => Current(m) && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area))
+            .ToList();
+        await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, bytes.ToArray(), null));
     }
 
     public static async Task SetObjectBlocked(Player runner, uint id, string type, bool blocked, (int X, int Y)? at = null)
@@ -771,31 +816,44 @@ public static class BreachTables
         await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, bytes.ToArray(), log));
     }
 
-    public static async Task CallNpcFunction(Player player, uint npcId, string function, params FunctionArg[] args)
+    public static Task CallNpcFunction(Player player, uint npcId, string function, params FunctionArg[] args) =>
+        TryCallNpcFunction(player, npcId, function, args);
+
+    public static async Task<bool> TryCallNpcFunction(Player player, uint npcId, string function,
+        params FunctionArg[] args)
     {
-        if (npcId == 0 || player.Closed || player.LeavingArea) return;
+        if (npcId == 0 || player.Closed || player.LeavingArea) return false;
         var previous = Program.ViewOf.Value;
         Program.ViewOf.Value = player;
         try
         {
-            await SendWorldRecord(player, npcId, InstanceEntities.CallFunction(npcId, function, args),
+            return await SendWorldRecord(player, npcId,
+                () => InstanceEntities.CallFunction(npcId, function, args),
                 $"0x0285 npc 0x{npcId:x} {function}");
         }
         finally { Program.ViewOf.Value = previous; }
     }
 
-    public static async Task SetMonsterStates(Player runner, uint id, params (string Name, int Value)[] changes)
+    public static Task SetMonsterStates(Player runner, uint id, params (string Name, int Value)[] changes) =>
+        SetMonsterStates(runner.Instance, runner.Area, id, changes);
+
+    internal static async Task SetMonsterStates(
+        InstanceState instance, GameArea area, uint id, params (string Name, int Value)[] changes)
     {
-        if (!runner.Area.Monsters.TryGetValue(id, out var monster) || monster.States is not { } current || monster.Variety is not { } variety) return;
+        if (!area.Monsters.TryGetValue(id, out var monster)
+            || monster.States is not { } current || monster.Variety is not { } variety) return;
         foreach (var (name, value) in changes)
             if (current.IndexOf(name) >= 0) current = current.Set(name, value);
         var states = monster.States = current;
-        if (runner.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
-            runner.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
+        if (instance.World.MonsterOrigins.TryGetValue(id, out var origin))
+            instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { StateMachine = states } };
         int comp = variety.ComponentsOrBase.ToList().IndexOf("StateMachine");
         if (comp < 0) return;
         var update = InstanceEntities.StateMachineUpdate(id, (byte)comp, states);
-        var live = Members(runner).Where(member => member.Area.Monsters.TryGetValue(id, out var m) && !m.Asleep);
+        var live = instance.PlayersExcept(0)
+            .Where(m => Current(m) && ReferenceEquals(m.Instance, instance) && ReferenceEquals(m.Area, area)
+                && m.Area.Monsters.TryGetValue(id, out var cur) && !cur.Asleep)
+            .ToList();
         await global::Game.SendToAreaMembers(live, member => SendWorldRecord(member, id, update.ToArray(), null));
     }
 

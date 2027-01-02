@@ -66,7 +66,11 @@ public static class CommandsFeature
         {
             await SendResync(player, "/oosme");
             await player.Commands!.Reply("Resynced.");
-        });
+        })
+        .Add("hideout", "/hideout [name] (travel to your hideout or another player's hideout)", async args =>
+            await HandleHideoutCommand(player, string.Join(' ', args)))
+        .Add("bug", "/bug <message> | confirm [code] | list (capture or submit a bug report)", async args =>
+            await BugReportService.Default.HandleCommandAsync(player, string.Join(' ', args), player.Commands!.Reply));
     }
 
     internal static async Task ReplyRemaining(Player player)
@@ -128,8 +132,9 @@ public static class CommandsFeature
     {
         string targetName = rawTarget.Trim();
         if (targetName.Length == 0) return "Usage: /whois <character name>";
+        targetName = OnlineName(targetName);
         var online = InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed
-            && string.Equals(CharacterName(c), targetName, StringComparison.OrdinalIgnoreCase));
+            && Saves.SaveNames.Equals(CharacterName(c), targetName));
         if (online is not null)
         {
             string area = AreaNames.GetValueOrDefault(online.Layout.Id) ?? AreaTransitionCatalog.NameOf(online.Layout.Hash) ?? online.Layout.Id;
@@ -154,10 +159,10 @@ public static class CommandsFeature
         var onlineByName = InGame.Keys
             .Where(c => c.Listed && !c.Closed && !c.LeavingArea
                 && string.Equals(string.IsNullOrWhiteSpace(c.Character.League) ? "Standard" : c.Character.League, league, StringComparison.OrdinalIgnoreCase))
-            .GroupBy(CharacterName, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            .GroupBy(CharacterName, Saves.SaveNames)
+            .ToDictionary(g => g.Key, g => g.First(), Saves.SaveNames);
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(Saves.SaveNames);
         var entries = new List<(string Name, int Level, string Class, uint Exp, bool Dead)>();
         foreach (var s in CharacterSaves.TopLeagueCharacters(league, limit))
         {

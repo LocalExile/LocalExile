@@ -268,13 +268,15 @@ public static partial class Game
         else if (overlay.FrostboltNova is not null)
         {
             double seconds = castDuration.Value / 1000d;
-            double contact = seconds * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            double contact = seconds * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
             state.Delay = Math.Max(.05, contact) + context.Repeat * Math.Max(TickSeconds, seconds) + context.RepeatDelay;
         }
         else
         {
             state.Delay = overlay.RetainedAttack is not null ? 0 : state.Spell
-                ? castDuration.Value / 1000.0 * (context.Repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject)) + context.RepeatDelay
+                ? castDuration.Value / 1000.0
+                    * (context.Repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject))
+                    + context.RepeatDelay
                 : (state.AreaAction == HolyHammersAction
                     ? HolyHammersContactDelay(player, context.StrikeSeconds ?? SupportedAttackSeconds(player, skillId, state.Hand),
                         out state.ContactClip, out state.ContactFraction)
@@ -310,8 +312,8 @@ public static partial class Game
         {
             var shieldStats = SkillAreaStats(player, state.AreaStats, gem.Effect);
             var waves = ShieldCrushWaves.At(state.From, state.To, key => shieldStats.GetValueOrDefault(key), state.RadiusMore);
-            var actor = SkillsFor(player).ClassFor(player.Character.ClassRow);
-            string ao = Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? actor.AnimatedObject;
+            var actor = VisualClassFor(player);
+            string ao = PlayerAnimatedObject(actor);
             var animation = Animations.ActAnimationEvents(ao, AnimationWeaponProfileFor(player), "ShieldBash", "wave");
             double attackSeconds = SupportedAttackSeconds(player, skillId, state.Hand);
             double start = context.SwingAt ?? AreaTime(player);
@@ -417,7 +419,8 @@ public static partial class Game
         state.FeedbackSequence = ConduitFeedbackSequence(state.EffectId, context.Sequence);
         if (state.ShockConduit && !context.Immediate)
             registerConduit(HoldConduitShocks(player, state.Centre, state.Radius, Math.Max(.05, state.Delay),
-                () => state.Current() && (context.CooldownUse?.Instant == true || player.ActionCount == state.Action)));
+                () => state.Current() && (context.CooldownUse?.Instant == true || player.ActionCount == state.Action),
+                context.CooldownUse?.Instant == true ? null : state.Action));
         if (!context.Immediate)
         {
             // Respect AttackTiming.ContactDelay (already 0 at high APS) for Flicker Strike instead of imposing a
@@ -470,13 +473,20 @@ public static partial class Game
             ?? SkillArtBase.Variation(SkillsFor(player), gem.Effect, WornSkillArt(player, gem.Gem), state.SkillStat(Stat.SkillArtVariation))
             : 0;
         state.Epoch = player.ProjectileEpoch;
+        string? vaalEarthquakeAo = overlay.RetainedAttack is null && context.StrikeIndex == 0
+            && state.EffectId == VaalEarthquakeEffect && context.TriggeredCurrent is null
+            && state.PaidVaal is { Executed: true }
+            ? PlayerAnimatedObject(player)
+            : null;
 
         using (ProjectileMutation(player, advance: overlay.ScheduledSession is null))
         {
             using var collectStats = new PlayerStatScope(player);
             double now = ProjectileWorldTime(player);
             if (!state.Current() || state.Sacrifice is { Current: false }) return false;
-            if (state.HolyPath) CreateConsecratedPathGroundLocked(player, state.Centre, state.SkillStats, now);
+            if (state.HolyPath)
+                CreateConsecratedPathGroundLocked(player, state.Centre, state.AreaStats, state.AdmittedGem.Effect, now,
+                    state.RadiusMore * state.ChargeRadius);
             if (state.EffectId == VaalReapEffect)
                 ReleasePlayerVaalReapLocked(player, state.AdmittedGem, skillId, state.Centre, state.Radius,
                     state.DamageMore * (state.PaidVaal?.PactDamageMore ?? 1), now, firstUse: context.Repeat == 0);
@@ -642,7 +652,7 @@ public static partial class Game
                     ScheduleVaalEarthquakeLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
                         state.Hand, state.Weapon, state.OffCritical, state.CriticalRoll, now, state.RadiusMore * state.ChargeRadius,
                         state.DamageMore * state.HitAndAilmentMore, state.Ruthless, state.CryExerted == true, state.SeismicExerted, state.RallyingDamage, state.AreaStats,
-                        payment, state.Radius);
+                        payment, state.Radius, vaalEarthquakeAo!);
             }
             else if (overlay.RetainedAttack is null && context.StrikeIndex == 0 && state.SkillStat(global::Stat.IsPlayerEarthquake) != 0)
                 ScheduleEarthquakeAftershockLocked(player, skillId, gem, state.AdmittedGem, state.Centre, context.Sequence,
@@ -741,6 +751,7 @@ public static partial class Game
             uint excludeMonster = overlay.ExcludeMonster;
             uint? singleTarget = overlay.SingleStrikeTarget;
             bool crushFist = state.CrushingFist;
+            bool cyclone = !state.Spell && SkillArea.IsCyclone(state.EffectId);
             var lacerateShape = state.Lacerate;
             var cleaveShape = state.Cleave;
             var reaveShape = state.ReaveArc;
@@ -767,6 +778,7 @@ public static partial class Game
                     int size = crushFist || lacerateShape is not null || cleaveShape is not null || reaveShape is not null
                         ? LivingCollision.Size(value) : 0;
                     if (!(distance <= reachLimit + (crushFist ? size : 0) || skipReach)) return;
+                    if (cyclone && (value.WorldHidden || !MeleeArcSight(player, c, at))) return;
                     if (crushFist && (value.WorldHidden || !MeleeArcSight(player, c, at))) return;
                     if (lacerateShape is not null
                         && (value.WorldHidden || !lacerateShape.Waves.Covers(lacerateShape.Phase, at, size)

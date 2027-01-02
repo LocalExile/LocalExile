@@ -37,27 +37,51 @@ public static partial class Game
         }
     }
 
-    // Only the proved native getter inputs are projected. Explicit development values win, including zero.
+    static long VaalSoulMultiplier(Player player, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> own, uint key)
+    {
+        bool aura = key == VaalSoulCost.AuraMultiplier;
+        long value = (long)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key)
+            + playerStats.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct)
+            + own.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct);
+        if (!aura)
+        {
+            value += (long)playerStats.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct)
+                + own.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct);
+            if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
+                value += 100L * SkillDynamic.RecordInt(SkillDynamicKey.RecentVaalUses, RecentVaalUseCount(player));
+        }
+        return value;
+    }
+
+    // Only the proved native getter inputs are projected. Explicit development values win, including zero,
+    // except that an absent or explicit 0 on 14270 is projected as 1 when effective mult <= -100 (#2792).
     public static int VaalSoulInput(Player player, IReadOnlyDictionary<uint, int> playerStats,
         IReadOnlyDictionary<uint, int> own, uint key)
     {
         // The selector describes this skill, not the caster. Only an explicit developer replacement is global.
         if (key == VaalSoulCost.Aura) return own.GetValueOrDefault(key);
-        long value = (long)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
         if (key is VaalSoulCost.AuraMultiplier or VaalSoulCost.NonAuraMultiplier)
-            value += (long)playerStats.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct)
-                + own.GetValueOrDefault(Stat.VaalSkillSoulRequirementPlusPct);
-        if (key == VaalSoulCost.NonAuraMultiplier)
-            value += (long)playerStats.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct)
-                + own.GetValueOrDefault(Stat.NonAuraVaalSkillsSoulRequirementPlusPct);
+            return (int)Math.Clamp(VaalSoulMultiplier(player, playerStats, own, key), int.MinValue, int.MaxValue);
+        long value = (long)playerStats.GetValueOrDefault(key) + own.GetValueOrDefault(key);
         // Priest of Yaomac: "Vaal Skills require 30% less Souls per Use", a multiplier of its own.
         if (key == VaalSoulCost.FinalPercent)
-            value = (100 + value) * (100 + (long)playerStats.GetValueOrDefault(Stat.AlternateAscendancyVaalSkillSoulRequirementPlusPctFinal)) / 100 - 100;
-        if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
         {
-            int recentUses = SkillDynamic.RecordInt(SkillDynamicKey.RecentVaalUses, RecentVaalUseCount(player));
-            if (key == VaalSoulCost.NonAuraMultiplier) value += 100L * recentUses;
-            if (key == VaalSoulCost.FinalPercent) value = (100 + value) / 5 - 100;
+            value = (100 + value) * (100 + (long)playerStats.GetValueOrDefault(Stat.AlternateAscendancyVaalSkillSoulRequirementPlusPctFinal)) / 100 - 100;
+            if (own.GetValueOrDefault(VaalSoulCost.Aura) == 0 && ShepherdOfSouls(playerStats))
+            {
+                _ = SkillDynamic.RecordInt(SkillDynamicKey.RecentVaalUses, RecentVaalUseCount(player));
+                value = (100 + value) / 5 - 100;
+            }
+        }
+        // 0x20 updates cached skill+0xf0 (0x141eeef80, read from [rbp+0xb8] at 0x14219df86..0x14219dfa9), which
+        // clears the tooltip counter, while 14270 = 1 (read dynamically from [this+0x138]) is also needed to clear
+        // the separate, still-unmapped client [Not enough souls] cast check when mult <= -100 (#2792).
+        if (key == VaalSoulCost.NoSouls && value == 0)
+        {
+            uint multKey = own.GetValueOrDefault(VaalSoulCost.Aura) != 0
+                ? VaalSoulCost.AuraMultiplier : VaalSoulCost.NonAuraMultiplier;
+            if (VaalSoulMultiplier(player, playerStats, own, multKey) <= -100) return 1;
         }
         return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
     }
@@ -92,7 +116,13 @@ public static partial class Game
     // park their stored souls in dormant state (preserving them within the instance without gaining new souls while inactive).
     public static void RefreshVaalSouls(Player player) => RefreshVaalSouls(player, onlyWhenChanged: false);
 
-    static void RefreshVaalSouls(Player player, bool onlyWhenChanged)
+    static bool PendingUtilityFlaskStats(Player player) =>
+        FrameStatsOf.TryGetValue(player, out var frame) && PendingUtilityFlaskStats(frame);
+
+    static bool PendingUtilityFlaskStats(FrameStats? frame) =>
+        frame is { ByFrame: true, Graph: { } graph } && graph.RulePending((int)PlayerStatStep.UtilityFlasks);
+
+    static void RefreshVaalSouls(Player player, bool onlyWhenChanged, bool freshStats = false)
     {
         if (player.VaalSoulsRetired || player.Closed) return;
         var items = ItemsOf(player);
@@ -114,7 +144,9 @@ public static partial class Game
             && (!cache.HasCandidates && !player.VaalSouls.HasSources
             || onlyWhenChanged && ReferenceEquals(cache.FrameStats, stats)
                 && (!cache.Shepherd || cache.RecentUses == RecentVaalUseCount(player)))) return;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = freshStats || PendingUtilityFlaskStats(frame)
+            ? CharacterPlayerStatsSnapshot(player, out _, out _)
+            : CharacterPlayerStats(player);
         var requirements = CurrentGemRequirements(player);
         var skills = SkillsFor(player);
         var sources = new List<(uint, uint)>();
@@ -158,20 +190,28 @@ public static partial class Game
     public static void CollectVaalSoulAtDeathLocked(Player player, SpawnedMonster monster)
     {
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
+        GameEvents.FreezeKillRecipients(player, monster);
         if (monster.CaptureRitualTribute is not null) monster.RecordRitualTributeAtDeath(player, AreaTime(player));
         // This is also the lethal mutation boundary for hits whose kill notification yields before awarding achievements.
         RecordVaalDeathFortification(player, monster);
         RefreshVaalSouls(player, onlyWhenChanged: true);
-        if (!player.VaalSouls.CanGain)
+        // Keep solo kills with no budget off the fallback monster scan.
+        if (!player.VaalSouls.CanGain && player.Instance?.Presence.PlayersSnapshot is not { Length: > 1 })
         {
             monster.SoulKillProcessed = true;
             return;
         }
-        var monsters = player.Area.Monsters;
+        uint id = ResolveDeathMonsterId(player.Area, monster);
+        CollectVaalSoulOnKill(player, id, monster);
+    }
+
+    static uint ResolveDeathMonsterId(GameArea area, SpawnedMonster monster)
+    {
+        var monsters = area.Monsters;
         uint id = monster.ObjectId;
         if (!monsters.TryGetValue(id, out var found) || !ReferenceEquals(found, monster))
             id = monsters.FirstOrDefault(kv => ReferenceEquals(kv.Value, monster)).Key;
-        CollectVaalSoulOnKill(player, id, monster);
+        return id;
     }
 
     // Consume ineligible deaths too. Notifications may only publish current state; they never call this method.
@@ -180,26 +220,86 @@ public static partial class Game
         if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return false;
         monster.SoulKillProcessed = true;
         if (!player.Area.Monsters.TryGetValue(id, out var current) || !ReferenceEquals(monster, current)) return false;
+        if (!monster.Hostile || monster.Variety is null) return false;
         double now = AreaTime(player);
-        if (!EligibleVaalSoulDeath(player, monster, now)) return false;
+        var at = monster.Walk.Position(now);
+        DistributePartyVaalSoulsAtDeathLocked(player, id, monster, at, includeSelf: false);
+        return TryGrantVaalSoulForKillLocked(player, id, monster, at, now, isKiller: true);
+    }
+
+    // On a departed-owner DoT death there is no personal killer; evaluate the runner as an ordinary recipient too,
+    // while still filtering every recipient against the departed caster's party roster.
+    static void CollectPartyVaalSoulsAtDeathLocked(Player runner, SpawnedMonster monster, Player? departedCaster = null)
+    {
+        if (monster.Life != 0 || !monster.Dead || monster.SoulKillProcessed) return;
+        GameEvents.FreezeKillRecipients(runner, monster);
+        if (!monster.Hostile || monster.Variety is null) return;
+        uint id = ResolveDeathMonsterId(runner.Area, monster);
+        if (id == 0) return;
+        monster.SoulKillProcessed = true;
+        double now = AreaTime(runner);
+        DistributePartyVaalSoulsAtDeathLocked(runner, id, monster, monster.Walk.Position(now),
+            includeSelf: true, partyOwner: departedCaster);
+    }
+
+    static uint DeathTimePartyId(Player player, GameEvents.IPartyRosterSnapshot? roster) =>
+        roster is not null ? roster.PartyOf(player) : player.PartyId;
+
+    static void DistributePartyVaalSoulsAtDeathLocked(Player source, uint id, SpawnedMonster monster,
+        (int X, int Y) at, bool includeSelf, Player? partyOwner = null)
+    {
+        if (source.Instance is not { } instance || monster.Variety?.Id == PenancePhantasmVariety) return;
+        var snapshot = instance.Presence.PlayersSnapshot;
+        if (snapshot.Length == 0
+            || (!includeSelf && snapshot.Length == 1 && ReferenceEquals(snapshot[0], source))) return;
+        var area = source.Area;
+        var anchor = partyOwner ?? source;
+        var roster = GameEvents.ResolvePartySnapshot(anchor);
+        uint sourceParty = DeathTimePartyId(anchor, roster);
+        for (int i = 0; i < snapshot.Length; i++)
+        {
+            var other = snapshot[i];
+            if (!includeSelf && ReferenceEquals(other, source)) continue;
+            if (!InstancePresence.IsInGame(other)) continue;
+            if (!ReferenceEquals(other.Instance, instance) || !ReferenceEquals(other.Area, area)) continue;
+            // Enforce roster party membership when either player is in a party; preserve unrostered (0 == 0) co-op.
+            uint otherParty = DeathTimePartyId(other, roster);
+            if (sourceParty != otherParty) continue;
+            double otherNow = AreaTime(other);
+            if (!EligibleVaalSoulDeath(other, monster, at, otherNow)) continue;
+            RefreshVaalSouls(other, onlyWhenChanged: true);
+            TryGrantVaalSoulForKillLocked(other, id, monster, at, otherNow, isKiller: false);
+        }
+    }
+
+    static bool TryGrantVaalSoulForKillLocked(Player player, uint id, SpawnedMonster monster, (int X, int Y) at,
+        double now, bool isKiller)
+    {
+        if (!player.VaalSouls.CanGain || !EligibleVaalSoulDeath(player, monster, at, now)) return false;
         // The sources are reconciled by the equipment and skill seams (RefreshVaalSouls there); a kill only adds one
         // soul to what they set. Reading the whole player stat snapshot and every supported Vaal gem here cost 2-3 ms
         // per corpse in a pack (measured 2026-11-18), and the prevention it read is this connection's own deadline
         // (WithVaalPrevention publishes has_soul_gain_prevention from it). Vaal Immortal Call holds soul gain for
         // its duration (the buff's cannot_gain_souls); its state is a cheap table read, not a stat build.
+        double preventionNow = Math.Max(VaalResourceTime(player), now);
         bool held = VaalImmortalCallActive(player, now);
-        var stats = held || player.VaalPreventionUntil > VaalResourceTime(player) ? null : CharacterPlayerStats(player);
+        var stats = held || player.VaalPreventionUntil > preventionNow ? null : CharacterPlayerStats(player);
         if (stats is null || SoulGainPreventedByStats(stats))
         {
-            Console.WriteLine($"[gateway] Vaal soul not gained from monster 0x{id:x}: " +
-                $"{(held ? "Vaal Immortal Call" : "soul gain prevention")} (t={VaalResourceTime(player):0.000})");
+            if (GameServer.Core.Diagnostics.ServerTrace.Skills)
+                Console.WriteLine($"[gateway] Vaal soul not gained from monster 0x{id:x}: " +
+                    $"{(held ? "Vaal Immortal Call" : "soul gain prevention")} (t={preventionNow:0.000})");
             return false;
         }
         // Penance Mark phantasms have their own chance, consumed once by the death funnel.
         if (monster.Variety?.Id == PenancePhantasmVariety)
-            return GameServer.Core.World.RandomRolls.Chance(stats.GetValueOrDefault(Stat.PenanceMarkPhantasmsChanceToGrantVaalSoulOnDeathPct),
-                100, AreaRng(player)) && player.VaalSouls.Gain();
+            return isKiller
+                && GameServer.Core.World.RandomRolls.Chance(
+                    stats.GetValueOrDefault(Stat.PenanceMarkPhantasmsChanceToGrantVaalSoulOnDeathPct),
+                    100, AreaRng(player))
+                && player.VaalSouls.Gain();
         if (!player.VaalSouls.Gain()) return false;
+        if (!isKiller) return true;
         // These are two separate sources of additional souls on an eligible kill.
         if (stats.GetValueOrDefault(Stat.ChanceToGainVaalSoulOnKillPct) is int chance and > 0
             && GameServer.Core.World.RandomRolls.Chance(chance, 100, AreaRng(player)))
@@ -211,10 +311,13 @@ public static partial class Game
     }
 
     static bool EligibleVaalSoulDeath(Player player, SpawnedMonster monster, double now) =>
+        EligibleVaalSoulDeath(player, monster, monster.Walk.Position(now), now);
+
+    static bool EligibleVaalSoulDeath(Player player, SpawnedMonster monster, (int X, int Y) at, double now) =>
         monster.Hostile && monster.Variety is not null && player.Character.Name is not null
         && !player.Closed && !player.LeavingArea && !player.VaalSoulsRetired && !player.RageRetired
-        && !player.Paused && player.PlayerLife > 0 && !InTown(player)
-        && Dist(monster.Walk.Position(now), player.Walk.Position(now)) <= ExperienceRange;
+        && player.PendingTransfer is null && !player.Paused && player.PlayerLife > 0 && !InTown(player)
+        && Dist(at, player.Walk.Position(now)) <= ExperienceRange;
 
     static void CollectVaalSoulOnShatterLocked(Player player, uint targetId, SpawnedMonster monster, double now,
         IReadOnlyDictionary<uint, int> stats, Random random)
@@ -314,6 +417,12 @@ public static partial class Game
     public static (VaalSoulSeed[] Seeds, VaalSoulUpdate[] Updates) VaalSoulChanges(Player player, bool reconcile = true)
     {
         if (reconcile) RefreshVaalSouls(player);
+        return VaalSoulChangesAtGate(player, StatOutputAtGate(player));
+    }
+
+    static (VaalSoulSeed[] Seeds, VaalSoulUpdate[] Updates) VaalSoulChangesAtGate(Player player, StatOutput output)
+    {
+        if (output == StatOutput.Discard) return ([], []);
         var budgets = player.VaalSouls.Read();
         if (budgets.Length == 0 && player.SentVaalSouls.Count == 0) return ([], []);
         var current = budgets.ToDictionary(b => b.ActiveSkillsRow);
@@ -327,8 +436,12 @@ public static partial class Game
             updates.Add(new(budget.ActiveSkillsRow, budget.Current, budget.Capacity));
         }
         foreach (uint row in player.SentVaalSouls.Keys.Except(current.Keys).Order()) updates.Add(new(row, 0, 0));
-        player.SentVaalSouls.Clear();
-        foreach (var (row, budget) in current) player.SentVaalSouls.Add(row, budget);
+        // Scoped builds need the bytes but leave the observer's baseline intact.
+        if (output == StatOutput.Publish)
+        {
+            player.SentVaalSouls.Clear();
+            foreach (var (row, budget) in current) player.SentVaalSouls.Add(row, budget);
+        }
         return ([.. seeds], [.. updates]);
     }
 
@@ -350,8 +463,9 @@ public static partial class Game
         // kill (MonsterKilledBy, a projectile's commit), and a soul only moves on some of them.
         if (!player.VaalSouls.Unpresented) return null;
         // A gained or spent soul does not change the sources, so the presentation does not reconcile them.
-        var changes = VaalSoulChanges(player, reconcile: false);
-        player.VaalSouls.Presented();
+        var output = StatOutputAtGate(player);
+        var changes = VaalSoulChangesAtGate(player, output);
+        if (output == StatOutput.Publish) player.VaalSouls.Presented();
         return changes.Seeds.Length == 0 && changes.Updates.Length == 0 ? null
             : InstanceEntities.PlayerSkillsChange(player.Id, [], [], changes.Seeds, changes.Updates, CanDetonateMines(player));
     }
@@ -359,7 +473,8 @@ public static partial class Game
     /// <summary>Whether a presentation would send anything. A cheap pre-check for the per-kill callers: an unchanged
     /// balance must not take the send gate.</summary>
     public static bool VaalSoulsUnpresented(Player player) =>
-        !player.Closed && !player.LeavingArea && !player.VaalSoulsRetired && player.VaalSouls.Unpresented;
+        !player.Closed && !player.LeavingArea && !player.VaalSoulsRetired && player.VaalSouls.Unpresented
+        && StatOutputAtGate(player) != StatOutput.Discard;
 
     public static Task SendVaalSouls(Player player) =>
         VaalSoulsUnpresented(player)
@@ -370,7 +485,7 @@ public static partial class Game
     // the instance it leaves; entering restores what it kept there, or starts at zero (town, hideout, a new instance).
     static readonly Store<InstanceState, ConcurrentDictionary<string, VaalSoulState.Carried>> InstanceVaalSouls = new();
     static ConcurrentDictionary<string, VaalSoulState.Carried> InstanceVaalSoulsOf(InstanceState instance) =>
-        InstanceVaalSouls.GetValue(instance, _ => new ConcurrentDictionary<string, VaalSoulState.Carried>(StringComparer.OrdinalIgnoreCase));
+        InstanceVaalSouls.GetValue(instance, _ => new(Saves.SaveNames));
     static uint SoulTotal(VaalSoulState.Carried state) =>
         state.Budgets.Aggregate(0u, (n, b) => n + b.Current)
         + (state.Dormant?.Aggregate(0u, (n, d) => n + d.Value) ?? 0u);

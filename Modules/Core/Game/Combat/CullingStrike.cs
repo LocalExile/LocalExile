@@ -174,8 +174,15 @@ public static partial class Game
             {
                 var charges = ChargesOf(player);
                 double now = AreaTime(player);
-                bool changed = !charges.Converted(ChargeType.Frenzy) && charges.State.Extend(ChargeType.Frenzy, now, addedMs / 1000d);
-                changed |= !charges.Converted(ChargeType.Power) && charges.State.Extend(ChargeType.Power, now, addedMs / 1000d);
+                bool changed;
+                lock (charges.StateGate)
+                {
+                    double seconds = addedMs / 1000d;
+                    changed = !charges.Converted(ChargeType.Frenzy)
+                        && charges.State.Extend(ChargeType.Frenzy, now, seconds);
+                    changed |= !charges.Converted(ChargeType.Power)
+                        && charges.State.Extend(ChargeType.Power, now, seconds);
+                }
                 if (changed) ProjectilesFor(player).PresentCharges();
             }
             if (!cull.Proxy && player.PlayerLife > 0 && cull.GrantPowerChargeOnCull)
@@ -229,8 +236,10 @@ public static partial class Game
 
         (uint Life, bool StageStarts) Complete((uint Life, bool StageStarts) result, bool culled = false)
         {
-            if (result.Life > 0 && result.Life < beforeHit && m.Effects.GainFrenzyChargePerQuarterLifeValue > 0)
-                GainFrenzyFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life, ProjectileWorldTime(player));
+            if (result.Life > 0 && result.Life < beforeHit && (m.Effects.GainFrenzyChargePerQuarterLifeValue > 0
+                    || m.Effects.GainPowerChargePerQuarterLifeValue > 0))
+                GainChargesFromQuarterLifeLostLocked(player.Area, m, beforeHit, result.Life,
+                    ProjectileWorldTime(player));
             if (result.Life < m.Life && m.ObjectId != 0)
                 player.Frames.Area?.Life.LosingLife(m, culled ? InstanceProtocol.LifeReasonCull : InstanceProtocol.LifeReasonHit,
                     lifeOrder);

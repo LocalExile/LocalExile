@@ -163,25 +163,28 @@ public static class ExpeditionRog
         return flags;
     }
 
-    static async Task SendOfferAsync(Player player, DealState state, bool isNewOffer)
+    static async Task SendOfferAsync(Player player, DealState state, bool isNewOffer, Func<bool>? still = null)
     {
         if (player.Closed || player.LeavingArea) return;
         byte flags = BuildOfferFlags(state, isNewOffer);
         await Send(player,
             InstanceExpedition.RogDealOffer(state.CurrencyHash, state.CurrentCost, state.DealRow, flags),
-            $"0x0172 Rog deal offer row={state.DealRow} cost={state.CurrentCost} flags=0x{flags:x2} (steps left={state.StepsRemaining})");
+            $"0x0172 Rog deal offer row={state.DealRow} cost={state.CurrentCost} flags=0x{flags:x2} (steps left={state.StepsRemaining})", still: still);
     }
 
     /// <summary>Called when Rog's shop window opens: if an unfinished item is already sitting in row 42
     /// (<c>ExpeditionDeal1</c>), re-presents the persisted <c>0x0172</c> offer with <c>isNewOffer = false</c>
     /// (client plays <c>RogReopenDealRandom</c>).</summary>
-    public static async Task OnRogShopOpenedAsync(Player player)
+    public static Task OnRogShopOpenedAsync(Player player) => OnRogShopOpenedAsync(player, null);
+
+    internal static async Task OnRogShopOpenedAsync(Player player, Func<bool>? still)
     {
         EnsureLoaded();
         var gate = GateOf(player);
         await gate.WaitAsync();
         try
         {
+            if (still is not null && !still()) return;
             var items = ItemsOf(player);
             var existing = items.Items(ExpeditionLocker.DealRow).FirstOrDefault();
             if (existing is null)
@@ -196,7 +199,7 @@ public static class ExpeditionRog
                 if (state is null) return;
                 SaveDealState(player, state);
             }
-            await SendOfferAsync(player, state, isNewOffer: false);
+            await SendOfferAsync(player, state, isNewOffer: false, still: still);
         }
         finally { gate.Release(); }
     }

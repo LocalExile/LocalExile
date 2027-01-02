@@ -85,8 +85,8 @@ public static partial class MemoryTears
 
         var obj = new PrimordialAltarObject(x, y,
         [
-            new(PrimordialAltarObject.Choice1UpsidePrimary, first.Mod.Hash, first.Values),
-            new(PrimordialAltarObject.Choice2UpsidePrimary, second.Mod.Hash, second.Values),
+            new(PrimordialAltarObject.MemoryAltarChoice1, first.Mod.Hash, first.Values),
+            new(PrimordialAltarObject.MemoryAltarChoice2, second.Mod.Hash, second.Values),
         ]);
         await global::Game.SendWorldCreate(player, altar.Id,
             () => InstanceEntities.CreateObject(altar.Id, InstanceEntities.ObjectTypeHash(MemoryAltarPath), obj.Blob()),
@@ -100,7 +100,7 @@ public static partial class MemoryTears
             return false;
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0 || choice.Choice is not (1 or 2)
             || global::Game.MapRunOf(player) is not { } run
-            || !string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || !Saves.SaveNames.Equals(run.Owner, CharacterName(player)))
             return true;
 
         var chosen = choice.Choice == 1 ? altar.First : altar.Second;

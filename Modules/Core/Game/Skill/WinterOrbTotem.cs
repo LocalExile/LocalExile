@@ -127,21 +127,14 @@ static partial class Game
                 var at = WinterOrbTerrainStop(Player, this, from, landing);
                 double seconds = WinterOrbFlightSeconds(speed, from, at);
                 uint id = Player.TakeObjectId();
-                Player.TrackProjectileObject(id);
-                bool created = false;
-                CreateFlight(id, () =>
+                if (Player.RegisterProjectileObject(id) is { } registration)
                 {
-                    created = true;
-                    return CreateProjectileObject(id, new ProjectileObject(WinterOrbProjectileArt, from.X, from.Y));
-                }, () => [ProjectileHeight.Terrain.MoveTo(id, at.X, at.Y, (float)seconds)],
-                    "winter orb totem mortar");
+                    CreateFlight(id, () => CreateProjectileObject(id, new ProjectileObject(WinterOrbProjectileArt, from.X, from.Y)),
+                        () => [ProjectileHeight.Terrain.MoveTo(id, at.X, at.Y, (float)seconds)], "winter orb totem mortar");
+                    RemoveTrackedObject(id, registration, delay: ProjectileRuntime.Time(seconds));
+                }
                 ScheduleContact(Runtime.Now + ProjectileRuntime.Time(seconds), () => true, () =>
                 {
-                    WorldRecords(id, () =>
-                    {
-                        Player.UntrackProjectileObject(id);
-                        return created ? [InstanceProtocol.RemoveObject(id)] : null;
-                    }, remove: true);
                     if (!SpellTotemCurrent(Player, totem)) return;
                     Effect(at.X, at.Y, WinterOrbImpactArt, ProjectileRuntime.Time(WinterOrbImpactMilliseconds / 1000d));
                     TotemNovaLocked(Player, this, totem, at, radius, sequence, sharedCritical: critical, capturedGem: spell,

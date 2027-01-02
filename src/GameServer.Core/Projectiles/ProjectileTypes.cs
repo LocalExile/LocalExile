@@ -251,6 +251,13 @@ public sealed record ProjectileProfile(string Id)
     /// flight at 150 cells = 15 m. The Gateway seeds this from <c>system_settings.projectile_maximum_range_cells</c>;
     /// fork, chain and split start a new movement instance with a fresh budget.</summary>
     public double Range { get; init; } = 150;
+    /// <summary>Bounce the flight off terrain in a random direction in the half-plane away from the wall
+    /// (with per-bounce and all-bounce travel budgets, in cells) instead of the mirror bounce; the bounce count
+    /// comes from <see cref="TerrainBounces"/>. The direction depends on the use's seed, not on the runtime, and a
+    /// flight with <see cref="Legs"/> drops them at its first such bounce.</summary>
+    public bool BounceRandomly { get; init; }
+    public double BounceMaxLegCells { get; init; }
+    public double BounceMaxTotalCells { get; init; }
     public double Radius { get; init; } = 4;
     /// <summary>The client's object contact, for projectiles it draws itself: its Projectiles.dat row's
     /// max(CollisionRadius, CollisionCandidateRadius). Set, a flight cell contacts an actor whose Chebyshev cell distance
@@ -316,6 +323,11 @@ public sealed record ProjectileProfile(string Id)
     public bool CannotReturn { get; init; }
     public bool StopOnEnemy { get; init; }
     public int TerrainBounces { get; init; }
+    /// <summary>When true, a mirror terrain bounce resets remaining leg distance to <see cref="Range"/>.</summary>
+    public bool RefreshRangeOnTerrainBounce { get; init; }
+    /// <summary>When true, a mirror terrain bounce increments the bounce hit phase and clears contact memory
+    /// so rebounds can re-hit enemies.</summary>
+    public bool ResetHitsOnTerrainBounce { get; init; }
     /// <summary>Chance (0-100) that a terrain collision redirects the projectile to a nearby enemy instead of ending,
     /// from "Projectiles have X% chance to be able to Chain when colliding with terrain"; one terrain chain per
     /// projectile.</summary>
@@ -439,6 +451,9 @@ public sealed class ProjectileEntity
         TerrainBounces = use.Profile.TerrainBounces;
         TerrainChainChance = use.Profile.TerrainChainChance;
         GroundChains = use.Profile.GroundChains;
+        BounceRandomly = use.Profile.BounceRandomly;
+        BounceMaxLeg = use.Profile.BounceMaxLegCells;
+        BounceMaxTotal = use.Profile.BounceMaxTotalCells;
         int seed = unchecked(use.Seed * 397 ^ (int)id);
         Random = new(seed);
         RandomSource = new(seed ^ 0x2d53a1b7);
@@ -484,6 +499,14 @@ public sealed class ProjectileEntity
     public int SuccessfulHits { get; internal set; }
     public double DamageMultiplier { get; internal set; } = 1;
     internal int Pierce, Fork, Chain, Split, TerrainBounces;
+    internal int BouncePhase;
+    internal bool BounceRandomly;
+    internal ulong BounceKey;
+    // Flights spawned from this one, so each gets its own BounceKey.
+    internal int Continuations;
+    internal double BounceMaxLeg;
+    internal double BounceMaxTotal;
+    internal bool SawFirstBounce;
     internal bool HasSplit;
     internal int TerrainChainChance;
     internal int GroundChains;

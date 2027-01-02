@@ -334,6 +334,10 @@ public sealed class MapDevice
         /// <summary>The full source item in the Map Device slot when available (for custom item components).</summary>
         public Item? SourceItem { get; init; }
 
+        /// <summary>The area the map opens in place of the selected Atlas node
+        /// (<see cref="GameEvents.MapItemArea"/>).</summary>
+        public MapArea? OwnArea { get; init; }
+
         public bool IsMap =>
             Class is MapClass or MapKeyClass
             || Components is { } c && (c.Contains("Map") || c.Contains("MapKey"));
@@ -394,7 +398,7 @@ public sealed class MapDevice
             }
             if (!string.Equals(earlyRecipe.Id, "MaligaroMap", StringComparison.Ordinal)
                 && AreaOfWorld(earlyRecipe) is { } earlyArea)
-                return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, mods),
+                return new Opening(earlyArea, mods is null ? MapMods.None : _runs.OfRecipe(earlyRecipe, mods, slots),
                     slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = earlyRecipe.PortalVariation };
         }
         if (slots.FirstOrDefault(s => !AcceptsClass(s.Class) && !s.IsMap && s.Class.Length > 0 && !AcceptsItem(s.TypeHash, s.Class, player)) is { Class: not null } wrong)
@@ -418,6 +422,7 @@ public sealed class MapDevice
             // maps drop at varied tiers in 3.29); a dedicated base (The Beachhead's) keeps its own area's level.
             if (uniqueArea is not null && ReferenceEquals(area, uniqueArea) && _atlas?.TierOf(maps[0].TypeHash) is int keyTier)
                 area = uniqueArea with { Tier = keyTier, Level = MapLevel(keyTier) };
+            area = maps[0].OwnArea ?? area;
             if (area is null && _atlas?.TierOf(maps[0].TypeHash) is int tier)
             {
                 if (_atlas.Selected(character) is { } layout)
@@ -475,7 +480,7 @@ public sealed class MapDevice
             return new Opening(area, runMods) { PantheonSoul = pantheonSoul };
         }
         if (_runs.Match([.. slots.Select(s => s.BaseRow)]) is { } recipe && AreaOfWorld(recipe) is { } recipeArea)
-            return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, mods),
+            return new Opening(recipeArea, mods is null ? MapMods.None : _runs.OfRecipe(recipe, mods, slots),
                 slots.Count > 0 ? slots[0].BaseRow : 0) { PortalVariation = recipe.PortalVariation };
         why = maps.Count == 0 && slots.Count > 0
             ? "These items do not open an area."
@@ -597,7 +602,7 @@ public sealed class MapDevice
             ? run : null;
     }
 
-    private static readonly ConcurrentDictionary<string, OpenMap> Open = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, OpenMap> Open = new(Saves.SaveNames);
     // A transfer can finish after its owner has replaced the device. Retain that arrival until the destination world
     // owns it; an abandoned client must not retain it indefinitely.
     static readonly ConcurrentDictionary<(ushort Area, ulong Instance), (OpenMap Map, long Until)> Arrivals = new();

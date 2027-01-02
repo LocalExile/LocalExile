@@ -6,12 +6,16 @@ public static partial class Game
     const string ExileLightningStrikeArt = "Metadata/Projectiles/LightningSlash";
 
     static MonsterHitOutcome? CommitMonsterMeleeContact(Player player, uint id, SpawnedMonster monster,
-        MonsterAttack attack, double now, (int X, int Y) here, (int X, int Y)? aim, ushort sequence)
+        MonsterAttack attack, double now, (int X, int Y) here, (int X, int Y)? aim, ushort sequence,
+        out MeleeSplashStrike? splash)
     {
         if (attack.Effect == MercenaryGlacialHammer)
             attack = MercenaryGlacialHammerContact(player, monster, attack, now);
         var from = monster.Walk.Position(now);
+        var pending = MonsterSplashStrike(player, id, monster, attack, here, player.Id, sequence);
         var outcome = CommitMonsterHitLocked(player, id, monster, attack, now, here, from, checkRange: true, sequence: sequence);
+        // The caller sends it after presenting the strike.
+        splash = outcome is { Blocked: false } ? pending : null;
         if (attack.Effect == MercenaryVaalMoltenStrikeEffect && attack.Projectile is null)
         {
             var origin = outcome is { Blocked: false }
@@ -56,6 +60,7 @@ public static partial class Game
         uint? excluded = outcome is null ? null : player.Id;
         var area = player.Area;
         var peers = AreaPlayers(player).Where(peer => ReferenceEquals(peer.Area, area)).ToArray();
+        var party = new PartyShot();
         ProjectilesFor(player).Enqueue(async () => await Task.WhenAll(peers.Select(Release)));
 
         Task Release(Player peer)
@@ -68,7 +73,8 @@ public static partial class Game
                 if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Area, area)) return Task.CompletedTask;
                 using var mutation = ProjectileMutation(peer);
                 var session = ProjectilesFor(peer);
-                var use = MonsterProjectileUse(session, id, monster, payload, shot, monster.ActionGeneration,
+                var use = MonsterProjectileUse(session, id, monster, party.For(payload, peer), shot,
+                    monster.ActionGeneration,
                     orderedAim: aim, sequence: sequence, releasedFrom: origin);
                 if (use.Payload is HostileProjectileOffense offense)
                     session.Release(use with { Payload = offense with { ExcludedReceiver = excluded } });

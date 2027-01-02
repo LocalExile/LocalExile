@@ -41,11 +41,31 @@ public static class PartyRoster
     static readonly Dictionary<uint, (byte Mode, byte Scaling)> Options = Keep("Options", () => new Dictionary<uint, (byte, byte)>());
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, byte[]> Preferences =
         Keep("Preferences", () => new System.Runtime.CompilerServices.ConditionalWeakTable<Player, byte[]>());
+    static readonly object[] SnapshotBox = Keep("SnapshotBox",
+        () => new object[] { Array.Empty<KeyValuePair<uint, Player[]>>() });
     static uint nextId = 0x100;
 
+    static readonly ImmutableRosterSnapshot EmptySnapshot = new(Array.Empty<KeyValuePair<uint, Player[]>>());
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<
+        KeyValuePair<uint, Player[]>[], ImmutableRosterSnapshot> CachedSnapshots = new();
+
+    static void RebuildSnapshot()
+    {
+        if (Humans.Count == 0)
+        {
+            Volatile.Write(ref SnapshotBox[0], Array.Empty<KeyValuePair<uint, Player[]>>());
+            return;
+        }
+        var next = new KeyValuePair<uint, Player[]>[Humans.Count];
+        int i = 0;
+        foreach (var (id, members) in Humans) next[i++] = new(id, [.. members]);
+        CachedSnapshots.AddOrUpdate(next, new ImmutableRosterSnapshot(next));
+        Volatile.Write(ref SnapshotBox[0], next);
+    }
+
     static bool Same(Player a, Player b) => ReferenceEquals(a, b)
-        || a.Character.Account is not null && string.Equals(a.Character.Account, b.Character.Account, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(CharacterName(a), CharacterName(b), StringComparison.Ordinal);
+        || a.Character.Account is not null && Saves.SaveNames.Equals(a.Character.Account, b.Character.Account)
+            && Saves.SaveNames.Equals(CharacterName(a), CharacterName(b));
     static bool Available(Player c) => c.Listed && !c.Closed && !c.LeavingArea && c.PendingTransfer is null && !c.Character.Ssf;
     static bool SameLeague(Player a, Player b) => a.Character.Hardcore == b.Character.Hardcore && a.Character.LeagueForm == b.Character.LeagueForm
         && string.Equals(a.Character.League, b.Character.League, StringComparison.OrdinalIgnoreCase);
@@ -68,6 +88,7 @@ public static class PartyRoster
         if (members.Count != 0 && (Count(id) >= 2 || Invites.Keys.Any(k => k.Party == id) || PublicDescriptions.ContainsKey(id))) return;
         foreach (var c in members) Forget(id, c);
         Humans.Remove(id);
+        RebuildSnapshot();
         Companions.Remove(id);
         PublicDescriptions.Remove(id);
         Options.Remove(id);
@@ -121,6 +142,33 @@ public static class PartyRoster
         await Publish(party);
     }
 
+    sealed class ImmutableRosterSnapshot(KeyValuePair<uint, Player[]>[] parties) : GameEvents.IPartyRosterSnapshot
+    {
+        public uint PartyOf(Player player)
+        {
+            for (int i = 0; i < parties.Length; i++)
+            {
+                var members = parties[i].Value;
+                for (int j = 0; j < members.Length; j++)
+                    if (Same(members[j], player)) return parties[i].Key;
+            }
+            return 0;
+        }
+    }
+
+    // A reload from a module without snapshots can already have populated the shared roster.
+    static PartyRoster()
+    {
+        lock (Gate) RebuildSnapshot();
+    }
+
+    public static GameEvents.IPartyRosterSnapshot Snapshot()
+    {
+        var raw = (KeyValuePair<uint, Player[]>[])Volatile.Read(ref SnapshotBox[0]);
+        if (raw.Length == 0) return EmptySnapshot;
+        return CachedSnapshots.GetValue(raw, static r => new ImmutableRosterSnapshot(r));
+    }
+    public static GameEvents.IPartyRosterSnapshot SnapshotFor(Player _) => Snapshot();
     public static uint PartyOf(Player c) { lock (Gate) return Find(c); }
     public static bool SameParty(Player a, Player b)
     {
@@ -142,7 +190,7 @@ public static class PartyRoster
                 || !members.Any(c => ReferenceEquals(c, actor))) return null;
             return members.FirstOrDefault(c => !ReferenceEquals(c, actor) && Available(c) && SameLeague(actor, c)
                 && c.Connection.PlayerSent && c.PlayerLife > 0 && !c.Character.HardcoreDeathRecorded && InGame.ContainsKey(c)
-                && string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
+                && Saves.SaveNames.Equals(CharacterName(c), name));
         }
     }
 
@@ -169,6 +217,7 @@ public static class PartyRoster
             {
                 party = restore != 0 && !Humans.ContainsKey(restore) && !Invites.Keys.Any(k => k.Party == restore) ? restore : Allocate();
                 Humans[party] = [inviter];
+                RebuildSnapshot();
             }
             else if (!Compatible(Humans[party][0], inviter)) return false;
             if (!Companions.TryGetValue(party, out var guests)) Companions[party] = guests = [];
@@ -196,6 +245,7 @@ public static class PartyRoster
         {
             if (!Companions.TryGetValue(party, out var guests) || guests.RemoveAll(m => m.Account == account) == 0) return false;
             Normalize(party);
+            RebuildSnapshot();
             return true;
         }
     }
@@ -280,7 +330,7 @@ public static class PartyRoster
                 if (!PublicDescriptions.TryGetValue(partyId, out description)
                     || !Humans.TryGetValue(partyId, out var list) || list.Count == 0
                     || !Available(list[0]) || !Compatible(list[0], viewer)
-                    || !string.Equals(list[0].Character.Account, leaderAccount, StringComparison.OrdinalIgnoreCase))
+                    || !Saves.SaveNames.Equals(list[0].Character.Account, leaderAccount))
                     return;
                 humans = [.. list];
                 guests = Companions.TryGetValue(partyId, out var extra) ? [.. extra] : [];
@@ -322,8 +372,9 @@ public static class PartyRoster
             if (removed.Length != 0)
                 foreach (var c in removed.Concat(humans))
                     if (c.MapPortalRun is { Entrance.Personal: true } run
-                        && !string.Equals(CharacterName(c), run.Owner, StringComparison.OrdinalIgnoreCase)
-                        && (!humans.Contains(c) || !humans.Any(m => string.Equals(CharacterName(m), run.Owner, StringComparison.OrdinalIgnoreCase))))
+                        && !Saves.SaveNames.Equals(CharacterName(c), run.Owner)
+                        && (!humans.Contains(c)
+                            || !humans.Any(m => Saves.SaveNames.Equals(CharacterName(m), run.Owner))))
                         await Deliver(c, () => global::Game.RemoveMapPortals(c, run));
             foreach (var c in removed)
                 await Deliver(c, async () =>
@@ -368,9 +419,10 @@ public static class PartyRoster
 
     public static async Task<bool> InviteHuman(Player from, string name)
     {
+        name = OnlineName(name, orAccount: true);
         var to = InGame.Keys.FirstOrDefault(c => c.Listed && !ReferenceEquals(c, from) && !c.Closed && !c.LeavingArea
-            && (string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(c.Character.Account, name, StringComparison.OrdinalIgnoreCase)));
+            && (Saves.SaveNames.Equals(CharacterName(c), name)
+                || Saves.SaveNames.Equals(c.Character.Account, name)));
         if (to is null) return false; // Another module may own this character's name.
         if (FriendsFeature.IsIgnoring(to.Character.Account, from.Character.Account ?? CharacterName(from))) return true;
         uint party;
@@ -380,7 +432,7 @@ public static class PartyRoster
             party = Find(from);
             if (Same(from, to) || !Compatible(from, to) || Find(to) != 0
                 || party != 0 && (!Humans[party].Contains(from) || Count(party) >= Capacity)) return true;
-            if (party == 0) Humans[party = Allocate()] = [from];
+            if (party == 0) { Humans[party = Allocate()] = [from]; RebuildSnapshot(); }
             Invites[(party, toName)] = (from, to);
         }
         await Output.WaitAsync();
@@ -433,6 +485,7 @@ public static class PartyRoster
                     && Humans.TryGetValue(party, out var roster) && roster.Contains(invite.From) && Count(party) < Capacity)
                 {
                     roster.Add(to);
+                    RebuildSnapshot();
                 }
                 else
                 {
@@ -458,11 +511,12 @@ public static class PartyRoster
                 if (Available(to) && PublicDescriptions.ContainsKey(party)
                     && Humans.TryGetValue(party, out var members) && members.Count > 0
                     && Available(members[0]) && Compatible(members[0], to)
-                    && string.Equals(members[0].Character.Account, publicLeaderAccount, StringComparison.OrdinalIgnoreCase)
+                    && Saves.SaveNames.Equals(members[0].Character.Account, publicLeaderAccount)
                     && Find(to) == 0 && Count(party) < Capacity)
                 {
                     // Noticeboard "Join" sends C→S 0x0095 with the public party's id directly (no prior invite).
                     members.Add(to);
+                    RebuildSnapshot();
                     changed = true;
                 }
             }
@@ -489,7 +543,7 @@ public static class PartyRoster
             }
             else
             {
-                if (party == 0) Humans[party = Allocate()] = [actor];
+                if (party == 0) { Humans[party = Allocate()] = [actor]; RebuildSnapshot(); }
                 else if (!ReferenceEquals(Humans[party][0], actor)) return;
                 PublicDescriptions[party] = desc;
             }
@@ -590,6 +644,7 @@ public static class PartyRoster
                 Invites.Remove(key);
             }
             Normalize(party);
+            RebuildSnapshot();
             return true;
         }
     }
@@ -619,6 +674,7 @@ public static class PartyRoster
 
     public static async Task<bool> Promote(Player actor, string name)
     {
+        name = OnlineName(name);   // /promote sends the same message as the panel
         uint party;
         lock (Gate)
         {
@@ -627,18 +683,37 @@ public static class PartyRoster
             var members = Humans[party];
             if (!ReferenceEquals(members[0], actor) || !Available(actor)) return true;
             int target = members.FindIndex(1, member => Available(member) && InGame.ContainsKey(member)
-                && string.Equals(CharacterName(member), name, StringComparison.OrdinalIgnoreCase));
+                && Saves.SaveNames.Equals(CharacterName(member), name));
             if (target < 0) return true;
             var leader = members[target];
             members.RemoveAt(target);
             members.Insert(0, leader);
+            RebuildSnapshot();
         }
         await Publish(party);
         return true;
     }
 
+    // Everyone a kick can mean: members still changing area and companions are not in InGame.
+    static IEnumerable<string?> KickNames(Player actor)
+    {
+        List<Player> people;
+        List<(string Account, string Character, byte[] Known)> companions;
+        lock (Gate)
+        {
+            uint party = Find(actor);
+            people = [.. Humans.GetValueOrDefault(party, []),
+                .. Invites.Values.Where(i => ReferenceEquals(i.From, actor)).Select(i => i.To)];
+            companions = [.. Companions.GetValueOrDefault(party, [])];
+        }
+        foreach (var c in people) { yield return CharacterName(c); yield return c.Character.Account; }
+        foreach (var m in companions) { yield return m.Account; yield return m.Character; }
+    }
+
     public static async Task<bool> Kick(Player actor, string name)
     {
+        // /kick sends the same message as the panel. Outside Gate: telling a pair apart reads the database.
+        name = Saves.TypedName(name, KickNames(actor), orAccount: true);
         uint party;
         Player? kickedHuman = null;
         lock (Gate)
@@ -646,8 +721,8 @@ public static class PartyRoster
             if (!Available(actor)) return true;
             // 0x94 also cancels an invitation this participant sent; the target has not joined yet.
             var pending = Invites.FirstOrDefault(p => ReferenceEquals(p.Value.From, actor)
-                && (string.Equals(CharacterName(p.Value.To), name, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(p.Value.To.Character.Account, name, StringComparison.OrdinalIgnoreCase)));
+                && (Saves.SaveNames.Equals(CharacterName(p.Value.To), name)
+                    || Saves.SaveNames.Equals(p.Value.To.Character.Account, name)));
             if (pending.Key.Party != 0)
             {
                 party = pending.Key.Party;
@@ -660,16 +735,17 @@ public static class PartyRoster
                 party = Find(actor);
                 if (party == 0) return false;
                 if (!ReferenceEquals(Humans[party][0], actor)) return true;
-                var human = Humans[party].Skip(1).FirstOrDefault(c => string.Equals(c.Character.Account, name, StringComparison.OrdinalIgnoreCase)
-                    || string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
+                var human = Humans[party].Skip(1).FirstOrDefault(c =>
+                    Saves.SaveNames.Equals(c.Character.Account, name)
+                        || Saves.SaveNames.Equals(CharacterName(c), name));
                 if (human is not null)
                 {
                     RemoveHuman(human, party);
                     kickedHuman = human;
                 }
                 else if (Companions.GetValueOrDefault(party)?.RemoveAll(m =>
-                    string.Equals(m.Account, name, StringComparison.OrdinalIgnoreCase)
-                        || string.Equals(m.Character, name, StringComparison.OrdinalIgnoreCase)) != 1) return true;
+                    Saves.SaveNames.Equals(m.Account, name)
+                        || Saves.SaveNames.Equals(m.Character, name)) != 1) return true;
                 Normalize(party);
             }
         }
@@ -695,6 +771,7 @@ public static class PartyRoster
             var list = Humans[party];
             int i = list.FindIndex(m => Same(m, c));
             list[i] = c;
+            RebuildSnapshot();
         }
         await Publish(party);
     }

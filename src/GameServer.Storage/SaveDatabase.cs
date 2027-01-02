@@ -2,6 +2,7 @@ using System.Data;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.Loader;
+using GameServer.Core.Accounts;
 using GameServer.Core.Diagnostics;
 using Microsoft.Data.Sqlite;
 
@@ -274,7 +275,7 @@ public sealed class SaveDatabase : IDisposable
         {
             return Atomically(() =>
             {
-                bool sameName = oldName.Equals(newName, StringComparison.OrdinalIgnoreCase);
+                bool sameName = SaveNameComparer.Instance.Equals(oldName, newName);
                 if (!sameName)
                 {
                     using var conflict = Command("SELECT 1 FROM character_saves WHERE name = $new AND deleted_utc IS NULL LIMIT 1",

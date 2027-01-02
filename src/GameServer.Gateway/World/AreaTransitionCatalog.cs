@@ -429,8 +429,11 @@ public static class AreaTransitionCatalog
     /// to the area's Connections[N − 1], "teleportN" within the area to its "telepadN" node; an unused object and a
     /// disabled entrance (an arrival point only, e.g. Lioneye's Watch's Twilight Strand marker) are not created, unless a
     /// quest gates that exit (<see cref="Gated"/>). A
-    /// disabled teleport (an arena's way in that the real game unlocks, e.g. the Upper Prison's into Brutus's room) is
-    /// created open: the encounters that would unlock it are not modelled.</summary>
+    /// disabled teleport (an arena's way in that the real game unlocks, e.g. the Upper Prison's into Brutus's room)
+    /// is created, marked LayoutDisabled: where a quest rule names the area (<c>DisabledTeleportRule</c>)
+    /// each player sees it once the rule's flag is set, where an encounter gates it itself
+    /// (<c>Quests.TransitionShown</c>) that decides, and elsewhere it is open (most encounters that unlock these
+    /// are not modelled).</summary>
     static List<AreaTransitionObject> FromLayout(AtlasArea area, ServerLevels.Level level, uint seed, List<string> notes)
     {
         var labyrinth = LabyrinthConnections(area.Id, seed, notes);
@@ -873,18 +876,22 @@ public static class AreaTransitionCatalog
 
     /// <summary>The object type to create a tile object with. Standard AreaTransition subtypes keep their own type when
     /// their wire component order is serializable, including the trailing Transitionable of quest exits whose .ot has a
-    /// client Transitionable block; WaterCaveAreaTransition stays a plain AreaTransition (it has none). A marker type
-    /// that is not registered in object_types still falls back to a plain AreaTransition so an unplaced marker renders.</summary>
+    /// client Transitionable block; WaterCaveAreaTransition stays a plain AreaTransition (it has none). A layout
+    /// marker's
+    /// presence in object_types does not mean the client registered its type for this area.</summary>
     static string Resolve(string? type, string what, List<string> notes, out StateMachineData? stateMachine)
     {
         stateMachine = null;
         if (type is null or AreaTransitionObject.MetadataPath) return AreaTransitionObject.MetadataPath;
+        if (UnregisteredTransitionMarker(type) && !KeepsTransitionableType(type))
+        {
+            notes.Add(
+                $"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
+            return AreaTransitionObject.MetadataPath;
+        }
         if (ObjectTypes?.GetValueOrDefault(type) is not { Components: not null } info)
         {
-            if (UnregisteredTransitionMarker(type))
-                notes.Add($"{what}: {type} is a layout marker not registered by the client, created as a plain AreaTransition");
-            else
-                notes.Add($"{what}: {type} is not in the object_types table, created as a plain AreaTransition");
+            notes.Add($"{what}: {type} is not in the object_types table, created as a plain AreaTransition");
             return AreaTransitionObject.MetadataPath;
         }
         bool allowTransitionable = !type.Equals(WaterCaveTransition, StringComparison.OrdinalIgnoreCase)

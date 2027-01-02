@@ -108,6 +108,7 @@ public static partial class Game
     static DamagePacket MonsterTemporaryHit(SpawnedMonster monster, DamagePacket hit, Random random, bool attack, bool spell,
         IReadOnlyDictionary<uint, int>? nearbyStats = null, EldritchAltarAura altarAura = default)
     {
+        hit = WithFightDamage(monster, hit);
         var effects = monster.Mods.Effects;
         var buffs = monster.BuffStats;
         bool buffDamage = false;
@@ -156,6 +157,22 @@ public static partial class Game
         return TemporaryMonsterDamage(hit, extra, random, attack, spell, altarAura,
             permanentMinFire, permanentMaxFire, permanentMinLightning, permanentMaxLightning,
             permanentMinGlobalFire, permanentMaxGlobalFire);
+    }
+
+    // Damage gained during the fight adds to the mods' own increases, which the hit as built already holds. A monster's
+    // attacks are built when it spawns, so the gain is added here: what came from physical damage (converted or gained
+    // too) over its physical increase, the rest over the global one. Whatever takes another number from an attack as
+    // built, with no hit landing, takes it through here too.
+    public static DamagePacket WithFightDamage(SpawnedMonster monster, DamagePacket built)
+    {
+        int fight = monster.Effects[MonsterModEffects.FightDamagePlusPct];
+        if (fight == 0) return built;
+        var mods = monster.Mods.Effects;
+        double global = Math.Max(1, 100d + mods[Stat.DamagePlusPct]);
+        double physical = Math.Max(1, 100d + mods[Stat.DamagePlusPct] + mods[Stat.PhysicalDamagePlusPct]);
+        double other = Math.Max(1, global + fight) / global, fromPhysical = Math.Max(1, physical + fight) / physical;
+        return built.Select((type, range) => range.Scale(type == DamageType.Physical ? fromPhysical : other))
+            .ScalePhysicalOrigin(fromPhysical / other).Round();
     }
 
     public static DamagePacket TemporaryMonsterDamage(DamagePacket hit, IReadOnlyDictionary<uint, int> extra, Random random,

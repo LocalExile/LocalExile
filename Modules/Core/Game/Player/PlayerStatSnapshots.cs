@@ -71,7 +71,7 @@ public static partial class Game
     /// <summary>Some of the player's stats now (the Stats component writes the changed ones at the frame's start).</summary>
     public static byte[] PlayerStatsUpdateAtGate(Player player, IReadOnlyList<(uint Key, int Value)> stats)
     {
-        foreach (var (key, value) in ClientStats(player, [.. stats])) player.Area.Stats.Set(player.Id, key, value);
+        foreach (var (key, value) in ClientStats(player, [.. stats])) player.Area.Stats.SetForPlayer(player, key, value);
         return [];
     }
 
@@ -157,6 +157,15 @@ public static partial class Game
             if (!CurrentGameRules || player.Closed || player.LeavingArea || player.RageRetired) return null;
             return WithOwnAuraRecords(player, packets);
         }, label);
+
+    // Both skill publishers use the gate's membership diff for subsequent gameplay work. An unframed
+    // predictive tick normally leaves that callback queued until the entire tick has returned.
+    static async Task SendSkillSnapshot(Player player, Func<byte[][]> packets, string label)
+    {
+        await SendPlayerStatSnapshot(player, packets, label);
+        if (!player.Connection.LockstepClient && QuestKillCommitOutput is null && !InAreaFrame(player))
+            await Program.FlushSendBatch(player);
+    }
 
     // InstanceProtocol.CompactInt, read back: 7, 14, 21 or 28 bits with their sign, or 0xf0 and a u32.
     static int ReadCompactInt(byte[] bytes, ref int at)

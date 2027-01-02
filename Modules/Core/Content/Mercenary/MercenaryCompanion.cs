@@ -49,6 +49,8 @@ public sealed partial class MercenaryModule
         /// <summary>The player auras reaching it (its owner's and other players'), and their buff-bar icons.</summary>
         public Dictionary<uint, int>? AuraStats;
         public IReadOnlyDictionary<uint, int>? LinkedFlaskStats;
+        public long LastBuffEffectsRevision = -1;
+        public IReadOnlyDictionary<uint, int>? LastBuffEffectsStats;
         public List<(ushort Row, uint Source, ushort SkillId)> AuraIcons = [];
         public double LastAuraSync = double.NegativeInfinity;
         /// <summary>The enemy it fights, kept until it dies or gets out of reach.</summary>
@@ -357,10 +359,31 @@ public sealed partial class MercenaryModule
     Task OnPlayerResurrected(Player player)
     {
         // A resurrection that changes areas will spawn the follower on entry to the new area.
-        if (player.Closed || player.LeavingArea || player.Companion is not null || IsTownOrHideout(player))
+        if (player.Closed || player.LeavingArea || player.Companion is not null || !CanHaveCompanionInArea(player))
             return Task.CompletedTask;
 
-        return SpawnActiveCompanionIfEligible(player, LoadRoster(player));
+        return ResurrectCompanionAsync(player);
+    }
+
+    async Task ResurrectCompanionAsync(Player player)
+    {
+        var gate = TransitionGate(player);
+        await gate.WaitAsync();
+        try
+        {
+            if (player.Closed || player.LeavingArea || player.Companion is not null || !CanHaveCompanionInArea(player))
+                return;
+            var area = player.Area;
+            var expectedInstance = player.Instance;
+            long epoch = CurrentAreaEpoch(player);
+            var roster = LoadRoster(player);
+            var key = ActiveCompanionKey(player, roster);
+            bool spawned = await SpawnActiveCompanionIfEligible(
+                player, roster, expectedArea: area, expectedEpoch: epoch);
+            if (spawned && key is byte k && SameOpenArea(player, area, epoch) && IsHideout(player))
+                await DespawnLoadoutNpcForKey(player, area, expectedInstance, k);
+        }
+        finally { gate.Release(); }
     }
 
     [ThreadStatic] static List<EntityId>? presenceCandidates;
@@ -388,20 +411,28 @@ public sealed partial class MercenaryModule
         return nearby & watched;
     }
 
-    async Task SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null,
-        KeptCompanion? resume = null)
+    async Task<bool> SpawnActiveCompanionIfEligible(Player player, RosterState roster, (int X, int Y)? spawnAt = null,
+        KeptCompanion? resume = null, GameArea? expectedArea = null, long? expectedEpoch = null)
     {
-        if (IsTownOrHideout(player)) return;
-        if (EffectiveInvitedKey(player, roster) is not byte key) return;
-        if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return;
+        var area = expectedArea ?? player.Area;
+        var expectedInstance = player.Instance;
+        long epoch = expectedEpoch ?? CurrentAreaEpoch(player);
+        if (!CanKeepCompanion(player, area, epoch) || !CanHaveCompanionInArea(player)) return false;
+        if (EffectiveInvitedKey(player, roster) is not byte key) return false;
+        if (!roster.Slots.TryGetValue(key, out var merc) || merc.Dead) return false;
         if (merc.IsPermanent && withdrawnMercenaries.TryGetValue(player, out var withdrawn)
-            && withdrawn.TryGetValue(key, out int seed) && seed == merc.Seed) return;
-        if (MercenaryTables.ClassOf(merc.ClassRow) is not { } kind || MercenaryTables.BuildOf(merc.BuildRow) is not { } build) return;
-        if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied) return;
-        if (States(allied, MercenaryWire.HiredStates) is not { } hired) return;
+            && withdrawn.TryGetValue(key, out int seed) && seed == merc.Seed) return false;
+        if (MercenaryTables.ClassOf(merc.ClassRow) is not { } kind
+            || MercenaryTables.BuildOf(merc.BuildRow) is not { } build) return false;
+        if (Monsters.Find(kind.AlliedPath) is not { Supported: true } allied) return false;
+        if (States(allied, MercenaryWire.HiredStates) is not { } hired) return false;
 
-        if (resume is null) await DespawnCompanion(player);
-        else if (resume.Key != key || resume.Seed != merc.Seed) return;
+        if (resume is null)
+        {
+            await DespawnCompanion(player);
+            if (!CanKeepCompanion(player, area, epoch) || !CanHaveCompanionInArea(player)) return false;
+        }
+        else if (resume.Key != key || resume.Seed != merc.Seed) return false;
 
         var invRow = PlayerInventories.MercenaryRowForKey(key);
         var items = invRow is byte r ? ItemsOf(player).Items(r) : [];
@@ -435,8 +466,8 @@ public sealed partial class MercenaryModule
         if (resume is not null)
         {
             id = resume.Id;
-            if (!player.Area.Monsters.TryGetValue(id, out monster!) || !monster.IsAlliedCompanion
-                || monster.Dead || monster.Life == 0) return;
+            if (!area.Monsters.TryGetValue(id, out monster!) || !monster.IsAlliedCompanion
+                || monster.Dead || monster.Life == 0) return false;
             monster.IsPermanentCompanion = merc.IsPermanent;
         }
         else
@@ -450,6 +481,8 @@ public sealed partial class MercenaryModule
                     m.IsAlliedCompanion = true;
                     m.IsPermanentCompanion = merc.IsPermanent;
                 },
+                ownedCurrent: () => CanKeepCompanion(player, area, epoch) && CanHaveCompanionInArea(player),
+                ownedAdmission: () => CanKeepCompanion(player, area, epoch) && CanHaveCompanionInArea(player),
                 ownedSkills: actorSkills,
                 ownedBaseData: _ => MercenaryWire.AlliedBaseData(player.Id),
                 ownedMaximumLife: computed.MaxLife, ownedMaximumEnergyShield: computed.MaxEnergyShield,
@@ -464,8 +497,14 @@ public sealed partial class MercenaryModule
                     NpcFlags = 0,
                     Stats = computed.ClientStats,
                 });
-            if (id == 0 || !player.Area.Monsters.TryGetValue(id, out monster!)) return;
-            player.Area.Stats.Created(id, computed.ClientStats);
+            if (id == 0) return false;
+            if (!CanKeepCompanion(player, area, epoch) || !CanHaveCompanionInArea(player)
+                || !area.Monsters.TryGetValue(id, out monster!))
+            {
+                await CleanupAbortedCompanionSpawn(player, area, expectedInstance, id);
+                return false;
+            }
+            area.Stats.Created(id, computed.ClientStats);
         }
 
         monster.States = hired;
@@ -550,6 +589,7 @@ public sealed partial class MercenaryModule
         });
         activeHandle.Ward.SetMaximum(computed.MaxWard);
         var aegisSkills = SkillsFor(player);
+        bool hasAegis = false;
         foreach (var rolled in merc.Skills)
         {
             if (MercenaryTables.SkillOf(rolled.SkillRow) is not { GrantedEffect: var effect }
@@ -560,8 +600,7 @@ public sealed partial class MercenaryModule
             if (maximum <= 0 || delay <= 0) continue;
             var aegis = activeHandle.PhysicalAegis;
             aegis.Install(maximum, delay / 1000d, native.GetValueOrDefault(Stat.ActiveSkillDisplayAegisVariation));
-            aegis.Changed = () => PresentCompanionAegis(player, activeHandle, AreaTime(player));
-            PresentCompanionAegis(player, activeHandle, AreaTime(player));
+            hasAegis = true;
             break;
         }
         if (resume is not null)
@@ -606,31 +645,83 @@ public sealed partial class MercenaryModule
             {
                 var dummyObj = new MonsterObject(0, 0, monster.Life, allied.ComponentsOrBase) { Equipped = looks };
                 if (InstanceEntities.MonsterEquipmentUpdate(id, dummyObj) is { } equipUpdate)
-                    await SendWorldRecord(player, id, equipUpdate, $"0x02bc mercenary 0x{id:x} resume equipment update");
+                    await SendWorldRecord(player, id, equipUpdate, $"0x02bc mercenary 0x{id:x} resume equipment update",
+                        still: () => CanKeepCompanion(player, area, epoch));
             }
             if (removedIds.Length > 0 || !SkillsEqual(oldSkills, actorSkills))
             {
                 await SendWorldRecord(player, id, InstanceEntities.PlayerSkillsChange(id, actorSkills, removedIds),
-                    $"0x02bc mercenary 0x{id:x} resume skills update ({actorSkills.Count} skills)");
+                    $"0x02bc mercenary 0x{id:x} resume skills update ({actorSkills.Count} skills)",
+                    still: () => CanKeepCompanion(player, area, epoch));
             }
         }
 
+        if (!CanKeepCompanion(player, area, epoch) || !CanHaveCompanionInArea(player))
+        {
+            await CleanupAbortedCompanionSpawn(player, area, expectedInstance, id);
+            return false;
+        }
         companions.AddOrUpdate(player, runtime);
         player.Companion = activeHandle;
+        if (hasAegis)
+        {
+            double aegisNow = AreaTime(player);
+            activeHandle.PhysicalAegis.Changed = () =>
+                PresentCompanionAegis(player, activeHandle,
+                    area.Driven && area.Frame > 0 ? area.Time : player.Clock.Elapsed.TotalSeconds, area);
+            PresentCompanionAegis(player, activeHandle, aegisNow, area);
+        }
         SyncCompanionResistanceAuras(player, id, computed.TyrantResistance, computed.EyeResistance);
         SyncAllyEquipmentEnemyAuras(player, id, computed.HelmetEnemyAuras, computed.HasGarbNoCritAura);
         if (HasCompanionAllyAura(activeHandle, id, out bool hasKingmaker))
             NotifyCompanionAllyAurasChanged(player, hasKingmaker);
         if (runtime.SharedAuras.Length > 0)
             SyncCompanionSharedAuras(player, activeHandle, runtime.SharedAuras, AreaTime(player), scaleByLuminary: true);
+        runtime.LastBuffEffectsRevision = GameEvents.CompanionBuffEffects.Revision;
+        runtime.LastBuffEffectsStats = computed.StatValues;
+        SyncCompanionBuffEffectsOutsideLock(
+            player, id, computed.StatValues, SnapshotCompanionShrineRowsLocked(runtime));
 
         if (resume is not null)
         {
             context.Log($"{player.Layout.Id}: resumed mercenary {build.Name} (key {key}) on 0x{id:x}");
-            return;
+            return true;
         }
-        await SendCompanionMinion(player, id, listed: true);
+        try
+        {
+            await SendCompanionMinion(player, id, listed: true,
+                still: () => CanKeepCompanion(player, area, epoch) && CanHaveCompanionInArea(player));
+        }
+        catch (Exception ex) when (IsOutputFailure(player, ex))
+        {
+            // Companion state is already committed; re-entry reconciles the client view.
+        }
         context.Log($"{player.Layout.Id}: spawned {(merc.IsPermanent ? "permanent" : "temporary")} mercenary {build.Name} (key {key}, lvl {merc.Level}, {actorSkills.Count} skills) as 0x{id:x}");
+        return true;
+    }
+
+    async Task CleanupAbortedCompanionSpawn(Player player, GameArea area, InstanceState? expectedInstance,
+        uint entityId)
+    {
+        void ClearArea(GameArea a)
+        {
+            a.Monsters.Remove(entityId);
+            a.Stats.Removed(entityId);
+            a.Buffs.Clear(entityId, PhysicalAegisBuffRow, entityId);
+            a.Buffs.Clear(entityId, PhysicalAegisDepletedBuffRow, entityId);
+            a.Buffs.Clear(entityId, PhysicalAegisPersistBuffRow, entityId);
+        }
+        if (!area.Driven || area.Owned) ClearArea(area);
+        else area.Defer(ClearArea);
+        if (ReferenceEquals(player.Area, area))
+        {
+            player.MinionOrigins.TryRemove(entityId, out _);
+            RemoveEntitySync(player, entityId);
+            lastPlayerSnapshot.Remove(player);
+        }
+        await RemoveWorldObjectInArea(player, area, expectedInstance, entityId,
+            removeBlocker: false, unregisterHideoutEditor: false,
+            $"0x02bd remove aborted companion spawn 0x{entityId:x}");
     }
 
     static bool SkillsEqual(IReadOnlyList<GrantedSkill> a, IReadOnlyList<GrantedSkill> b)
@@ -659,10 +750,14 @@ public sealed partial class MercenaryModule
     {
         uint entityId;
         List<uint> cleanupIds;
+        GameArea expectedArea = player.Area;
+        InstanceState? expectedInstance = player.Instance;
         HashSet<Player>? allyRefresh = null;
         using (ProjectileMutation(player))
         {
             if (!companions.TryGetValue(player, out var comp)) return;
+            expectedArea = player.Area;
+            expectedInstance = player.Instance;
             companions.Remove(player);
             comp.Closed = true;
             entityId = comp.EntityId;
@@ -681,17 +776,31 @@ public sealed partial class MercenaryModule
             if (hadAllyAura) NotifyCompanionAllyAurasChanged(player, hadKingmaker);
             RemoveEntitySync(player, entityId);
             player.Area.Monsters.Remove(entityId);
-            player.Instance?.World.Area.Monsters.Remove(entityId);
+            if (player.Instance?.World.Area is { } worldArea)
+                worldArea.Monsters.Remove(entityId);
             player.MinionOrigins.TryRemove(entityId, out _);
         }
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
-        if (!player.Closed && !player.LeavingArea)
+        GameEvents.SyncCompanionBuffEffects(player, entityId, EmptyCompanionStats);
+        foreach (uint objId in cleanupIds)
+            await RemoveWorldObjectInArea(player, expectedArea, expectedInstance, objId,
+                removeBlocker: false, unregisterHideoutEditor: false,
+                $"0x02bd despawn mercenary object 0x{objId:x}");
+        if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, expectedArea))
         {
-            foreach (uint objId in cleanupIds)
-                await SendWorldRemoval(player, objId, $"0x02bd despawn mercenary object 0x{objId:x}");
-            await SendCompanionMinion(player, entityId, listed: false);
-            await SendWorldRemoval(player, entityId, $"0x02bd despawn mercenary companion 0x{entityId:x}");
+            try
+            {
+                await SendCompanionMinion(player, entityId, listed: false,
+                    still: () => !player.Closed && !player.LeavingArea && ReferenceEquals(player.Area, expectedArea));
+            }
+            catch (Exception ex) when (IsOutputFailure(player, ex))
+            {
+                // Continue removing the companion for co-op peers in expectedArea.
+            }
         }
+        await RemoveWorldObjectInArea(player, expectedArea, expectedInstance, entityId,
+            removeBlocker: false, unregisterHideoutEditor: false,
+            $"0x02bd despawn mercenary companion 0x{entityId:x}");
     }
 
     /// <summary>Kind of a hired Mercenary in the owner's Actor minion list (0x0100). The client's party-frame update
@@ -700,10 +809,15 @@ public sealed partial class MercenaryModule
     /// then takes the Mercenary from the 0xa2 roster: the invited key, else the temporary key 3.</summary>
     const ushort MercenaryMinionType = 0x49;
 
-    Task SendCompanionMinion(Player player, uint entityId, bool listed) =>
-        SendOwnWorldRecord(player, InstanceEntities.PlayerMinionsChange(player.Id,
-            [new(entityId, listed ? SkillCatalog.FirstSkillId : (ushort)0, MercenaryMinionType)], CanDetonateMines(player)),
-            $"0x02bc player minion {(listed ? "add" : "remove")} mercenary 0x{entityId:x}");
+    Task SendCompanionMinion(Player player, uint entityId, bool listed, Func<bool>? still = null)
+    {
+        byte[] bytes = InstanceEntities.PlayerMinionsChange(player.Id,
+            [new(entityId, listed ? SkillCatalog.FirstSkillId : (ushort)0, MercenaryMinionType)],
+            CanDetonateMines(player));
+        return SendOwnWorldRecord(player, bytes,
+            $"0x02bc player minion {(listed ? "add" : "remove")} mercenary 0x{entityId:x}",
+            still is null ? null : () => still() ? bytes : null);
+    }
 
     async Task OnPlayerLeaving(Player player, string why)
     {
@@ -722,11 +836,14 @@ public sealed partial class MercenaryModule
 
     void CloseCompanionTransient(Player player)
     {
+        BumpAreaEpoch(player);
         HashSet<Player>? allyRefresh = null;
+        uint clearedCompanionId = 0;
         using (ProjectileMutation(player))
         {
             if (companions.TryGetValue(player, out var comp))
             {
+                clearedCompanionId = comp.EntityId;
                 comp.Closed = true;
                 RetirePlacedObjects(player, player.Area, CollectAndClearCompanionObjects(player, comp));
                 ClearCompanionSharedAuras(player, comp.EntityId);
@@ -766,6 +883,8 @@ public sealed partial class MercenaryModule
             lastPlayerSnapshot.Remove(player);
         }
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
+        if (clearedCompanionId != 0)
+            GameEvents.SyncCompanionBuffEffects(player, clearedCompanionId, EmptyCompanionStats);
     }
 
     static List<uint> CollectAndClearCompanionObjects(Player player, CompanionRuntime comp)
@@ -893,6 +1012,8 @@ public sealed partial class MercenaryModule
         comp.VaalVitalityAura = null;
         comp.VaalVitalityEnds = 0;
         comp.ActiveSelfBuffs.Clear();
+        comp.LastBuffEffectsRevision = -1;
+        comp.LastBuffEffectsStats = null;
         if (!bodyRemains)
         {
             comp.Stolen.Step(AreaTime(player), dead: true);
@@ -2242,6 +2363,26 @@ public sealed partial class MercenaryModule
 
     // ---- Companion Tick (AI, Follow/Teleport, Regen/Recoup/ES, Auras, Skills, Strikes, Traps, Grounds, Summons) ---------------
 
+    static readonly IReadOnlyDictionary<uint, int> EmptyCompanionStats = new Dictionary<uint, int>();
+
+    static HashSet<ushort>? SnapshotCompanionShrineRowsLocked(CompanionRuntime comp)
+    {
+        HashSet<ushort>? rows = null;
+        if (comp.Computed.Mods.ShrineBuffRows is { Count: > 0 } encounterRows)
+            rows = [.. encounterRows];
+        for (int i = 0; i < comp.ActiveSelfBuffs.Count; i++)
+        {
+            ushort row = comp.ActiveSelfBuffs[i].BuffRow;
+            if (row != 0) (rows ??= []).Add(row);
+        }
+        return rows;
+    }
+
+    static void SyncCompanionBuffEffectsOutsideLock(Player player, uint entityId,
+        IReadOnlyDictionary<uint, int> stats, HashSet<ushort>? existingRows) =>
+        GameEvents.SyncCompanionBuffEffects(
+            player, entityId, stats, existingRows is not null ? existingRows.Contains : null, affectedByFlasks: false);
+
     async Task TickCompanion(Player player, double now)
     {
         if (player.Closed || player.LeavingArea || player.Paused) return;
@@ -2253,6 +2394,11 @@ public sealed partial class MercenaryModule
         HashSet<Player>? allyStatRefresh = null;
         bool launchedProjectile = false;
         byte? auraRefreshKey = null;
+        uint clearBuffsEntityId = 0;
+        uint syncBuffsEntityId = 0;
+        IReadOnlyDictionary<uint, int>? syncBuffsStats = null;
+        HashSet<ushort>? syncBuffsExisting = null;
+        long buffEffectsRev = GameEvents.CompanionBuffEffects.Revision;
 
         using (ProjectileMutation(player))
         {
@@ -2267,6 +2413,7 @@ public sealed partial class MercenaryModule
                 ClearCompanionBlasphemyAurasLocked(player, comp, now);
                 ClearCompanionTauntsLocked(player, comp.EntityId);
                 ClearCompanionSelfBuffs(player, comp);
+                clearBuffsEntityId = comp.EntityId;
                 ClearCompanionAllyBuffsLocked(player, comp, ref allyStatRefresh);
                 goto FlushAsync;
             }
@@ -2275,54 +2422,78 @@ public sealed partial class MercenaryModule
             double elapsed = Math.Max(0, now - dotFrom);
             comp.LastTick = now;
 
+            bool grace = InGracePeriod(player);
+            bool nonCombat = IsTownOrHideout(player);
             // 1. Expire self-buffs, ally target buffs (Prismplate, etc.) & guard shield
             if (ExpireCompanionSelfBuffsLocked(player, comp, now)) auraRefreshKey = comp.Mercenary.Key;
+            if (comp.LastBuffEffectsRevision != buffEffectsRev
+                || !ReferenceEquals(comp.LastBuffEffectsStats, comp.Computed.StatValues))
+            {
+                comp.LastBuffEffectsRevision = buffEffectsRev;
+                comp.LastBuffEffectsStats = comp.Computed.StatValues;
+                syncBuffsEntityId = comp.EntityId;
+                syncBuffsStats = comp.Computed.StatValues;
+                syncBuffsExisting = SnapshotCompanionShrineRowsLocked(comp);
+            }
             if (StepCompanionStolenModsLocked(player, comp, now)) RebuildCompanionBuffStatsLocked(comp);
             ExpireCompanionAllyBuffsLocked(player, comp, now, ref allyStatRefresh);
             if (player.Companion is { } activeCompanion && activeCompanion.EntityId == comp.EntityId)
             {
                 ExpireCompanionChargesLocked(player.Area, activeCompanion, now);
-                LeaveCompanionBootGroundLocked(player, activeCompanion, now);
-                TickCompanionBootScorchLocked(player, activeCompanion, now);
                 TickCompanionDeathWalkLocked(player, activeCompanion, now);
-                if (comp.Computed.SquirmingTerrorWorms > 0 && !InTown(player) && !InGracePeriod(player)
-                    && now >= comp.NextSquirmingWormsAt)
+                if (nonCombat)
                 {
-                    comp.NextSquirmingWormsAt = now + 2.0;
-                    QueueWrithingWorms(player, comp.Computed.SquirmingTerrorWorms, now, m.Walk.Position(now));
+                    ClearCompanionBootEffectsLocked(activeCompanion);
                 }
-                bool fireDotImmune = m.Effects[Stat.TakeNoFireDamageOverTimeIfStoppedTakingFireDamageOverTimeRecently] != 0
-                    && now < comp.LastStoppedTakingFireDotAt + RecentEvents.WindowSeconds;
-                var (dotNonChaos, dotChaos, dotChaosBypassesEs, dotAt, dotHealed, activeFireDot) = StepCompanionDotsLocked(
-                    player, activeCompanion, dotFrom, now, ref comp.PoisonChaosCarry, ref comp.PoisonNonChaosCarry,
-                    fireDotImmune: fireDotImmune);
-                if (comp.TakingFireDotLastTick && !activeFireDot) comp.LastStoppedTakingFireDotAt = now;
-                comp.TakingFireDotLastTick = activeFireDot && !fireDotImmune;
-                if (dotHealed)
-                    player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
-                if (dotNonChaos > 0)
+                else if (!grace)
                 {
-                    ApplyCompanionDamageLocked(player, comp, dotNonChaos, dotAt ?? now, enqueueDeathPackets: true,
-                        out _, out var dotRefresh, bypassEnergyShield: false, diverted: false, isHit: false);
-                    if (dotRefresh is not null) (allyStatRefresh ??= []).UnionWith(dotRefresh);
+                    LeaveCompanionBootGroundLocked(player, activeCompanion, now);
+                    TickCompanionBootScorchLocked(player, activeCompanion, now);
+                    if (comp.Computed.SquirmingTerrorWorms > 0 && now >= comp.NextSquirmingWormsAt)
+                    {
+                        comp.NextSquirmingWormsAt = now + 2.0;
+                        QueueWrithingWorms(player, comp.Computed.SquirmingTerrorWorms, now, m.Walk.Position(now));
+                    }
                 }
-                if (dotChaos > 0 && !m.Dead && !comp.Closed)
+                if (!nonCombat)
                 {
-                    ApplyCompanionDamageLocked(player, comp, dotChaos, dotAt ?? now, enqueueDeathPackets: true,
-                        out _, out var chaosRefresh, bypassEnergyShield: dotChaosBypassesEs, diverted: false, isHit: false);
-                    if (chaosRefresh is not null) (allyStatRefresh ??= []).UnionWith(chaosRefresh);
+                    bool fireDotImmune =
+                        m.Effects[Stat.TakeNoFireDamageOverTimeIfStoppedTakingFireDamageOverTimeRecently] != 0
+                        && now < comp.LastStoppedTakingFireDotAt + RecentEvents.WindowSeconds;
+                    var (dotNonChaos, dotChaos, dotChaosBypassesEs, dotAt, dotHealed, activeFireDot) =
+                        StepCompanionDotsLocked(
+                            player, activeCompanion, dotFrom, now, ref comp.PoisonChaosCarry,
+                            ref comp.PoisonNonChaosCarry, fireDotImmune: fireDotImmune);
+                    if (comp.TakingFireDotLastTick && !activeFireDot) comp.LastStoppedTakingFireDotAt = now;
+                    comp.TakingFireDotLastTick = activeFireDot && !fireDotImmune;
+                    if (dotHealed)
+                        player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
+                    if (dotNonChaos > 0)
+                    {
+                        ApplyCompanionDamageLocked(player, comp, dotNonChaos, dotAt ?? now, enqueueDeathPackets: true,
+                            out _, out var dotRefresh, bypassEnergyShield: false, diverted: false, isHit: false);
+                        if (dotRefresh is not null) (allyStatRefresh ??= []).UnionWith(dotRefresh);
+                    }
+                    if (dotChaos > 0 && !m.Dead && !comp.Closed)
+                    {
+                        ApplyCompanionDamageLocked(player, comp, dotChaos, dotAt ?? now, enqueueDeathPackets: true,
+                            out _, out var chaosRefresh, bypassEnergyShield: dotChaosBypassesEs,
+                            diverted: false, isHit: false);
+                        if (chaosRefresh is not null) (allyStatRefresh ??= []).UnionWith(chaosRefresh);
+                    }
+                    if (m.Dead || comp.Closed) goto FlushAsync;
                 }
-                if (m.Dead || comp.Closed) goto FlushAsync;
             }
             // 2. Life regeneration, Loyal Bodyguard Recoup, Out-of-Combat Regen, Energy Shield recharge
-            ApplyCompanionWitheringStepLocked(player, comp, now);
+            if (!nonCombat && !grace)
+                ApplyCompanionWitheringStepLocked(player, comp, now);
             SyncCompanionSoulsLocked(player, comp, now);
             if (player.Companion is { } aegisHandle && aegisHandle.EntityId == comp.EntityId && aegisHandle.PhysicalAegis.Advance(now))
                 PresentCompanionAegis(player, aegisHandle, now);
             int traumaBefore = comp.Trauma.Count;
             while (comp.Trauma.TryPeek(out double expires, out _) && expires <= now) comp.Trauma.Dequeue();
             if (traumaBefore != comp.Trauma.Count) PresentCompanionTrauma(player, comp, now);
-            bool lifeChanged = StepCompanionFeastLocked(player, comp, now);
+            bool lifeChanged = StepCompanionFeastLocked(player, comp, now, nonCombat);
             lifeChanged |= StepCompanionResourcesLocked(player, comp, now, elapsed);
             if (lifeChanged)
                 player.Area.Life.Set(comp.EntityId, AreaLife.LifePool, m.Life);
@@ -2363,32 +2534,33 @@ public sealed partial class MercenaryModule
                         && PresenceAtLocked(player, m.Walk.Position(now), now, comp.Computed.Watched) != comp.Computed.Applied)
                     auraRefreshKey = comp.Mercenary.Key;
             }
-            bool grace = InGracePeriod(player);
-            if (!grace && player.PlayerLife > 0)
+            if (!grace && !nonCombat && player.PlayerLife > 0)
             {
                 PulseCompanionSpiderAspectLocked(player, comp, now);
                 PulseCompanionPrideLocked(player, comp, now);
             }
-            if (!grace && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.2)
+            if (!grace && !nonCombat && comp.BlasphemyAuras.Count > 0 && now - comp.LastBlasphemySync >= 0.2)
             {
                 comp.LastBlasphemySync = now;
                 SyncCompanionBlasphemyAurasLocked(player, comp, now);
             }
 
-            StepCompanionCycloneLocked(player, comp, now, grace || player.PlayerLife == 0);
+            StepCompanionCycloneLocked(player, comp, now, grace || nonCombat || player.PlayerLife == 0);
 
             // 4. Tick companion-owned delayed strikes, traps, grounds, and totems/summons
-            if (!grace)
-                launchedProjectile |= StepCompanionHazardsLocked(player, comp, now, ref trapDetonations, ref removals, ref allyStatRefresh);
+            if (!grace && !nonCombat)
+                launchedProjectile |= StepCompanionHazardsLocked(player, comp, now,
+                    ref trapDetonations, ref removals, ref allyStatRefresh);
 
             // Keep NPC click coordinates synchronized with current walk position
             var here = m.Walk.Position(now);
-            if (!grace) StepCompanionArcticTrail(player, comp, here, now);
+            if (!grace && !nonCombat) StepCompanionArcticTrail(player, comp, here, now);
             lock (player.Npcs)
                 if (player.Npcs.TryGetValue(comp.EntityId, out var npc) && (npc.X != here.X || npc.Y != here.Y))
                     player.Npcs[comp.EntityId] = npc with { X = here.X, Y = here.Y };
 
-            bool channelActive = TickCompanionDivineIreLocked(player, comp, here, now, blocked: grace || player.PlayerLife == 0);
+            bool channelActive = TickCompanionDivineIreLocked(player, comp, here, now,
+                blocked: grace || nonCombat || player.PlayerLife == 0);
             if (comp.StaticStrike is { } activeStatic && now >= activeStatic.Until)
             {
                 comp.StaticStrike = null;
@@ -2397,13 +2569,13 @@ public sealed partial class MercenaryModule
             if (player.PlayerLife == 0 || grace) goto FlushAsync;
             if (CompanionRelicAlive(player, comp) && comp.HolyRelic is { } relic && Dist(relic.Walk.Position(now), here) > 8)
                 relic.Walk.Order(here.X, here.Y, now);
-            PulseCompanionStaticStrikeLocked(player, comp, now);
+            if (!nonCombat) PulseCompanionStaticStrikeLocked(player, comp, now);
             if (m.Dead || comp.Closed || channelActive) goto FlushAsync;
 
             // 5. Resolve pending skill contact
             if (comp.PendingAttack is { } pending)
             {
-                if (pending.Generation != m.ActionGeneration)
+                if (pending.Generation != m.ActionGeneration || nonCombat)
                 {
                     if (pending.Charge is not null)
                     {
@@ -2426,7 +2598,7 @@ public sealed partial class MercenaryModule
                 if (now < comp.VaalIceShell.Until) goto FlushAsync;
                 ClearCompanionIceShell(player, comp);
             }
-            if (now < m.BusyUntil || now < m.FlinchUntil) goto FlushAsync;
+            if (m.Busy(now) || now < m.FlinchUntil) goto FlushAsync;
             double actionRate = MonsterActionFactor(m, now);
             if (actionRate <= 0) goto FlushAsync;
 
@@ -2447,7 +2619,7 @@ public sealed partial class MercenaryModule
                 goto FlushAsync;
             }
 
-            if (IsTownOrHideout(player))
+            if (nonCombat)
             {
                 FollowOwnerLocked(player, comp, here, ownerAt, now);
                 goto FlushAsync;
@@ -2499,6 +2671,10 @@ public sealed partial class MercenaryModule
         }
 
     FlushAsync:
+        if (clearBuffsEntityId != 0)
+            GameEvents.SyncCompanionBuffEffects(player, clearBuffsEntityId, EmptyCompanionStats);
+        else if (syncBuffsEntityId != 0 && syncBuffsStats is not null)
+            SyncCompanionBuffEffectsOutsideLock(player, syncBuffsEntityId, syncBuffsStats, syncBuffsExisting);
         if (spawns is { Count: > 0 } && !player.Closed && !player.LeavingArea)
         {
             foreach (var (objId, create, wake) in spawns)
@@ -2979,9 +3155,24 @@ public sealed partial class MercenaryModule
             {
                 comp.ActiveSummons.RemoveAt(i);
                 if (s.FiringTotem is { } expired) comp.WeaponFighters.Remove(expired.ObjectId);
-                if (s.SourceEffect == 11830 && s.FiringTotem is { } orb)
+                if (s.FiringTotem is { } orb && (s.SourceEffect == 11830 || s.SourceEffect is 4616 or 4623))
                 {
-                    if (RetireCompanionSentinelLocked(player, orb.ObjectId, orb)) (removals ??= []).Add(orb.ObjectId);
+                    if (RetireCompanionSentinelLocked(player, orb.ObjectId, orb))
+                    {
+                        if (s.SourceEffect is 4616 or 4623)
+                        {
+                            if (CompanionMinimapIconIndex(orb.Variety) is int mi)
+                                player.Minions.OutputQueue.Add(new(InstanceEntities.HideMinimapIcon(orb.ObjectId,
+                                    (byte)mi), null,
+                                    WorldId: orb.ObjectId));
+                            player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(orb.ObjectId), null,
+                                WorldId: orb.ObjectId, RemovesObject: true));
+                        }
+                        else
+                        {
+                            (removals ??= []).Add(orb.ObjectId);
+                        }
+                    }
                 }
                 continue;
             }
@@ -4456,7 +4647,8 @@ public sealed partial class MercenaryModule
                 if (!m.Dead && !comp.Closed)
                     ApplyCompanionAreaDamageLocked(player, comp, effect, impact, landAt, radius, now, pending.UseOffHand,
                         sequence: pending.Sequence, lineOfSight: effect == 1251 || pending.Charge is not null,
-                        intimidatingExert: pending.IntimidatingExert);
+                        intimidatingExert: pending.IntimidatingExert,
+                        chargedFrom: pending.Charge is null ? null : pending.From);
             }
             if (!m.Dead && !comp.Closed && pending.TravelLanding is { } consecratedAt && effect == 9627
                 && NativeMonsterSkillStats(SkillsFor(player), effect, m.Level) is { } path)
@@ -4464,7 +4656,9 @@ public sealed partial class MercenaryModule
                 var pathStats = CompanionSkillStats(comp, effect, path);
                 double seconds = SkillDurationModifiers.Seconds(pathStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
                     m.Effects.Stats.GetValueOrDefault, pathStats.GetValueOrDefault);
-                PlaceCompanionConsecratedGroundLocked(player, consecratedAt, seconds, now, 15);
+                int groundRadius = (int)Math.Round(15 * EvaluateForEffectLocked(player, comp, effect, attack,
+                    null, now, pending.UseOffHand).AreaScaleFactor);
+                PlaceCompanionConsecratedGroundLocked(player, consecratedAt, seconds, now, groundRadius);
             }
 
             if (!m.Dead && !comp.Closed && pending.TravelLanding is { } leapAt && IsLeapSlam(player, effect)
@@ -5529,6 +5723,11 @@ public sealed partial class MercenaryModule
                             extraMods: CompanionMinionLuminaryMods(player, comp, includeDamage: false),
                             ownedLooks: looks, extraStats: [(Stat.MainHandWeaponType, WeaponTypeStats.Bow)],
                             ownedBaseData: id => [(MonsterObject.OwnerKey, 0, comp.EntityId), (MonsterObject.SelfKey, 1, id)],
+                            // Clones share the mercenary's variety (Mercenary.ot carries a sticky MinimapIcon).
+                            // Hide it on creation (and therefore MonsterOrigins replay) so temp clones leave no icon.
+                            shape: o =>
+                                o with { HideMinimapIcon = true, HasDialogue = false, NpcFlags = 0,
+                                    InteractionFlags = 0 },
                             owned: (id, body) =>
                             {
                                 double born = AreaTime(player);
@@ -5541,8 +5740,14 @@ public sealed partial class MercenaryModule
                                     comp.ActiveSummons.Remove(previous);
                                     comp.WeaponFighters.Remove(old.ObjectId);
                                     if (RetireCompanionSentinelLocked(player, old.ObjectId, old))
+                                    {
+                                        if (CompanionMinimapIconIndex(old.Variety) is int mi)
+                                            player.Minions.OutputQueue
+                                                .Add(new(InstanceEntities.HideMinimapIcon(old.ObjectId, (byte)mi), null,
+                                                WorldId: old.ObjectId));
                                         player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(old.ObjectId), null,
                                             WorldId: old.ObjectId, RemovesObject: true));
+                                    }
                                 }
                                 body.SummonerId = comp.EntityId;
                                 body.NoRewards = true;
@@ -5670,9 +5875,11 @@ public sealed partial class MercenaryModule
         if (DamageStats.Prohibited(DamageType.Physical, Get)) return default;
         double duration = SkillDurationModifiers.Seconds(Own(durationStat), Caster, Own, durationKind);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
-            + (area ? Get(Stat.AreaDamagePlusPct) : 0) + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
+            + (area ? Get(Stat.AreaDamagePlusPct) : 0) + Get(Stat.DamageOverTimePlusPct)
+            + Get(Stat.PhysicalDamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0) increased += DamageStats.SpellIncrease(Get);
-        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100;
+        double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
+            + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100;
         double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d * Math.Max(0, 1 + increased / 100)
             * Math.Max(0, multiplier) * DamageStats.SkillDotMore(DamageType.Physical, Get);
         return (dps, duration, Own(Stat.GroundBloodArtVariation));
@@ -5857,10 +6064,10 @@ public sealed partial class MercenaryModule
             player.Area.Buffs.Clear(comp.EntityId, SoulEaterBuffRow, comp.EntityId);
     }
 
-    static void PresentCompanionAegis(Player player, ActiveCompanion handle, double now)
+    static void PresentCompanionAegis(Player player, ActiveCompanion handle, double now, GameArea? targetArea = null)
     {
         var aegis = handle.PhysicalAegis;
-        var buffs = player.Area.Buffs;
+        var buffs = (targetArea ?? player.Area).Buffs;
         uint id = handle.EntityId;
         if (aegis.Active)
         {
@@ -5942,11 +6149,11 @@ public sealed partial class MercenaryModule
             useOverrideBase: true, excludeTarget: pending.TargetId, sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert);
     }
 
-    static bool StepCompanionFeastLocked(Player player, CompanionRuntime comp, double now)
+    static bool StepCompanionFeastLocked(Player player, CompanionRuntime comp, double now, bool nonCombat)
     {
         var m = comp.Monster;
         if (m.Dead || comp.Closed || comp.Computed.Feast is not { } grant || now < comp.FeastReadyAt || InGracePeriod(player)
-            || player.PlayerLife == 0 || player.PendingTransfer is not null || InTown(player)) return false;
+            || player.PlayerLife == 0 || player.PendingTransfer is not null || nonCombat) return false;
         comp.FeastReadyAt = now + FeastOfFleshIntervalMs / 1000d;
         var stats = SkillsFor(player).EffectStats(grant.Effect, grant.Level).ToDictionary(s => s.Item1, s => s.Item2);
         var at = m.Walk.Position(now);
@@ -6649,7 +6856,7 @@ public sealed partial class MercenaryModule
             int radius = Math.Max(1, (int)Math.Round(shockedGround.ArtCells));
             int shock = Get(Stat.ShockedGroundBaseMagnitudeOverride);
             double seconds = SkillDurationModifiers.Seconds(ownStats.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-                m.Effects.Stats.GetValueOrDefault, ownStats.GetValueOrDefault);
+                m.Effects.Stats.GetValueOrDefault, ownStats.GetValueOrDefault, SkillDurationModifiers.Kinds.Vaal);
             var caster = new Dictionary<uint, int>(m.Effects.Stats);
             if (seconds > 0 && shock > 0)
             {
@@ -6920,7 +7127,7 @@ public sealed partial class MercenaryModule
         uint excludeTarget = 0, ushort sequence = 0xffff, bool intimidatingExert = false, bool lineOfSight = false,
         double ailmentScale = 1, bool immolationExplosion = false, bool unavoidable = false,
         List<(int X, int Y)>? struck = null, Func<uint, (int X, int Y), bool>? contactFilter = null, DamageType? strikeElement = null,
-        Action<uint>? onHit = null)
+        Action<uint>? onHit = null, (int X, int Y)? chargedFrom = null)
     {
         if (attack.Damage.IsZero || radius <= 0) return false;
         bool landed = false;
@@ -6936,6 +7143,9 @@ public sealed partial class MercenaryModule
                 more *= Math.Max(0, 1 + attack.DamageMoreAtAreaCentre / 100d);
             off = ScaleCompanionOffence(off, more, more * ailmentScale);
             if (unavoidable) off = off with { IgnoreEvasion = true };
+            if (chargedFrom is { } start)
+                off = off with { Attack = off.Attack with {
+                    StunThresholdReductionPct = MonsterSkills.ChargeStunReduction(off.SkillStats, start, center) } };
             if (CommitCompanionSingleHitLocked(player, comp, enemyId, enemy, off, now, isProjectile: false, sequence: sequence,
                 intimidatingExert: intimidatingExert, ailmentScale: ailmentScale, immolationExplosion: immolationExplosion))
             {
@@ -7374,6 +7584,8 @@ public sealed partial class MercenaryModule
             esAfter = comp.ShieldPool.Current;
         }
         RefreshAllyBuffRecipientsOutsideLock(allyRefresh, player);
+        if (diedHere)
+            GameEvents.SyncCompanionBuffEffects(player, comp.EntityId, EmptyCompanionStats);
         if (esAfter != esBefore && !diedHere && !comp.Monster.Dead)
         {
             await SendWorldRecord(player, comp.EntityId,
@@ -7414,6 +7626,11 @@ public sealed partial class MercenaryModule
         ClearCompanionBlasphemyAurasLocked(player, comp, AreaTime(player));
         ClearCompanionTauntsLocked(player, comp.EntityId);
         ClearCompanionSelfBuffs(player, comp);
+        if (enqueuePackets)
+        {
+            uint deadEntityId = comp.EntityId;
+            player.Area.Defer(_ => GameEvents.SyncCompanionBuffEffects(player, deadEntityId, EmptyCompanionStats));
+        }
         ClearCompanionAllyBuffsLocked(player, comp, ref allyRefresh);
         if (enqueuePackets && allyRefresh is not null)
         {
@@ -7916,7 +8133,8 @@ public sealed partial class MercenaryModule
             && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(corpse.ObjectId), corpse);
         if (!Current()) return;
         byte level = comp.Monster.Level;
-        var mods = MonsterModRolls.Create(corpse.Mods.Affixes.ToArray(), corpse.Mods.NameWords, corpse.Rarity, level);
+        var mods = MonsterModRolls.CreateWithHeld(corpse.Mods.Affixes.ToArray(), corpse.Mods.NameWords,
+            corpse.Rarity, level);
         var spot = player.Layout.Near(at);
         uint spawned = await SpawnMonster(player, variety, level, corpse.Rarity, spot.X, spot.Y,
             friendly: true, instanceOwned: true, mods: mods,
@@ -8627,6 +8845,14 @@ public sealed partial class MercenaryModule
         }
     }
 
+    static int? CompanionMinimapIconIndex(MonsterCatalog.Variety? variety)
+    {
+        if (variety?.ComponentsOrBase is not { } components) return null;
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] == "MinimapIcon") return i;
+        return null;
+    }
+
     static bool RetireCompanionSentinelLocked(Player player, uint id, SpawnedMonster sentinel)
     {
         if (!ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), sentinel)) return false;
@@ -8634,7 +8860,9 @@ public sealed partial class MercenaryModule
         sentinel.Life = 0;
         sentinel.ActionGeneration++;
         player.Area.Monsters.Remove(id);
+        player.Area.MonstersVersion++;
         player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+        player.MinionOrigins.TryRemove(id, out _);
         player.Minions.Attacks.Remove(id);
         return true;
     }
@@ -8892,6 +9120,8 @@ public sealed partial class MercenaryModule
             if (offset.Length > radius + body || !MeleeArcSight(player, here, at)) continue;
             charge.PathTargets.Add(id);
             var hit = EvaluateForEffectLocked(player, comp, effect, attack, enemy, now, pending.UseOffHand);
+            hit = hit with { Attack = hit.Attack with {
+                StunThresholdReductionPct = MonsterSkills.ChargeStunReduction(hit.SkillStats, pending.From, here) } };
             if (!CommitCompanionSingleHitLocked(player, comp, id, enemy, hit, now, isProjectile: false,
                 sequence: pending.Sequence, intimidatingExert: pending.IntimidatingExert) || !KnockbackAllowed(enemy, now)) continue;
             var behind = ((int)Math.Round(at.X - movement.Unit.X * 4), (int)Math.Round(at.Y - movement.Unit.Y * 4));

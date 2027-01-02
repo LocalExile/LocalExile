@@ -1,3 +1,5 @@
+using GameServer.Core.Accounts;
+
 namespace GameServer.Core.World;
 
 /// <summary>
@@ -18,7 +20,11 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
     private readonly object _lock = new();
     private readonly Dictionary<ulong, AreaInstanceState> _instances = [];
-    private readonly Dictionary<(string Character, string League, ushort Area), ulong> _last = [];
+    private readonly Dictionary<(string Character, string League, ushort Area), ulong> _last = new(
+        EqualityComparer<(string Character, string League, ushort Area)>.Create(
+            (a, b) => a.Area == b.Area && a.League == b.League
+                && SaveNameComparer.Instance.Equals(a.Character, b.Character),
+            k => HashCode.Combine(SaveNameComparer.Instance.GetHashCode(k.Character), k.League, k.Area)));
     private ulong _nextId = 1;
     private int _holderCount;
 
@@ -47,11 +53,11 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
             if (PersonalAreas.Contains(area))
             {
                 var home = _instances.Values.FirstOrDefault(i => i.AreaHash == area && i.League == LeagueKey(league)
-                    && string.Equals(i.Owner, character, StringComparison.OrdinalIgnoreCase)
+                    && SaveNameComparer.Instance.Equals(i.Owner, character)
                     && CanEnter(i, soloIdentity ?? character, league, solo));
                 return Join(home ?? CreateLocked(area, league, solo ? soloIdentity ?? character : null, owner: character, creator: character), character);
             }
-            if (_last.TryGetValue((character.ToUpperInvariant(), LeagueKey(league), area), out ulong id)
+            if (_last.TryGetValue((character, LeagueKey(league), area), out ulong id)
                 && _instances.TryGetValue(id, out var previous) && CanEnter(previous, soloIdentity ?? character, league, solo)
                 && !AtCapacity(previous, character))
                 return Join(previous, character);
@@ -70,7 +76,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
             Prune();
             if (!PersonalAreas.Contains(area)) return null;
             var existing = _instances.Values.FirstOrDefault(i => i.AreaHash == area && i.League == LeagueKey(league)
-                && string.Equals(i.Owner, owner, StringComparison.OrdinalIgnoreCase)
+                && SaveNameComparer.Instance.Equals(i.Owner, owner)
                 && CanEnter(i, soloIdentity ?? visitor, league, solo: false));
             return Join(existing ?? CreateLocked(area, league, soloOwner: null, owner: owner, creator: visitor), visitor);
         }
@@ -204,13 +210,13 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
         if (inst.IsTown || character is null) return true;
         string? owner = inst.Owner ?? inst.Creator;
         if (owner is null) return true;
-        if (string.Equals(owner, character, StringComparison.OrdinalIgnoreCase)) return true;
+        if (SaveNameComparer.Instance.Equals(owner, character)) return true;
         if (inst.Players.Contains(character)) return true;
         if (party is not null)
         {
             foreach (var member in party)
             {
-                if (string.Equals(member, owner, StringComparison.OrdinalIgnoreCase) || inst.Players.Contains(member))
+                if (SaveNameComparer.Instance.Equals(member, owner) || inst.Players.Contains(member))
                     return true;
             }
         }
@@ -248,7 +254,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
 
     private static bool CanEnter(AreaInstanceState inst, string? character, string? league, bool solo) =>
         inst.League == LeagueKey(league) && (inst.IsTown
-            || (solo ? string.Equals(inst.SoloOwner, character, StringComparison.OrdinalIgnoreCase)
+            || (solo ? SaveNameComparer.Instance.Equals(inst.SoloOwner, character)
                 : inst.SoloOwner is null));
 
     private static bool AtCapacity(AreaInstanceState inst, string character) =>
@@ -278,7 +284,7 @@ public sealed class InstanceRegistry(TimeProvider? clock = null)
             if (other != inst && other.Players.Remove(character) && other.Players.Count == 0) other.EmptySince = _clock.GetUtcNow();
         inst.Players.Add(character);
         inst.EmptySince = null;
-        _last[(character.ToUpperInvariant(), inst.League, inst.AreaHash)] = inst.Id;
+        _last[(character, inst.League, inst.AreaHash)] = inst.Id;
         return inst;
     }
 
@@ -331,5 +337,5 @@ public sealed class AreaInstanceState(ulong id, ushort areaHash, bool isTown, ui
     /// <summary>The instance this one holds, 0 for none: it does not expire while this one is live, so a player who
     /// left it for this one can come back to it. Set when this one is created (<see cref="InstanceRegistry.EnterNew"/>).</summary>
     public ulong Holds { get; init; }
-    public HashSet<string> Players { get; } = new(StringComparer.OrdinalIgnoreCase);
+    public HashSet<string> Players { get; } = new(SaveNameComparer.Instance);
 }

@@ -167,14 +167,44 @@ public sealed partial class ProjectileRuntime
         if (excluded is { } target) spawned.TurnaroundTarget = target;
     }
 
+    List<(ProjectileActor Actor, double DistanceSq)>? targetedScratch;
+
     void TargetedHits(ProjectileEntity p, ProjectileActor primary, ProjectileTargetedRecipe recipe)
     {
         long hitEvent = ++sequence;
-        var origin = primary.Position(Now);
-        foreach (var target in world.ActorsNear(origin, recipe.Radius + 2, Now).Where(a => a.Team != p.Use.Team && a.Key != primary.Key
-            && a.Key != p.Use.Owner && (a.Position(Now) - origin).Length <= recipe.Radius)
-            .OrderBy(a => (a.Position(Now) - origin).Length).ThenBy(a => a.Key.Id).Take(recipe.Count))
-            Damage(p, target, recipe.Stage, hitEvent, new());
+        if (recipe.Count > 0 && double.IsFinite(recipe.Radius) && recipe.Radius >= 0d)
+        {
+            var origin = primary.Position(Now);
+            double radiusSq = recipe.Radius * recipe.Radius;
+            var candidates = targetedScratch;
+            targetedScratch = null;
+            candidates ??= [];
+            try
+            {
+                candidates.Clear();
+                foreach (var a in world.ActorsNear(origin, recipe.Radius + 2, Now))
+                {
+                    if (a.Team == p.Use.Team || a.Key == primary.Key || a.Key == p.Use.Owner) continue;
+                    var delta = a.Position(Now) - origin;
+                    double distSq = delta.X * delta.X + delta.Y * delta.Y;
+                    if (double.IsFinite(distSq) && distSq <= radiusSq) candidates.Add((a, distSq));
+                }
+                if (candidates.Count > 1)
+                    candidates.Sort(static (a, b) =>
+                    {
+                        int cmp = a.DistanceSq.CompareTo(b.DistanceSq);
+                        return cmp != 0 ? cmp : a.Actor.Key.Id.CompareTo(b.Actor.Key.Id);
+                    });
+                int take = Math.Min(recipe.Count, candidates.Count);
+                for (int i = 0; i < take; i++)
+                    Damage(p, candidates[i].Actor, recipe.Stage, hitEvent, new());
+            }
+            finally
+            {
+                candidates.Clear();
+                targetedScratch ??= candidates;
+            }
+        }
         removals++; // The hit event group is finished and was never active.
     }
 

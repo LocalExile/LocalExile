@@ -22,8 +22,8 @@ rows with `SendsGenericCommandPacket` never arrive as chat: the client sends C�
 The Commands module answers with a chat line and saves online seconds in character module data.
 The counter starts when this support is installed; earlier playtime cannot be reconstructed from existing saves.
 Other retail `C→S 0x16` commands handled by `Modules/Core/Player/Commands/`: `/age` (3), `/remaining` (4),
-`/deaths` (5, distinct death epochs persisted in character module data), `/whois` (10), `/afk` / `/autoreply` (35,
-preserving the lockstep probe when active), and `/dnd` / `/donotdisturb` (37, 38).
+`/deaths` (5, distinct death epochs persisted in character module data), `/whois` (10), `/bug` (14, in-game bug
+reporter), `/afk` / `/autoreply` (35, preserving the lockstep probe when active), and `/dnd` / `/donotdisturb` (37, 38).
 `/invite <name>` sends `C→S 0x93` (`PartyInviteId`, [28](28-player-trade.md) §1), and `Commands` also registers `/invite` for chat (`0x15`) via `GameEvents.PartyInvite`.
 
 The prefixes are `#` global, `$` trade, `%` party, `&` guild and `@` whisper; local has none (live 2026-10-25, typed in
@@ -462,8 +462,8 @@ connection drops, each reason once, and tries again at an area change after 60 s
 To host one: `dotnet run -c Release --project src/GameServer.Chat`, with
 `Chat.BindAddress` and `Chat.Port` in `localexile.conf` (or `Game_CHAT_BIND`, `Game_CHAT_PORT`; default 0.0.0.0:6113). It needs an open TCP port, so a VM, not an HTTP-only host.
 Nothing is encrypted, stored or authenticated. Separate Gateways can have characters of one name, so a later one gets the
-first free `Name_n` for that connection; `@Name_n` whispers to it. Not `Name[n]`: the client drew `#Build[1]: hey` all
-white, without the global colour (live 2026-11-07).
+first free `Name_n` for that connection; `@Name_n` whispers to it. Names here ignore only A-Z case, as in the
+save tables. Not `Name[n]`: the client drew `#Build[1]: hey` all white, without the global colour (live 2026-11-07).
 
 Each frame is a big-endian u16 length and that many bytes of JSON, at most 8192 (`ChatWire`):
 

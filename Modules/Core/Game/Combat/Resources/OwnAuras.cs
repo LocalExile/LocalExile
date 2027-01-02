@@ -153,7 +153,7 @@ public static partial class Game
 
     internal static int OwnAuraRestrictionValue(Player player, IReadOnlyDictionary<uint, int>? sources)
     {
-        sources ??= CharacterStatSources(player).Stats;
+        sources ??= RawStatSourceValues(player);
         if (OwnAuraRestriction.Value(sources) != 0) return 1;
         if (!player.UtilityFlaskEffects.Any && !player.FlaskGrounds.Consecrated)
             return 0;
@@ -451,16 +451,52 @@ public static partial class Game
         return true;
     }
 
-    public static void ReconcileOwnAuras(Player player, bool validateSkills = false)
+    sealed class AuraBuffPublishCache
     {
+        public GameArea? Area;
+        public AreaBuffs.RowChanges? BuffRows;
+        public long BuffClearVersion;
+        public int AuraAreaPct;
+        public int FleshAreaPct;
+        public AuraCatalog.Aura[] Auras = [];
+        public bool Valid;
+
+        public bool RowsCurrent(GameArea area) => Valid && ReferenceEquals(Area, area)
+            && BuffRows is { } rows && rows.ClearVersion == BuffClearVersion;
+    }
+    static readonly RuleTable<Player, AuraBuffPublishCache> AuraBuffPublishCaches = new();
+
+    public static void ReconcileOwnAuras(Player player, bool validateSkills = false) =>
+        _ = ReconcileOwnAurasCore(player, validateSkills);
+
+    static bool ReconcileOwnAurasCore(Player player, bool validateSkills = false)
+    {
+        bool hadPendingRenewal = TemporaryAuraStates.TryGetValue(player, out var tempBefore)
+            && (tempBefore.PendingRenewals.Count > 0 || tempBefore.StatsPending);
+        bool dirtyBefore = player.AuraStatsDirty;
+        int auraCountBefore = player.Auras.Count;
+        var aurasHashBefore = new HashCode();
+        foreach (var aura in player.Auras.Values)
+            aurasHashBefore.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura));
+        int auraStampBefore = aurasHashBefore.ToHashCode();
         ExpireTemporaryAuras(player);
         ReconcileGuardianBlessingLocked(player);
+        bool auraReplaced = false;
+        if (player.Auras.Count == auraCountBefore && auraCountBefore > 0)
+        {
+            var aurasHashAfter = new HashCode();
+            foreach (var aura in player.Auras.Values)
+                aurasHashAfter.Add(System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(aura));
+            auraReplaced = aurasHashAfter.ToHashCode() != auraStampBefore;
+        }
+        bool preMutated = hadPendingRenewal || player.AuraStatsDirty != dirtyBefore
+            || player.Auras.Count != auraCountBefore || auraReplaced;
         // Raw sources remain live (charges, flasks, temporary buffs and their expiry included).
         // Cache only the lifecycle decision after comparing its complete effective inputs. A full
         // replay bypasses it; module reload discards these connection-weak entries automatically.
         var cached = AuraReconcileCaches.GetOrCreateValue(player);
         var inputs = AuraReconcileInputs.Capture(player, cached.Inputs);
-        if (!validateSkills && cached.Inputs is { } previous && previous.Matches(inputs)) return;
+        if (!validateSkills && !preMutated && cached.Inputs is { } previous && previous.Matches(inputs)) return false;
         // Each aura's own named effect term, re-stamped from the caster's raw sources whenever they change:
         // the reconcile already holds the fresh sources (inputs), so this adds no new stat read, and the
         // stamped value rides the record to every consumer (Bonus, RawStats, ResistanceStats, Pride, allies
@@ -532,6 +568,7 @@ public static partial class Game
         // Remember the inputs actually checked. If reconciliation mutated auras/pools, the next
         // invocation validates the resulting state once rather than blessing an unchecked result.
         cached.Inputs = inputs;
+        return true;
     }
 
     // Called under the send gate and Monsters lock. Diff against what actually reached this object,
@@ -542,39 +579,98 @@ public static partial class Game
 
     public static byte[][] WithOwnAuraRecords(Player player, Func<byte[][]> snapshot, bool replay = false)
     {
+        // Any connection can be displaced while waiting at the gate or during reconciliation.
+        var roster = player.Instance?.Presence;
+        if (roster is not null && !roster.CanPublish(player.Id, player)) return [];
         // At-gate builders are synchronous and hold Monsters. Do not inherit the input handler's
         // older scope across its await; resolve each supported skill once for this snapshot.
         using var skillScope = new PlayerStatScope(player, fresh: true);
-        ReconcileOwnAuras(player, validateSkills: replay);
+        bool mutated = ReconcileOwnAurasCore(player, validateSkills: replay);
+        if (roster is not null && !roster.CanPublish(player.Id, player)) return [];
         // Reconciliation can replace pools, remove a source or switch stance. The packet must see
         // the resulting state, not supported gems or character stats captured before that mutation.
-        using var packetScope = new PlayerStatScope(player, fresh: true);
+        using PlayerStatScope? packetScope = mutated || replay ? new PlayerStatScope(player, fresh: true) : null;
         // LoadProgress can restore intent before the object exists. Keep aura publication pending;
         // in particular never prefix a creation snapshot with buffs, Stats, Actor or Life updates.
         if (!player.Connection.PlayerObjectCreated && !player.Connection.PlayerSent) return snapshot();
         var packets = new List<byte[]>();
-        packets.AddRange(ReconcileReceivedAuraRecordsLocked(player));
+        var buffPub = AuraBuffPublishCaches.GetOrCreateValue(player);
+        // Claim the rows before staging even the first received aura. Pool recalculation can
+        // run callbacks, including retirement of the previous owner, before our own auras follow.
+        bool rowsCurrent = buffPub.RowsCurrent(player.Area);
+        var rows = buffPub.BuffRows;
+        long clearVer = buffPub.BuffClearVersion;
+        if (!rowsCurrent)
+        {
+            rows = player.Area.Buffs.ObserveRows(player.Id, player, out clearVer, roster);
+            if (rows is null) return [];
+        }
+        var receivedRecords = ReconcileReceivedAuraRecordsLocked(player, restore: !rowsCurrent);
+        if (receivedRecords.Length > 0) packets.AddRange(receivedRecords);
         ClampReservedResources(player);
         // The player's own aura buffs are its auras now (both buffs of each, Generosity's too: its received one only has
         // its icon suppressed); the Buffs component writes what changed.
-        var auraStats = player.Auras.Count == 0 ? null : StatSourceValues(player);
+        IReadOnlyDictionary<uint, int>? auraStats = player.Auras.Count > 0
+            ? CurrentFrameStatSources(player) ?? StatSourceValues(player)
+            : null;
         int auraAreaPct = auraStats?.GetValueOrDefault(Stat.BaseAuraAreaOfEffectPlusPct) ?? 0;
         // Flesh and Stone's own area stat widens its proximity radius (FleshAndStoneRadius), and so its ring.
         int fleshAreaPct = auraStats?.GetValueOrDefault(Stat.FleshAndStoneAreaOfEffectPlusPct) ?? 0;
-        var skills = SkillsFor(player);
-        int RadiusOf(AuraCatalog.Aura aura) => AuraRadius.Of(aura,
-            auraAreaPct + (AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone ? fleshAreaPct : 0),
-            skills, Stats);
+        bool hasTempDue = false;
+        if (TemporaryAuraStates.TryGetValue(player, out var tempState))
+        {
+            if (tempState.PendingRenewals.Count > 0 || tempState.StatsPending) hasTempDue = true;
+            else if (tempState.Active.Count > 0)
+            {
+                double tempNow = AreaTime(player);
+                foreach (var entry in tempState.Active.Values)
+                    if (tempNow >= entry.Until) { hasTempDue = true; break; }
+            }
+        }
         FlushTemporaryAuraRenewalsLocked(player);
-        player.Area.Buffs.Replace(player.Id, b => b.Source == player.Id
-                && (b.Tag is 0 or (ushort)BuffTag.BloodAndSand or (ushort)BuffTag.VaalAura || b.Row == AuraCatalog.BuffRow(SpellslingerEffect))
-                && (AuraCatalog.IsAuraRow(b.Row) || IsTemporaryAuraBuffRow(b.Row))
-                && (b.Tag == 0 || !IsPlayerCurseRow(b.Row)),   // a hex on the player: its tag is a running number, which can be one of these two
-            player.Auras.Values.SelectMany(aura => AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
-                auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))));
+        bool buffsMatch = !mutated && !replay && !player.AuraStatsDirty && receivedRecords.Length == 0
+            && !hasTempDue && rowsCurrent && buffPub.RowsCurrent(player.Area)
+            && buffPub.AuraAreaPct == auraAreaPct
+            && buffPub.FleshAreaPct == fleshAreaPct
+            && buffPub.Auras.Length == player.Auras.Count;
+        if (buffsMatch && player.Auras.Count > 0)
+        {
+            int i = 0;
+            foreach (var aura in player.Auras.Values)
+            {
+                if (aura != buffPub.Auras[i++]) { buffsMatch = false; break; }
+            }
+        }
+        // Invalidate until all aura replacements, presenters, and off-frame stat updates finish cleanly.
+        buffPub.Valid = false;
+        if (!buffsMatch)
+        {
+            var skills = SkillsFor(player);
+            int RadiusOf(AuraCatalog.Aura aura) => AuraRadius.Of(aura,
+                auraAreaPct + (AuraCatalog.Family(aura.EffectId) == StanceCatalog.FleshAndStone ? fleshAreaPct : 0),
+                skills, Stats);
+            player.Area.Buffs.Replace(player.Id, b => b.Source == player.Id
+                    && (b.Tag is 0 or (ushort)BuffTag.BloodAndSand or (ushort)BuffTag.VaalAura
+                        || b.Row == AuraCatalog.BuffRow(SpellslingerEffect))
+                    && (AuraCatalog.IsAuraRow(b.Row) || IsTemporaryAuraBuffRow(b.Row))
+                    && (b.Tag == 0
+                        || !IsPlayerCurseRow(b.Row)),
+                            // a hex on the player: its tag is a running number, which can be one of these two
+                player.Auras.Values.SelectMany(aura =>
+                    AuraBuffs(player.Id, aura, TemporaryAuraSecondsLeft(player, aura),
+                    auraRadius: (byte)Math.Clamp(RadiusOf(aura), 1, 255))), player);
+            buffPub.Area = player.Area;
+            buffPub.BuffRows = rows;
+            buffPub.BuffClearVersion = clearVer;
+            buffPub.AuraAreaPct = auraAreaPct;
+            buffPub.FleshAreaPct = fleshAreaPct;
+            buffPub.Auras = player.Auras.Count == 0 ? [] : [.. player.Auras.Values];
+        }
+        if (roster is not null && !roster.CanPublish(player.Id, player)) return [];
         PresentAvianPhaseLocked(player);
         PresentCrabLocked(player);
         PresentSelfVulnerabilityLocked(player);
+        PresentMapHexesLocked(player, rows);
         PresentFragileRegrowth(player);
         PresentKalisa(player);
         PresentMadnessLocked(player);
@@ -582,7 +678,9 @@ public static partial class Game
         PresentCraftedAspectsLocked(player);
         // Reconciliation changes Cat phase and earned charges after the caller's validation/pricing scope was built.
         // Publish every following 1b3/Actor payload from a fresh post-change snapshot, then restore that outer scope.
-        using var publicationStats = new PlayerStatScope(player, fresh: true);
+        bool needsPublicationScope = mutated || replay || player.AuraStatsDirty || receivedRecords.Length > 0;
+        using PlayerStatScope? publicationStats = needsPublicationScope ? new PlayerStatScope(player, fresh: true)
+            : null;
         if (player.AuraStatsDirty)
         {
             player.AuraStatsDirty = false;
@@ -592,10 +690,11 @@ public static partial class Game
         }
         var petrified = player.PetrifiedBlood;
         if (petrified.Active)
-            player.Area.Buffs.Keep(player.Id, new(PetrifiedBlood.BuffRow, player.Id, petrified.SkillId,
-                ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null));
-        else player.Area.Buffs.Clear(player.Id, PetrifiedBlood.BuffRow, player.Id);
+            player.Area.Buffs.SetForPlayer(player, new(PetrifiedBlood.BuffRow, player.Id, petrified.SkillId,
+                ActiveSkill: SkillsFor(player).ActionHash(petrified.Effect) is ushort hash ? (petrified.SkillId, hash) : null), keep: true);
+        else player.Area.Buffs.ClearForPlayer(player, PetrifiedBlood.BuffRow, player.Id);
         if (Lifetap.PresentationRecords(player) is { } lifetap) packets.AddRange(lifetap);
+        buffPub.Valid = true;
         packets.AddRange(snapshot());
         return [.. packets.Where(p => p.Length > 0)];
     }

@@ -39,7 +39,7 @@ Core PoE 3.29 Viridian Wildwood encounter in `Modules/Core/Content/Wildwood/` an
   (farther out when the start is a tunnel), avoiding area transitions and other encounter/monster cells. The entrance
   transition and the interior exit portal are created awake (`0x02bb` blob flag with `wake: true`) so the client can
   target and click them. Clearing monster pools include only `Supported` varieties, so an unsupported `.ot` type cannot
-  abort the interior build on entry (for example `FallenSplit` while its commented-out `StateMachine` is misparsed).
+  abort the interior build on entry.
 - Sacred Wisp fuel drains only when uncovering new darkness cells (no timer); enemies in unrevealed darkness are
   immune and held; standing outside revealed light stacks `azmeri_darkness_debuff` (Ebon Affliction) and banishes at
   10 stacks.

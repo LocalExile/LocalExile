@@ -190,7 +190,7 @@ public static partial class Game
             string to = fire.Word("to") ?? "enemy";
             string ailment = fire.Word("ailment") ?? "";
             double seconds = fire.Number("seconds"), amount = fire.Number("amount");
-            var stats = hit?.PlayerStats ?? taken?.PlayerStats ?? StatSourceValues(fire.Conn);
+            var stats = hit?.PlayerStats ?? taken?.PlayerStats ?? PlayerStatValues(fire.Conn);
             if (to == "self")
             {
                 var selfKind = ailment switch

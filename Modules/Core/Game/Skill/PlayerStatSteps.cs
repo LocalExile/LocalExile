@@ -79,6 +79,10 @@ public static partial class Game
             int TattooRevision, HashSet<ushort> Clusters, int Level, PlayerInventories Items, long ItemChanges,
             long GemContent, long FlaskUses, int Thread, long OutsideRuns);
         internal SourcesSnapshot? SourcesState;
+        /// <summary>The stats returned by <see cref="GameEvents.Stats"/> subscribers as the Subscribers step last ran,
+        /// published with the <see cref="GameEvents.Stats"/> revision.</summary>
+        internal sealed record SubscriberStatsSnapshot(IReadOnlyDictionary<uint, int> Stats, long Revision);
+        internal SubscriberStatsSnapshot? SubscriberStatsState;
         /// <summary>The player's flask uses (<see cref="FlaskUsed"/>): the sources read the flask conditions.</summary>
         internal long FlaskUses;
         internal IReadOnlyDictionary<uint, int>? PlainSources;
@@ -492,7 +496,8 @@ public static partial class Game
             {
                 var skills = SkillsFor(player);
                 int count = auras.Where(a => a.AffectsSelf && a.ExternalEffectPct is null
-                    && (a.IsHerald || skills.IsAura(a.Effect))).Select(a => a.EffectId).Distinct(StringComparer.Ordinal).Count();
+                    && (a.IsHerald || skills.IsAura(a.Effect) && !skills.HasType(a.Effect, "AuraAffectsEnemies")))
+                    .Select(a => a.EffectId).Distinct(StringComparer.Ordinal).Count();
                 AddTo(stats, Stat.DamagePlusPct, (long)damagePerAura * count);
             }
             var minionAuras = SelectMinionAuras(player, player.Id, auras, player.Pools.AuraEffectPct);
@@ -614,10 +619,20 @@ public static partial class Game
             foreach (var (k, v) in AvianRawStatsLocked(player, stats).Concat(CrabRawStatsLocked(player, stats)).ToList()) AddTo(stats, k, v);
         });
         // The subscribers' stats (GameEvents.Stats), added like /god's: the pools (life, mana) are not rebuilt from them.
-        Step(PlayerStatStep.Subscribers, (player, stats, _) =>
+        Step(PlayerStatStep.Subscribers, (player, stats, outputs) =>
         {
-            if (!GameEvents.Stats.Any) return;
-            foreach (var (stat, value) in GameEvents.RunStats(player))
+            if (!GameEvents.Stats.Any)
+            {
+                Volatile.Write(ref outputs.SubscriberStatsState, null);
+                return;
+            }
+            long revision = GameEvents.Stats.Revision;
+            var added = GameEvents.RunStats(player);
+            Volatile.Write(ref outputs.SubscriberStatsState,
+                added.Count > 0
+                    ? new PlayerStepOutputs.SubscriberStatsSnapshot(added, revision)
+                    : null);
+            foreach (var (stat, value) in added)
                 if (stat is var key) AddTo(stats, key, value);
         });
         // The class's attributes and the pools replace what the sources gave for those ids (the first of a repeated id).
@@ -1162,12 +1177,19 @@ public static partial class Game
         var stats = new PlainStatMap();
         var outputs = new PlayerStepOutputs();
         panelSources = null;
-        for (int i = 0; i < PlayerSteps.Length; i++)
+        // A nested standalone build must not register its timers or row observer on the calling rule.
+        var outer = runningFrame;
+        runningFrame = null;
+        try
         {
-            if (capturePanelSources && (PlayerStatStep)i == PlayerStatStep.TailPanels)
-                panelSources = PanelSources(player, stats.Stats.ToFrozenDictionary());
-            PlayerSteps[i](player, stats, outputs);
+            for (int i = 0; i < PlayerSteps.Length; i++)
+            {
+                if (capturePanelSources && (PlayerStatStep)i == PlayerStatStep.TailPanels)
+                    panelSources = PanelSources(player, stats.Stats.ToFrozenDictionary());
+                PlayerSteps[i](player, stats, outputs);
+            }
         }
+        finally { runningFrame = outer; }
         baselineLifePerSecond = outputs.BaselineLifePerSecond;
         baselineEnergyShieldFromLifePerSecond = outputs.BaselineEnergyShieldFromLifePerSecond;
         timedLifeRegeneration = outputs.TimedLifeRegeneration;
@@ -1180,6 +1202,7 @@ public static partial class Game
     {
         var (mainLocal, offLocal) = HandLocalStats(player);
         return new(raw, player.Pools.Level, mainLocal.ToFrozenDictionary(), offLocal.ToFrozenDictionary(),
-            WeaponIn(player, ActiveMainHand(player)) is not null, OffhandWeaponFor(player) is not null);
+            WeaponIn(player, ActiveMainHand(player)) is not null,
+            OffhandWeaponFor(player) is { } off && WeaponAttributeDamage.Armed(off));
     }
 }

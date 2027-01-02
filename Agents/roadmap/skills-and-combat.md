@@ -31,6 +31,23 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - Check converted hits and overlapping damage over time in a party with hired allies, minions and totems.
   Compare delayed Mirage Warrior hits from both clients when the summoner leaves the area.
   Extend General's Cry Autoexertion checks to variants, prolonged party combat and the full lifecycle matrix.
+  Trigger General's Cry with The Eternal Apple before moving in both Lockstep and Predictive. Check cost and cooldown.
+  Compare Vaal counters when the killer lacks a gem or has full souls.
+  Check kill credit when an ignite or poison partly bypasses energy shield or a second caster takes over a beam.
+  Check the party counter when a Contagion caster leaves before the kill.
+  Check Shock expiry when a Lightning Conduit totem is stunned or its target is netted or knocked out of range.
+  Check Herald of Ash kill credit when a former party member stays in the area and processes the burn first.
+  Compare damage and loot when proliferated Shock, a Withering pod, Malediction, poison or ignite expires mid-tick.
+  Check mixed fire and physical Exsanguinate kills against immune targets.
+  Compare kill credit for simultaneous poisons and chained ignites with different item rarity bonuses.
+  Check Herald of Thunder and Storm Weaver when Lightning Conduit ends between damage ticks.
+  Check Reap charges and loot when Bane, Fleshrend or a Toxic Rain pod expires before a delayed kill settles.
+  Compare Contagion, Essence Drain and Berek's Respite spreads when a curse changes expiry after lethal damage.
+  Check Yoke and Snowforged when a second player replaces a spreading Chill or pulls a target out of Conduit.
+  Check spread when the strongest effect expires at death and Yoke when the player spreading Chill leaves.
+  Check Withered recovery, bleed, poison and ignite kills across a change of path before a pod's first or last pulse.
+  Compare Pestilent Strike and bleed flask credit when a cleanse follows lethal damage before the next tick.
+  Check Toxic Rain damage during Conversion Trap and blocked steps, plus Berek's Respite on pod kills.
   Confirm that a blocked damage type leaves unrelated damage and non-damaging effects intact.
 - In a party, check exposure credit and Wither stack expiry when a hired mercenary and a converted monster hit
   the same enemy. Compare attack and spell poison when the enemy already has stacks.
@@ -78,8 +95,12 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 - **Skill synergy follow-ups:** live-verify trigger release paths (Hextouch, Mark on Hit, Vixen's Entrapment, Eternal
   Apple, Snipe, announced/socketed Flame Dash 0x02c8 and Frostblink recovery), Vaal/movement proxy packets and
   temporary-aura party propagation; add dedicated Vaal projectile special-shape proxy wrappers (Vaal Fireball,
-  Spark, Lightning Arrow, Power Siphon), Withering Step spell-totem Elusive/Phasing proxy state, Earthbreaker Vaal
-  slam recipes, and checks for proxy corpse/Cremation/Dark Bargain behavior; record Infernal Cry wave-delay policy.
+  Spark; these and other Vaal projectile skills on a totem still repeat their plain shot), Withering Step spell-totem
+  Elusive/Phasing proxy state, Earthbreaker Vaal slam recipes, and checks for proxy corpse/Cremation/Dark Bargain
+  behavior; record Infernal Cry wave-delay policy.
+  Live-check Vaal Lightning Arrow's mine, and Vaal Power Siphon's totem and mine.
+  Vaal Power Siphon's volley still drops added projectiles and can aim at untargetable or sleeping monsters, directly
+  and from devices.
 - Compare shield skill timings and life costs after gear swaps, then verify debuff expiry on a second client
   while the recipient changes effect duration.
 - **Execution-context audit:** keep `scripts/re/execution_context_audit.py` at zero unexplained gaps when new skills,
@@ -129,6 +150,18 @@ Each needs its sources, consumers and lifecycle traced; no completion follows fr
 matching source name.
 The issue #75 native matrices were run on the source LocalExile revisions, not repeated on this port.
 
+- Check own and received Clarity on both clients during player replacement, failed transfers and Game reloads.
+  Check for lingering buff observers after aborted entries and verify Soul Eater beams on co-op entry.
+  Check life recovery and Reave decay across a roster gap, then overlapping Shaper's Presence on a replacement ally.
+  Check Cyclone stages, Pact boons, Innervation and Smoke Mine expiry after a player returns under a reused id.
+  Compare Steel Ward block, Smoke Mine speed and remaining buff durations on both clients after a refused transfer.
+  Check Righteous Fire damage to the caster and nearby enemies across repeated roster gaps.
+  Check Petrification Statue cooldowns and Vaal Righteous Fire marks after caster replacement or rapid reentry.
+  Check timed buffs at creation and after two rules reloads, including Smoke Mine speed and Steel Ward block.
+  Keep an ally still while replacing a Clarity caster and check the ally's stats and buff row.
+  Check SSF town arrivals and departures during overlapping failed transfers for stale or duplicate peers and gear.
+  Verify bar bindings during a held guard and skill removals after queued Rage and Vaal soul gains during Momentum.
+  Compare stats CPU and area frame pauses during dense poison fights with combat tracing off and on.
 - Verify Bound Flesh and Hale Negator on the same Savage Hit, Soul Harvest timing, nearby ally thresholds and
   Omniscience gear swaps on both client builds. Check combat stat CPU time with the same equipment before and after.
 - Measure Explosive Toad leap timing and acquisition range. Check its native animation, Blood Barrier display and
@@ -186,9 +219,10 @@ The issue #75 native matrices were run on the source LocalExile revisions, not r
     Hits still multiply a target's physical damage taken and Maim separately; DoT adds them ([20](../docs/protocol/20-damage.md)).
   - Dual wielding ([11](../docs/protocol/11-skills.md) §4): when the client calls the hand selector and its stage for
     Multistrike repeats and Barrage's projectiles (they keep the use's hand) and channels (Cyclone keeps the main hand);
-    the off hand's own stun threshold reduction and weapon-family modifiers; a wand beside a melee weapon (the default
-    attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off hand; Varunastra's hand
-    eligibility; a live check that the server's hand matches the client's swing.
+    both-hand hits' stun threshold reduction and weapon-class stun modifiers (they use the main hand's unless
+    only the off hand landed); a wand beside
+    a melee weapon (the default attack keeps the main hand); both-hand skills' on-hit locals and ailments from the off
+    hand; Varunastra's hand eligibility; a live check that the server's hand matches the client's swing.
   - Verify remaining passive and item pool formulas with overrides on and off, plus Atlas map rolls in co-op.
 - **Done when:** life, mana, attributes, resistances and their derived values come from the server's own calculation
   (Characters.dat base values, level, items, passives) and are sent in the Stats component.

@@ -403,27 +403,65 @@ public static class VillageTownService
     {
         productionRow = -1;
         inputStock = 0;
-        double miningMult = Math.Max(0.0, settings.MiningSpeedMultiplier);
-        double smeltingMult = Math.Max(0.0, settings.SmeltingSpeedMultiplier);
         double earliest = double.PositiveInfinity;
 
+        CheckSpilloverDepletionLocked(state, VillageData.JobTypeMining, Math.Max(0.0, settings.MiningSpeedMultiplier),
+            ref earliest, ref productionRow, ref inputStock);
+        CheckSpilloverDepletionLocked(
+            state, VillageData.JobTypeSmelting, Math.Max(0.0, settings.SmeltingSpeedMultiplier),
+            ref earliest, ref productionRow, ref inputStock);
+        return earliest;
+    }
+
+    static void CheckSpilloverDepletionLocked(
+        VillageTownState state,
+        byte jobType,
+        double speedMult,
+        ref double earliest,
+        ref int productionRow,
+        ref uint inputStock)
+    {
+        if (speedMult <= 0.0) return;
+
         var prods = VillageData.Productions;
+        long spilloverSpeed = 0;
+        int firstNonDepleted = -1;
+
         for (int i = 0; i < prods.Count; i++)
         {
             var prod = prods[i];
-            if (prod.Row >= VillageData.ProductionCount) continue;
-            if (prod.InputResource is not int inRes || prod.JobRow is not byte jobRow) continue;
+            if (prod.Row >= VillageData.ProductionCount
+                || prod.InputResource is not int inRes
+                || prod.JobRow is not byte jobRow)
+                continue;
+            if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
+
+            uint stock = state.Resources[inRes];
+            long baseSpeed = VillageWorkersAndEconomy.JobSpeedLocked(state, jobRow, jobType);
+            long effectiveSpeed = (long)Math.Round(baseSpeed * speedMult);
+            if (stock == 0)
+                spilloverSpeed += effectiveSpeed;
+            else if (firstNonDepleted < 0)
+                firstNonDepleted = i;
+        }
+
+        if (firstNonDepleted < 0) return;
+
+        for (int i = 0; i < prods.Count; i++)
+        {
+            var prod = prods[i];
+            if (prod.Row >= VillageData.ProductionCount
+                || prod.InputResource is not int inRes
+                || prod.JobRow is not byte jobRow)
+                continue;
+            if (jobRow >= VillageData.Jobs.Count || VillageData.Jobs[jobRow].JobType != jobType) continue;
+
             uint stock = state.Resources[inRes];
             if (stock == 0) continue;
 
-            byte jobType = jobRow < VillageData.Jobs.Count ? VillageData.Jobs[jobRow].JobType : VillageData.JobTypeIdling;
-            double mult = jobType == VillageData.JobTypeMining ? miningMult
-                : jobType == VillageData.JobTypeSmelting ? smeltingMult
-                : 1.0;
-            if (mult <= 0.0) continue;
-
             long baseSpeed = VillageWorkersAndEconomy.JobSpeedLocked(state, jobRow, jobType);
-            long effectiveSpeed = (long)Math.Round(baseSpeed * mult);
+            long effectiveSpeed = (long)Math.Round(baseSpeed * speedMult);
+            if (i == firstNonDepleted) effectiveSpeed += spilloverSpeed;
             if (effectiveSpeed <= 0) continue;
 
             long costPerItem = (long)prod.BaseProductionTime * 100L;
@@ -436,7 +474,6 @@ public static class VillageTownService
                 inputStock = stock;
             }
         }
-        return earliest;
     }
 
     /// <summary>
@@ -465,8 +502,9 @@ public static class VillageTownService
         var info = VillageData.Jobs[job];
         return info.JobType switch
         {
-            VillageData.JobTypeMining => info.SubIndex < 5 && state.Resources[VillageData.ResPendingIron + info.SubIndex] > 0,
-            VillageData.JobTypeSmelting => info.SubIndex < 5 && state.Resources[VillageData.ResIronOre + info.SubIndex] > 0,
+            VillageData.JobTypeMining =>
+                info.SubIndex < 5 && HasAnyResourceLocked(state, VillageData.ResPendingIron, 5),
+            VillageData.JobTypeSmelting => info.SubIndex < 5 && HasAnyResourceLocked(state, VillageData.ResIronOre, 5),
             VillageData.JobTypeFarming => info.SubIndex < VillageData.FarmPlotCount
                 && state.FarmPlotCropResource[info.SubIndex] is >= VillageData.ResWheat and <= VillageData.ResOrbisfera,
             VillageData.JobTypeDisenchanting => state.DisenchantQueue.Any(r => r.ElapsedSeconds < r.DurationSeconds),
@@ -475,6 +513,13 @@ public static class VillageTownService
             VillageData.JobTypeFishing => true,
             _ => false,
         };
+    }
+
+    static bool HasAnyResourceLocked(VillageTownState state, int startIndex, int count)
+    {
+        for (int i = 0; i < count; i++)
+            if (state.Resources[startIndex + i] > 0) return true;
+        return false;
     }
 
     // ---- Cross-subsystem mutation helpers (for @shipping-mapping, @map-ores, @boss-arenas) --------------------------
@@ -676,7 +721,11 @@ public static class VillageTownService
     // Typed output admission keeps snapshot/deduplication together in predictive and framed areas.
     static Task PublishStateAsync(Player player, VillageTownState state, bool force)
     {
-        if (!player.Connection.Connected) return Task.CompletedTask;
+        var expectedInstance = player.Instance;
+        bool StillHere() => player.Connection.Connected && !player.Closed && !player.LeavingArea
+            && !Program.OutputEnded(player) && player.Connection.Ended?.Task.IsCompleted != true
+            && ReferenceEquals(player.Instance, expectedInstance);
+        if (!StillHere()) return Task.CompletedTask;
         return G.SendWorldBatch(player, [], _ =>
         {
             lock (state.Gate)
@@ -695,7 +744,7 @@ public static class VillageTownService
                 return new OutputBatch(OutputRecord.Immediate(InstanceVillage.FullVillageState(snapshot),
                     "0x02c9[0x04] full village state"));
             }
-        });
+        }, still: StillHere);
     }
 
     public static async Task SyncWorkersAsync(Player player, VillageTownState? existing = null)

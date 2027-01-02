@@ -109,6 +109,7 @@ Blink Arrow, Smoke Mine, Bodyswap, Charged Dash, Phase Run and Withering Step.
 Venom Gyre and Item Rarity Support are also excluded.
 Those restrictions apply to drops, vendor stock and runtime use, including items retained in older saves.
 Quickstep remains an allowed exception to this availability restriction.
+Twilight Strand Hillock drops Quickstep in Ruthless instead of the ordinary curated starter kit.
 The supported utility-flask data still uses a 2-second Quicksilver duration, compared with the ordinary 6 seconds.
 The native Grace and Determination alternatives omit their ordinary flat defence amounts.
 Unsupported skill execution mechanics remain unsupported in both modes.

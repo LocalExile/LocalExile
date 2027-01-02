@@ -70,6 +70,7 @@ What is known about the client and the data is in [19](../docs/protocol/19-gems.
   Item-granted support references and local socketed-gem level/quality bonuses now share the resolver and calculations.
   Item-support records, duplicate resolution, rolled levels and Delve more damage have automated coverage.
   A 23-skill Smite replay verified skill records as Unholy Trinity resonance changed.
+  Verify both Trinity rings on delayed projectile hits, when gain resumes during decay and at the 25 threshold.
 - Minion support verification (#614): Minion Damage, Minion Life and Minion Speed have a 3.29.3d zombie replay.
   Minion Instability culling and the health threshold also have a native replay. Other minion archetypes remain open.
 - The 3.29.3d Ruthless replay covers zombie and Ursa melee stuns, bleeding, poison and ignite.

@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -131,7 +132,8 @@ public static partial class Game
 
     public static void QueueSoulConduit(KillContext kill)
     {
-        if (!kill.Monster.Hostile || kill.Monster.NoRewards || kill.Monster.Effects[Stat.MonsterRaisesAfterDeath] == 0) return;
+        if (!kill.Monster.Hostile || kill.Monster.NoRewards
+            || kill.Monster.Effects[Stat.MonsterRaisesAfterDeath] <= 0) return;
         var pending = SoulConduitDeaths.GetOrCreateValue(kill.Player.Area);
         lock (pending) pending.Enqueue(kill.At);
     }
@@ -163,7 +165,7 @@ public static partial class Game
             (uint Id, SpawnedMonster Monster, (int X, int Y) At)[] corpses;
             using (ProjectileMutation(player))
                 corpses = area.SyncDeadMonsters()
-                    .Where(candidate => SoulConduitCanRaise(candidate.Monster))
+                    .Where(candidate => SoulConduitCanRaise(candidate.Monster) && !MapRevives(area, candidate.Id))
                     .Select(candidate => (candidate.Id, candidate.Monster, At: candidate.Monster.Walk.Position(now)))
                     .Select(candidate => (candidate.Id, candidate.Monster, candidate.At, Distance: Dist(candidate.At, centre)))
                     .Where(candidate => candidate.Distance <= SoulConduitRadius)
@@ -179,13 +181,18 @@ public static partial class Game
                 bool ConsumeCorpse()
                 {
                     if (!ReferenceEquals(player.Area, area) || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), corpse)
-                        || !SoulConduitCanRaise(corpse)) return false;
+                        || !SoulConduitCanRaise(corpse) || MapRevives(area, id)) return false;
                     corpse.CorpseConsumed = true;
                     return true;
                 }
                 uint revived = await SpawnPackMonster(0, player, corpse.Variety!, level, corpse.Rarity, at.X, at.Y,
                     log: false, alone: false, unrisen: false, mods: rolls, revivedFrom: original, ownedAdmission: ConsumeCorpse,
-                    owned: (_, monster) => { monster.NoRewards = true; MonsterBrains.SetAggro(monster, true); });
+                    owned: (_, monster) => MonsterBrains.SetAggro(monster, true),
+                    onAdmission: (raisedId, monster) =>
+                    {
+                        MarkRaised(area, id, raisedId); monster.NoRewards = true; monster.SpawnedBy = id;
+                        KeepRevivalMarks(monster);
+                    });
                 if (revived != 0) await SendWorldRemoval(player, id, "Soul Conduit revives a corpse");
             }
         }
@@ -358,18 +365,25 @@ public static partial class Game
         foreach (var blast in due)
         {
             if (!CurrentGameWork) break;
-            if (!player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, blast.Instance))
-                await ArenaHazards.Hit(player, blast.SourceId, blast.Source, blast.Attack,
-                    at => Dist(at, blast.At) <= blast.Radius,
-                    () => CurrentGameWork && !player.Closed && !player.LeavingArea && ReferenceEquals(player.Instance, blast.Instance));
-            for (int pi = 0; pi < peers.Length; pi++)
+            // The runner first, then every other player; a failure for one is logged and the rest are still hit.
+            for (int pi = -1; pi < peers.Length; pi++)
             {
                 if (!CurrentGameWork) break;
-                var peer = peers[pi];
+                var peer = pi < 0 ? player : peers[pi];
                 if (peer.Closed || peer.LeavingArea || !ReferenceEquals(peer.Instance, blast.Instance)) continue;
-                await ArenaHazards.Hit(peer, blast.SourceId, blast.Source, blast.Attack,
-                    at => Dist(at, blast.At) <= blast.Radius,
-                    () => CurrentGameWork && !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, blast.Instance));
+                try
+                {
+                    await ArenaHazards.Hit(peer, blast.SourceId, blast.Source, blast.Attack,
+                        at => Dist(at, blast.At) <= blast.Radius,
+                        () => CurrentGameWork && !peer.Closed && !peer.LeavingArea
+                            && ReferenceEquals(peer.Instance, blast.Instance));
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    Console.WriteLine(
+                        $"[monsters] beacon death blast 0x{blast.SourceId:x} on {Program.CharacterName(peer)}" +
+                        $" failed: {ServerLog.Describe(ex)}");
+                }
             }
         }
     }

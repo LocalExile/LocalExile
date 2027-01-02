@@ -265,7 +265,8 @@ public sealed partial class DelveModule
                                 await global::Game.SendWorldRecord(player, player.Id,
                                     PlayerLifeUpdate(player),
                                     "Delve darkness death");
-                                await PlayerDied(player, "succumbed to the Delve darkness");
+                                await PlayerDied(player, "succumbed to the Delve darkness",
+                                    cause: DeathCause.DelveDarkness);
                             }
                         }
                     }
@@ -320,6 +321,7 @@ public sealed partial class DelveModule
                 if (!m.DamageImmune)
                 {
                     m.DamageImmune = true;
+                    NotifyConduitTargetChanged(m, now);
                     state.DarkImmuneMonsters.Add(mid);
                 }
             }

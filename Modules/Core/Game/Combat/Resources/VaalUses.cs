@@ -65,7 +65,9 @@ public static partial class Game
         var gem = SupportedSkill(player, id);
         if (!gem.RequirementsMet || !VaalMinionAvailable(player, id) || WeaponRestricted(player, gem.Effect) is not null
             || SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not { } definition) return null;
-        var playerStats = CharacterPlayerStats(player);
+        var playerStats = PendingUtilityFlaskStats(player)
+            ? CharacterPlayerStatsSnapshot(player, out _, out _)
+            : CharacterPlayerStats(player);
         int Get(uint name) => VaalSoulInput(player, playerStats, gem.Stats, name);
         int Sum(params uint[] names) => (int)Math.Clamp(names.Sum(n => (long)Get(n)), int.MinValue, int.MaxValue);
         bool conversion = VaalRageCost.ReplacesSouls(Get(Stat.VaalAttackRageCostInsteadOfSoulsPerUse) != 0,
@@ -103,7 +105,8 @@ public static partial class Game
             + (name == SkillDurationModifiers.IncreasedDuration ? preventionIncrease : 0));
         double preventionBase = buffScaled || skillScaled
             ? SkillDurationModifiers.Seconds(preventionMs, PreventionPlayer, n => GolemStat(gem.Stats, n),
-                buffScaled ? SkillDurationModifiers.Kinds.Buff : SkillDurationModifiers.Kinds.None)
+                (buffScaled ? SkillDurationModifiers.Kinds.Buff : SkillDurationModifiers.Kinds.None)
+                    | (skillScaled ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None))
             : preventionMs / 1000d * Math.Max(0, 1 + preventionIncrease / 100d);
         double prevention = Get(Stat.VaalSkillDoesNotApplySoulGainPrevention) != 0
             || Get(Stat.MapPlayerDisableSoulGainPrevention) != 0 ? 0

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Collections.ObjectModel;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core;
@@ -99,7 +100,7 @@ public sealed partial class PlayerInventories
         return null;
     }
 
-    private static readonly ConcurrentDictionary<string, PlayerInventories> ByCharacter = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, PlayerInventories> ByCharacter = new(Saves.SaveNames);
 
     // Persistent gem edits replace immutable records without replacing the physical socketed gem.
     static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Item, object> GemIdentities = new();
@@ -141,7 +142,11 @@ public sealed partial class PlayerInventories
     /// <summary>Makes <paramref name="weapon"/> the start weapon waiting on the ground, and saves it.</summary>
     public void SetStartWeapon(Item weapon)
     {
-        lock (_lock) _startWeapon = weapon;
+        lock (_lock)
+        {
+            _startWeapon = weapon;
+            Interlocked.Increment(ref _mutations);
+        }
         Persist();
     }
 
@@ -153,6 +158,7 @@ public sealed partial class PlayerInventories
         {
             if (_startWeapon is null) return false;
             _startWeapon = null;
+            Interlocked.Increment(ref _mutations);
             return true;
         }
     }
@@ -163,6 +169,8 @@ public sealed partial class PlayerInventories
     long _mutations;
     (byte Row, InventoryItem Item)[]? _equipmentSnapshot;
     long _equipmentSnapshotMutation = -1;
+    IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)>? _socketedGemPlaces;
+    long _socketedGemPlacesMutation = -1;
 
     /// <summary>How many times the items' content changed: a reader that saw the count sees whether they changed. A charge
     /// count changed by <see cref="ChangeUnsaved"/> is not counted, not even when <see cref="SaveUnsaved()"/> writes it:
@@ -220,7 +228,6 @@ public sealed partial class PlayerInventories
                 _unsavedContent = false;   // counted here
                 Interlocked.Increment(ref _changes);
             }
-        Interlocked.Increment(ref _mutations);
         RefreshGemHosts(saveWeaponSet);
         if (_owner is not { } owner) return;
         Saves.Atomically(() =>
@@ -276,6 +283,7 @@ public sealed partial class PlayerInventories
             if (row == Cursor) _heldFrom = null;
             placed = new InventoryItem(_nextItemId++, x, y, item);
             (_items.TryGetValue(row, out var l) ? l : _items[row] = []).Add(placed);
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return placed;
@@ -288,6 +296,7 @@ public sealed partial class PlayerInventories
         {
             if (row == Cursor) _heldFrom = null;
             (_items.TryGetValue(row, out var l) ? l : _items[row] = []).Add(item);
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return item;
@@ -307,6 +316,7 @@ public sealed partial class PlayerInventories
             int at = list.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
             updated = list[at] = list[at] with { Item = list[at].Item with { Note = normalized } };
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return updated;
@@ -572,6 +582,7 @@ public sealed partial class PlayerInventories
                     if (incoming is null) cursor.RemoveAt(0);
                     _heldFrom = null;
                 }
+                Interlocked.Increment(ref _mutations);
                 return new(row, filled, held, null, Merged: true, rest, fromRow);
             }
             if (amount < held.Item.StackSize)
@@ -581,6 +592,7 @@ public sealed partial class PlayerInventories
                 var single = new InventoryItem(_nextItemId++, (byte)x, (byte)y, held.Item with { StackSize = (ushort)amount });
                 items.Add(single);
                 var left = cursor[0] = held with { Item = held.Item with { StackSize = (ushort)(held.Item.StackSize - amount) } };
+                Interlocked.Increment(ref _mutations);
                 return new(row, single, held, null, Rest: left, FromRow: fromRow);
             }
             if (incoming is null) cursor.RemoveAt(0);
@@ -606,6 +618,7 @@ public sealed partial class PlayerInventories
             var placedItem = IsPermanentMercenaryRow(row) && held.Item.MercenaryLocked ? held.Item with { MercenaryLocked = false } : held.Item;
             var placed = incoming is null ? held with { X = (byte)x, Y = (byte)y, Item = placedItem } : new InventoryItem(_nextItemId++, (byte)x, (byte)y, placedItem);
             items.Add(placed);
+            Interlocked.Increment(ref _mutations);
             return new(row, placed, held, displaced, FromRow: fromRow, DestroyedId: destroyedId);
         }
     }
@@ -648,10 +661,12 @@ public sealed partial class PlayerInventories
         {
             if (mainRow is not (2 or 14) || ItemsIn(mainRow).Count > 0) return null;
             var off = ItemsIn((byte)(mainRow + 1));
-            if (off.Count == 0 || shapeOf(off[0].Item) is not { } s || !OneHand.Contains(s.Class)) return null;
+            if (off.Count == 0 || _offered.ContainsKey(off[0].Id)
+                || shapeOf(off[0].Item) is not { } s || !OneHand.Contains(s.Class)) return null;
             var moved = off[0] with { X = 0, Y = 0 };
             off.RemoveAt(0);
             ItemsIn(mainRow).Add(moved);
+            Interlocked.Increment(ref _mutations);
             return moved;
         }
     }
@@ -739,6 +754,7 @@ public sealed partial class PlayerInventories
                 return null;
             }
             var now = CommitSocketCursorLocked(cursor, held, old, splitStack, incoming: null, displacedId);
+            Interlocked.Increment(ref _mutations);
             result = (changed, held, now);
         }
         Persist();
@@ -763,10 +779,11 @@ public sealed partial class PlayerInventories
             if (preview) return (host, held, old is null ? null : new InventoryItem(0, 0, 0, old));
             if (transform?.Invoke(host.Item, held.Item, socket) is { } transformed)
                 changed = host with { Item = transformed };
+            uint? displacedId = !splitStack && old is not null ? newId() : null;
             items[at] = changed;
             _gemSourceLifetimes.RetireSocket(changed.Id, socket);
-            uint? displacedId = !splitStack && old is not null ? newId() : null;
             var now = CommitSocketCursorLocked(ItemsIn(Cursor), held, old, splitStack, incoming, displacedId);
+            Interlocked.Increment(ref _mutations);
             return (changed, held, now);
         }
     }
@@ -883,6 +900,7 @@ public sealed partial class PlayerInventories
             _heldFrom = null;
             var held = new InventoryItem(heldId, 0, 0, gem);
             cursor.Add(held);
+            Interlocked.Increment(ref _mutations);
             result = (changed, held);
         }
         Persist();
@@ -901,11 +919,13 @@ public sealed partial class PlayerInventories
             if (_offered.ContainsKey(itemId)) { why = "offered for sale"; return null; }
             if (!PrepareUnsocketLocked(items[at], socket, out var gem, out var changed, out why))
                 return null;
+            uint heldId = newId();
             items[at] = changed;
             _gemSourceLifetimes.RetireSocket(changed.Id, socket);
             _heldFrom = null;
-            var held = new InventoryItem(newId(), 0, 0, gem);
+            var held = new InventoryItem(heldId, 0, 0, gem);
             ItemsIn(Cursor).Add(held);
+            Interlocked.Increment(ref _mutations);
             return (changed, held);
         }
     }
@@ -945,16 +965,21 @@ public sealed partial class PlayerInventories
             int count = 0;
             foreach (byte row in ItemModStats.EquipmentRows)
                 if (_items.TryGetValue(row, out var items)) count += items.Count;
-            _equipmentSnapshotMutation = version;
             // A change in another row (flask charges, the backpack) keeps the array: readers remember their answers by it.
             // Compared in place, so such a change allocates nothing.
-            if (_equipmentSnapshot is { } known && known.Length == count && SameEquipmentLocked(known)) return known;
+            if (_equipmentSnapshot is { } known && known.Length == count && SameEquipmentLocked(known))
+            {
+                _equipmentSnapshotMutation = version;
+                return known;
+            }
             var snapshot = new (byte Row, InventoryItem Item)[count];
             int at = 0;
             foreach (byte row in ItemModStats.EquipmentRows)
                 if (_items.TryGetValue(row, out var items))
                     foreach (var item in items) snapshot[at++] = (row, item);
-            return _equipmentSnapshot = snapshot;
+            _equipmentSnapshot = snapshot;
+            _equipmentSnapshotMutation = version;
+            return snapshot;
         }
     }
 
@@ -1010,9 +1035,41 @@ public sealed partial class PlayerInventories
     public IReadOnlyList<(byte Row, uint ItemId, int Socket, Item Gem)> SocketedGemPlaces()
     {
         lock (_lock)
-            return [.. SocketedGemRows.SelectMany(r => (_items.TryGetValue(r, out var l) ? l : []).Select(i => (Row: r, Item: i)))
-                .SelectMany(x => x.Item.Item.Sockets.Select((s, socket) => (x.Row, x.Item.Id, socket, s.Gem, s.Colour)).Where(g => g.Colour is not (SocketColour.Abyss or SocketColour.Delve) && g.Gem is not null)
-                    .Select(g => (g.Row, g.Id, g.socket, g.Gem!)))];
+        {
+            long version = Interlocked.Read(ref _mutations);
+            if (_socketedGemPlaces is not null && _socketedGemPlacesMutation == version) return _socketedGemPlaces;
+            int count = 0;
+            foreach (byte row in SocketedGemRows)
+                if (_items.TryGetValue(row, out var list))
+                    foreach (var entry in list)
+                        foreach (var s in entry.Item.Sockets)
+                            if (s.Colour is not (SocketColour.Abyss or SocketColour.Delve) && s.Gem is not null)
+                                count++;
+            if (count == 0)
+            {
+                _socketedGemPlaces = ReadOnlyCollection<(byte Row, uint ItemId, int Socket, Item Gem)>.Empty;
+                _socketedGemPlacesMutation = version;
+                return _socketedGemPlaces;
+            }
+            var result = new (byte Row, uint ItemId, int Socket, Item Gem)[count];
+            int at = 0;
+            foreach (byte row in SocketedGemRows)
+                if (_items.TryGetValue(row, out var list))
+                    foreach (var entry in list)
+                    {
+                        var sockets = entry.Item.Sockets;
+                        for (int socket = 0; socket < sockets.Count; socket++)
+                        {
+                            var s = sockets[socket];
+                            if (s.Colour is not (SocketColour.Abyss or SocketColour.Delve) && s.Gem is not null)
+                                result[at++] = (row, entry.Id, socket, s.Gem);
+                        }
+                    }
+            var snapshot = Array.AsReadOnly(result);
+            _socketedGemPlaces = snapshot;
+            _socketedGemPlacesMutation = version;
+            return snapshot;
+        }
     }
 
     /// <summary>Whether any gem socketed in <see cref="GemExperienceRows"/> matches <paramref name="predicate"/>, without allocating.</summary>
@@ -1228,6 +1285,7 @@ public sealed partial class PlayerInventories
             if (row is not (MainInventory or ExpandedInventory) || !_items.TryGetValue(row, out var items)
                 || inputs.Any(i => _offered.ContainsKey(i.Id))) return null;
             added = CombineCells(items, inputs, result, ref _nextItemId);
+            if (added is not null) Interlocked.Increment(ref _mutations);
         }
         if (added is not null) Persist();
         return added;
@@ -1266,6 +1324,7 @@ public sealed partial class PlayerInventories
             removed = [.. list.Select(i => i.Id)];
             list.Clear();
             if (row == Cursor) _heldFrom = null;
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return removed;
@@ -1276,21 +1335,24 @@ public sealed partial class PlayerInventories
     public (IReadOnlyList<uint> RemovedIds, IReadOnlyList<InventoryItem> Added) ReplaceRow(byte row,
         IEnumerable<(byte X, byte Y, Item Item)> items)
     {
+        var replacement = items is IReadOnlyList<(byte X, byte Y, Item Item)> list0 ? list0 : [.. items];
         uint[] removed;
-        List<InventoryItem> added = [];
+        List<InventoryItem> added = new(replacement.Count);
         lock (_lock)
         {
             var list = ItemsIn(row);
             if (list.Any(i => _offered.ContainsKey(i.Id))) return ([], []);
             removed = [.. list.Select(i => i.Id)];
             list.Clear();
-            foreach (var (x, y, item) in items)
+            for (int i = 0; i < replacement.Count; i++)
             {
+                var (x, y, item) = replacement[i];
                 var placed = new InventoryItem(_nextItemId++, x, y, item);
                 list.Add(placed);
                 added.Add(placed);
             }
             if (row == Cursor) _heldFrom = null;
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return (removed, added);
@@ -1392,6 +1454,7 @@ public sealed partial class PlayerInventories
                     result = (from, placed, swapped, destBag, null);
                 }
             }
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return result;
@@ -1419,6 +1482,7 @@ public sealed partial class PlayerInventories
             sourceList.Remove(item);
             var placed = item with { X = at.X, Y = at.Y };
             ItemsIn(destBag).Add(placed);
+            Interlocked.Increment(ref _mutations);
             result = (destBag, placed);
         }
         Persist();
@@ -1502,6 +1566,14 @@ public sealed partial class PlayerInventories
     public byte WeaponSet { get; private set; }
     const string WeaponSetSaveKey = "inventory.weaponSet";
 
+    public bool HasOfferedWeapon()
+    {
+        lock (_lock)
+            return _offered.Count != 0 && (Reserved(Weapon1) || Reserved(Offhand1) || Reserved(Weapon2) || Reserved(Offhand2));
+
+        bool Reserved(byte row) => _items.TryGetValue(row, out var list) && list.Any(i => _offered.ContainsKey(i.Id));
+    }
+
     /// <summary>The weapon swap: the hands' rows (Weapon1, Offhand1) and the other set's (Weapon2, Offhand2, rows 14, 15)
     /// trade their items, keeping ids and cells, as the client shows the active set in the hands' rows. Saved.</summary>
     public void SwapWeaponSets() => SwapWeaponSetsCore(null);
@@ -1518,7 +1590,7 @@ public sealed partial class PlayerInventories
             lock (_lock)
             {
                 byte desiredSet = requestedSet ?? (byte)(WeaponSet ^ 1);
-                if (desiredSet == WeaponSet) return;
+                if (desiredSet == WeaponSet || HasOfferedWeapon()) return;
                 foreach (var (hand, other) in new[] { (Weapon1, Weapon2), (Offhand1, Offhand2) })
                 {
                     var inHand = _items.TryGetValue(hand, out var a) ? a : [];
@@ -1527,8 +1599,8 @@ public sealed partial class PlayerInventories
                     _items[other] = inHand;
                 }
                 WeaponSet = desiredSet;
-                // The rows changed here, before Persist counts the mutation: a snapshot taken in between must not be
-                // kept under the old count (it would serve the other weapon set's items until the next mutation).
+                // Count the mutation before releasing _lock so no snapshot taken in between is cached under the old
+                // version (otherwise it would serve the other weapon set's items until the next mutation).
                 Interlocked.Increment(ref _mutations);
             }
             Persist(saveWeaponSet: true);
@@ -1595,6 +1667,7 @@ public sealed partial class PlayerInventories
             _heldFrom = (row, stack.X, stack.Y);
             var held = new InventoryItem(_nextItemId++, 0, 0, stack.Item with { StackSize = (ushort)amount });
             cursor.Add(held);
+            Interlocked.Increment(ref _mutations);
             return (items[at], held);
         }
     }
@@ -1619,9 +1692,10 @@ public sealed partial class PlayerInventories
             var items = ItemsIn(row);
             int at = items.FindIndex(i => i.Id == itemId);
             if (at < 0) return null;
+            var updated = change(items[at].Item);
+            result = items[at] = items[at] with { Id = _nextItemId++, Item = updated };
             Interlocked.Increment(ref _mutations);
             if (GemExperienceRows.Contains(row)) GemContentChanged();
-            result = items[at] = items[at] with { Id = _nextItemId++, Item = change(items[at].Item) };
         }
         Persist();
         return result;
@@ -1682,6 +1756,7 @@ public sealed partial class PlayerInventories
             for (int i = 0; i < items.Count; i++)
                 if (!items[i].Item.Identified && !items[i].Item.Stolen && !_offered.ContainsKey(items[i].Id) && items[i].Item.Components.Contains("Mods"))
                     identified.Add(items[i] = items[i] with { Item = items[i].Item with { Identified = true } });
+            if (identified.Count > 0) Interlocked.Increment(ref _mutations);
         }
         if (identified.Count > 0) Persist();
         return identified;
@@ -1700,6 +1775,7 @@ public sealed partial class PlayerInventories
             if (at < 0 || items[at].Item.Reservation is not null) return null;
             if (size <= 0) items.RemoveAt(at);
             else result = items[at] = items[at] with { Item = items[at].Item with { StackSize = (ushort)size } };
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return result;
@@ -1746,7 +1822,11 @@ public sealed partial class PlayerInventories
     public Stacking AddStacked(byte row, Item item, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit) limits)
     {
         Stacking result;
-        lock (_lock) result = StackInto(row, ItemsIn(row), item, shapeOf, limits.Limit, limits.FullLimit, ref _nextItemId);
+        lock (_lock)
+        {
+            result = StackInto(row, ItemsIn(row), item, shapeOf, limits.Limit, limits.FullLimit, ref _nextItemId);
+            if (result.Any) Interlocked.Increment(ref _mutations);
+        }
         if (result.Any) Persist();
         return result;
     }
@@ -1797,6 +1877,7 @@ public sealed partial class PlayerInventories
             {
                 foreach (var (row, grid) in grids) _items[row] = grid;
                 _nextItemId = next;
+                if (result.Values.Any(s => s.Any)) Interlocked.Increment(ref _mutations);
             }
         }
         if (!preview && result.Values.Any(s => s.Any)) Persist();
@@ -1976,6 +2057,7 @@ public sealed partial class PlayerInventories
                 outputs.Add(placed);
             }
             if (inputRow == Cursor || outputRow == Cursor) _heldFrom = null;
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return true;
@@ -2017,6 +2099,7 @@ public sealed partial class PlayerInventories
             if (!Equals(current, candidate) || current.Item.Reservation is not null) return null;
             list.RemoveAt(at);
             if (row == Cursor) _heldFrom = null;
+            Interlocked.Increment(ref _mutations);
             result = current;
         }
         Persist();
@@ -2047,6 +2130,7 @@ public sealed partial class PlayerInventories
             if (!includeReserved && it.Item.Reservation is not null) return null;
             l.RemoveAt(at);
             if (row == Cursor) _heldFrom = null;
+            Interlocked.Increment(ref _mutations);
             return it;
         }
     }
@@ -2083,6 +2167,7 @@ public sealed partial class PlayerInventories
                 list.RemoveAt(at);
                 result = new(null, true);
             }
+            Interlocked.Increment(ref _mutations);
         }
         Persist();
         return result;
@@ -2113,6 +2198,7 @@ public sealed partial class PlayerInventories
                 if (left is null) items.RemoveAt(i);
                 else items[i] = left;
             }
+            if (results.Count > 0) Interlocked.Increment(ref _mutations);
         }
         Persist();
         return results;
@@ -2150,6 +2236,7 @@ public sealed partial class PlayerInventories
                 if (take == s.Item.StackSize) { list.RemoveAt(at); removed.Add(s.Id); }
                 else { list[at] = s with { Item = s.Item with { StackSize = (ushort)(s.Item.StackSize - take) } }; changed.Add(list[at]); }
             }
+            if (removed.Count > 0 || changed.Count > 0) Interlocked.Increment(ref _mutations);
             payment = new(removed, changed);
         }
         Persist();
@@ -2173,8 +2260,8 @@ public sealed partial class PlayerInventories
     /// <summary>An inventory's contents changed (a new revision was taken for the client).</summary>
     public Action? Changed;
 
-    private static readonly ConcurrentDictionary<string, int> ClassRows = new(StringComparer.OrdinalIgnoreCase);
-    private static readonly ConcurrentDictionary<string, Guid> CharacterIds = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, int> ClassRows = new(Saves.SaveNames);
+    private static readonly ConcurrentDictionary<string, Guid> CharacterIds = new(Saves.SaveNames);
 
     /// <summary>The character's class (Characters.dat row) and immutable id, set when it connects before its items are
     /// first used. Cached per-name state belonging to a deleted or renamed character of the same name (missing save or a
@@ -2314,7 +2401,7 @@ public sealed partial class PlayerInventories
     /// Offers an item for sale at (x, y) of the offer window. An item in an inventory stays in its cell, as the greyed
     /// imprint; the held item goes back to the main inventory cell it was picked up from (or the first free one) and waits
     /// there the same way. Returns the row and the item where it waits, or null (nothing changes): it is not there, it is
-    /// offered already, or there is no room for the held item.
+    /// offered already, the offer cells are unavailable, or there is no room for the held item.
     /// </summary>
     public (byte Row, InventoryItem Item)? Offer(byte row, uint itemId, byte x, byte y, Func<Item, Shape?> shapeOf)
     {
@@ -2324,9 +2411,22 @@ public sealed partial class PlayerInventories
         {
             if (IsMercenaryRow(row) || _offered.ContainsKey(itemId) || ItemsIn(row).FirstOrDefault(i => i.Id == itemId) is not { } it
                 || it.Item.Stolen || it.Item.MercenaryLocked || it.Item.SkinTransferSource is not null || it.Item.Sockets.Any(s => s.Gem is not null)) return null;
+            // Both vendor sales and player trades use this grid. Check the actual offer coordinates before
+            // moving a held item back to its waiting cell, even for a client-selected placement.
+            var grid = NpcShops.Offer;
+            if (_offered.Count >= grid.Width * grid.Height || shapeOf(it.Item) is not { Width: > 0, Height: > 0 } shape
+                || x + shape.Width > grid.Width || y + shape.Height > grid.Height) return null;
+            if (_offered.Count > 0)
+                foreach (var items in _items.Values)
+                    foreach (var other in items)
+                    {
+                        if (!_offered.TryGetValue(other.Id, out var at)) continue;
+                        if (shapeOf(other.Item) is not { Width: > 0, Height: > 0 } occupied
+                            || at.X < x + shape.Width && x < at.X + occupied.Width
+                            && at.Y < y + shape.Height && y < at.Y + occupied.Height) return null;
+                    }
             if (row == Cursor)
             {
-                var shape = shapeOf(it.Item) ?? new(1, 1, "");
                 var main = ItemsIn(MainInventory);
                 bool FreeAt(byte cx, byte cy) => cx + shape.Width <= InstanceInventories.PlayerDefaults[MainInventory].Width
                     && cy + shape.Height <= InstanceInventories.PlayerDefaults[MainInventory].Height
@@ -2339,6 +2439,7 @@ public sealed partial class PlayerInventories
                 it = it with { X = at.X, Y = at.Y };
                 main.Add(it);
                 (row, moved) = (MainInventory, true);
+                Interlocked.Increment(ref _mutations);
             }
             _offered[itemId] = (x, y);
             result = (row, it);
@@ -2408,6 +2509,7 @@ public sealed partial class PlayerInventories
             _offered.Clear();
             _items[MainInventory] = after;
             _nextItemId = probe;
+            Interlocked.Increment(ref _mutations);
             var old = before.ToDictionary(i => i.Id);
             result = new([.. after.Where(i => old.TryGetValue(i.Id, out var previous) && previous != i)],
                 [.. after.Where(i => !old.ContainsKey(i.Id))], 0)
@@ -2453,7 +2555,8 @@ public sealed partial class PlayerInventories
 
     /// <summary>As <see cref="Exchange(IReadOnlyList{Item}, Func{Item, Shape?})"/> with per-item stack limits already
     /// resolved outside locks.</summary>
-    public Stacking? Exchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf, (int Limit, int FullLimit)[] limits) =>
+    public Stacking? Exchange(IReadOnlyList<Item> received, Func<Item, Shape?> shapeOf,
+        (int Limit, int FullLimit)[]? limits) =>
         Receive(received, shapeOf, trade: true, limits);
 
     /// <summary>Stack the entire batch in the main inventory, or change nothing. Offered items stay reserved.</summary>
@@ -2492,6 +2595,7 @@ public sealed partial class PlayerInventories
             }
             _items[MainInventory] = after;
             _nextItemId = probe;
+            Interlocked.Increment(ref _mutations);
             var old = before.ToDictionary(i => i.Id);
             result = new([.. after.Where(i => old.TryGetValue(i.Id, out var previous) && previous != i)],
                 [.. after.Where(i => !old.ContainsKey(i.Id))], 0)

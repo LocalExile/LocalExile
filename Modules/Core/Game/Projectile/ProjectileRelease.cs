@@ -186,8 +186,8 @@ public static partial class Game
         // Vaal Lightning Arrow uses the native barrage stat for its own redirecting volley.
         // A Barrage fits its whole volley in the attack time, so its count is settled here: arrows gained later wait.
         int minionArrows = attack ? MinionArrowsFor(player, gem.Effect) : 0;
-        int barrageArrows = attack ? BowArrowsFor(player, gem.Effect) + minionArrows : 0;
-        int arrowGains = ChargesOf(player).BowArrowsGains;
+        var (bowArrows, arrowGains) = attack ? BowVolleyFor(player, gem.Effect) : default;
+        int barrageArrows = bowArrows + minionArrows;
         int barrageCount = attack && !nativeBarrage && effect != VaalLightningArrowEffect
             ? BarrageSupportCount(player, skillId, gem.Effect, barrageArrows) : 0;
         // On a lockstep client every action the server starts is one the client runs: a Move started before the release
@@ -199,15 +199,29 @@ public static partial class Game
         // From the swing's start when it began before now (a lockstep walk-up's goal frame, CastGemSkill's swingAt).
         double acceptedAt = swingAt ?? AreaTime(player);
         // A Spectral Throw's own weapon leaves on the client's swing (SpectralThrowRelease), without the server-object lead.
-        double attackSeconds = attack ? SupportedAttackSeconds(player, skillId, sequence) : 0;
+        var shieldWeapon = attack ? ShieldWeapon(player, skillId) : null;
+        double attackSeconds = !attack ? 0
+            : shieldWeapon is not null ? SupportedOffHandAttackSeconds(player, skillId, shieldWeapon)
+            : SupportedAttackSeconds(player, skillId, sequence);
         double? thrown = attack && (GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect) || IsSpectralHelix(effect))
-            ? SpectralThrowRelease.Delay(player, Environment.GetEnvironmentVariable("Game_PLAYER_AO")
-                ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject, AnimationWeaponProfileFor(player),
+            ? SpectralThrowRelease.Delay(player, PlayerAnimatedObject(player), AnimationWeaponProfileFor(player),
                 attackSeconds)
             : null;
+        double? shieldContact = null;
+        if (shieldWeapon is not null
+            && LockstepActionClip(player, SkillsFor(player), PlayerAnimatedObject(player),
+                AnimationWeaponProfileFor(player), gem.Effect, sequence: 0, attackSeconds)
+                is { ContactMs: int contactMs and >= 0, LengthMs: > 0 } shieldClip
+            && (shieldClip.BudgetSeconds is not double budget || (double.IsFinite(budget) && budget > 0)))
+        {
+            double played = DefaultAttackClip.PlayedAt(
+                contactMs, shieldClip.LengthMs, shieldClip.BudgetSeconds, attackSeconds);
+            if (double.IsFinite(played) && played >= 0)
+                shieldContact = Math.Min(played, attackSeconds);
+        }
         double delay = thrown is { } swing ? swing
-            : attack ? AttackReleaseDelay(AttackContactDelay(player, attackSeconds, false))
-            : cast.Value / 1000d * Animations.SpellRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            : attack ? AttackReleaseDelay(shieldContact ?? AttackContactDelay(player, attackSeconds, false))
+            : cast.Value / 1000d * Animations.SpellRelease(VisualClassFor(player).AnimatedObject);
         int epoch = player.ProjectileEpoch;
         VaalUseReservation? payment = null;
         if (SkillsFor(player).VaalBudget(gem.Effect, gem.Level) is not null)
@@ -316,7 +330,7 @@ public static partial class Game
             if (player.VaalUse is not { Executed: true } paid || paid.Skill != skillId || paid.Effect != gem.Effect)
                 return Task.CompletedTask;
             var own = SupportedSkill(player, skillId).Stats;
-            int count = GolemStat(own, Stat.BaseNumberOfProjectilesInSpiralNova);
+            int count = Math.Min(256, GolemStat(own, Stat.BaseNumberOfProjectilesInSpiralNova));
             int span = GolemStat(own, Stat.ProjectileSpiralNovaTimeMs);
             int degrees = GolemStat(own, Stat.ProjectileSpiralNovaAngle);
             // Capture once at the cast contact. Walking after release cannot interrupt a paid spiral.
@@ -325,9 +339,9 @@ public static partial class Game
             bool SpiralCurrent() => !convertedToSplit && session.Active && player.PlayerLife > 0
                 && (captured is null ? Valid() && VaalAdmissionCurrent(player, paid)
                     : RetainedVaalPaymentCurrent(player, paid, skillId, gem.Effect));
-            for (int i = 0; i < count; i++)
+            void Release(int index)
             {
-                double turn = i / (double)count;
+                double turn = index / (double)count;
                 session.Schedule(ProjectileRuntime.Time(acceptedAt + delay + turn * span / 1000d), SpiralCurrent, () =>
                     {
                         if (captured is null)
@@ -336,15 +350,20 @@ public static partial class Game
                                 + GolemStat(own, Stat.ModifiersToNumberOfProjectilesInsteadApplyToSplitting) != 0;
                             captured = CaptureGemProjectile(player, session, skillId, gem, aim, criticalRoll, sequence,
                                 sacrifice: sacrifice, reoccurrenceMore: paid.PactDamageMore);
+                            // Added projectiles lengthen the spiral at the same pace; each release stays a single one.
+                            int total = Math.Min(256, count + Math.Max(0, captured.Profile.Count - 1));
                             captured = captured with { Profile = captured.Profile with
                             {
+                                Count = 1,
                                 ContactCells = SkillsFor(player).ProjectileContactCells(captured.Profile.Id) ?? 3,
                             }};
+                            for (int extra = count; extra < total; extra++) Release(extra);
                         }
                         var direction = (captured.Aim - captured.Origin).Unit.Rotate(turn * degrees * Math.PI / 180);
                         return captured with { Aim = captured.Origin + direction * captured.Profile.Range };
                     });
             }
+            for (int i = 0; i < count; i++) Release(i);
             return Task.CompletedTask;
         }
         if (effect == VaalSplitArrowEffect)
@@ -554,7 +573,9 @@ public static partial class Game
             return use;
         if (SkillsFor(player).EffectId(gem.Effect) is not ("Spark" or "SparkAltX" or "SparkAltY" or "VaalSpark" or "Twister")) return use;
         // The client's life is the skill record's skill_effect_duration, in whole milliseconds.
-        double life = Math.Round(1000 * SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own)) / 1000;
+        var lifeKinds = SkillsFor(player).EffectId(gem.Effect) == "VaalSpark"
+            ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None;
+        double life = Math.Round(1000 * SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own, lifeKinds)) / 1000;
         int randomDuration = Get(Stat.SparkRandomDurationPct);
         var sparkOrigin = use.Emitter.Id == player.Id
             ? ProjectileSession.Vector(player.Walk.Position(session.Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond))
@@ -586,6 +607,10 @@ public static partial class Game
             LegLeash = leash ? 150 : 0,
         };
 
+    static double ClientDrawnRange(Func<uint, int> get) =>
+        get(Stat.ProjectileMaximumRangeOverride) is > 0 and var maximum ? maximum
+            : get(Stat.ReclaimedMalevolenceNotableAbyssSearching) != 0 ? 50 : 150;
+
     // What a projectile the client draws itself takes from the client's own rules, so a hit lands where it is drawn:
     // its range (slot 0x600, 0x141ba8d60: projectile_maximum_range_override, else 50 with the Reclaimed Malevolence
     // notable, else 150 cells; a return, 0x141bb5570, flies back to the caster's cell and that range on), its object
@@ -594,8 +619,7 @@ public static partial class Game
     public static ProjectileProfile ClientDrawnProfile(Player player, ProjectileProfile profile, Func<uint, int> get,
         ushort sequence, ProjectileVector aim, uint repeatsLeft = 0, uint? emitter = null)
     {
-        double range = get(Stat.ProjectileMaximumRangeOverride) is > 0 and var maximum ? maximum
-            : get(Stat.ReclaimedMalevolenceNotableAbyssSearching) != 0 ? 50 : 150;
+        double range = ClientDrawnRange(get);
         profile = profile with
         {
             Range = range,
@@ -674,7 +698,8 @@ public static partial class Game
         // equipment/requirements/support walk for every field while holding the combat lock.
         using var snapshot = new PlayerStatScope(player, fresh: true);
         var playerStats = CharacterPlayerStats(player);
-        var actualCaster = totem is not null || placedMine.HasValue ? TotemCasterStats(playerStats) : null;
+        var actualCaster = totem is not null ? TotemCasterStats(playerStats)
+            : placedMine.HasValue ? PlacedCasterStats(playerStats) : null;
         var admittedGem = capturedSkill ?? SupportedSkill(player, skillId);
         bool projectileDamage = admittedGem.WildStrikeFollowupElement is null or DamageType.Cold;
         var own = projectileDamage ? ProjectileAilmentStats(playerStats, admittedGem.Stats) : admittedGem.Stats;
@@ -736,13 +761,14 @@ public static partial class Game
         int frostBladesSpeed = IsFrostBlades(gem.Effect) ? Get(Stat.FrostBladesProjectileSpeedPlusPct) : 0;
         int ProjectileSkillSpeed(uint key) => key == Stat.BaseProjectileSpeedPlusPct
             ? ActorScale.Saturate((long)Own(key) + frostBladesSpeed) : Own(key);
+        bool firesArrows = FiresArrows(gem.Effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows));
         double speed = effect == "BallLightningAltX"
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * OrbitingBallLightningSpeedPercent(Player, Own))
             : GatewayProjectileSkillProfiles.IsSelfThrownSpectralWeapon(effect)
             ? ProjectileSpeed.SpeedOverride(speedOverride)
                 ?? baseSpeed * .092f * (1 + .01f * SpectralThrowSpeedPercent(Player, Own))
-            : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, ProjectileSkillSpeed, speedOverride);
+            : ProjectileSpeed.CellsPerSecond(baseSpeed, Player, ProjectileSkillSpeed, speedOverride, firesArrows);
         bool forbiddenRite = GatewayProjectileSkillProfiles.IsForbiddenRite(SkillsFor(player).EffectId(gem.Effect));
         if (forbiddenRite) speed *= Math.Max(.01, 1 + Get(Stat.ForbiddenRiteProjectileSpeedPlusPct) / 100d);
         bool frostbolt = effect is "FrostBolt" or "FrostBoltAltX" or "FrostBoltAltY" or "FrostBoltRoyale";
@@ -751,7 +777,6 @@ public static partial class Game
             speed *= ProjectileSpeed.FrostboltFinalMultiplier(frostboltSpeedFinal);
         if (!double.IsFinite(speed) || speed <= 0)
             throw new InvalidOperationException("Projectile release requires a finite positive speed.");
-        bool firesArrows = FiresArrows(gem.Effect, Get(Stat.MainHandWeaponType), Get(Stat.SkillCanFireArrows));
         var profile = definition.Parameters.Resolve(Get, speed, firesArrows);
         var concoction = IsConcoction(effect) && totem is null && from is null && !fromMirage
             ? SpendConcoctionFlasks(session, effect!, profile.Count, Get)
@@ -780,7 +805,7 @@ public static partial class Game
         // Arrow's clip) has attack1_bow's contact and position. Released at the feet 1.5 cells ahead, the arrow showed up
         // inside the body at the ground instead of at the bow.
         var release = spell ? null : Animations.AttackContactPoint(
-            Environment.GetEnvironmentVariable("Game_PLAYER_AO") ?? SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject,
+            PlayerAnimatedObject(player),
             AnimationWeaponProfileFor(player));
         // 3.29.3c client spawn forward offset (0x141ba7840 -> 0x141ba7c30): 30 world units (~2.76 cells) unless
         // projectile_uses_contact_position, projectile_firing_forward_distance_override, or projectiles_not_offset applies.

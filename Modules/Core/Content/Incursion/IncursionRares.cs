@@ -7,41 +7,8 @@ namespace GameServer.Modules.Incursion;
 /// the normal rare generator so its prefix/suffix counts and exclusions include the Temple mod.</summary>
 static class IncursionRares
 {
-    // [ESTIMATE] Mods declares the architect and affix but not the reward base or its weight.
-    // Use compatible item classes, equal family weights, and the usual level weighting within a class.
-    sealed record Family(string? Room, uint BossChance, (string Class, string Mod)[] Choices);
-    static readonly Family[] Families =
-    [
-        new("BossFire", Stat.MapIncursionBossChanceToDropFireItemPct,
-        [
-            ("Gloves", "FireResistEnhancedModAilments"),
-            ("Gloves", "ColdResistEnhancedModAilments__"),
-            ("Gloves", "LightningResistEnhancedModAilments"),
-        ]),
-        new("BossLightning", Stat.MapIncursionBossChanceToDropLightningItemPct,
-        [
-            ("Ring", "IncreasedManaEnhancedModCost"),
-            ("Amulet", "IncreasedManaEnhancedModRegen"),
-        ]),
-        new("BossMinion", Stat.MapIncursionBossChanceToDropMinionItemPct,
-        [
-            ("Wand", "MinionDamageOnWeaponEnhancedMod__"),
-            ("Helmet", "LocalIncreaseSocketedMinionGemLevelEnhancedMod"),
-        ]),
-        new("Healing", Stat.MapIncursionBossChanceToDropHealingItemPct,
-        [
-            ("Body Armour", "IncreasedLifeEnhancedBodyMod___"),
-            ("Amulet", "IncreasedLifeEnhancedMod"),
-        ]),
-        new("Trap", 0,
-        [
-            ("Boots", "MovementVelocityEnhancedModSpeed"),
-            ("Boots", "MovementVelocityEnhancedModDodge_"),
-            ("Boots", "MovementVelocityEnhancedModSpellDodge_"),
-        ]),
-        new("Poison", 0, [("Wand", "SpellDamageOnWeaponEnhancedMod"), ("Staff", "SpellDamageOnTwoHandWeaponEnhancedMod")]),
-        new(null, 0, [("Ring", "AddedFireDamageEnhancedMod"), ("Ring", "AddedColdDamageEnhancedMod"), ("Ring", "AddedLightningDamageEnhancedMod")]),
-    ];
+    // The families and their choices are the Gateway's, so the crafter's catalogue lists what drops here.
+    static IReadOnlyList<IncursionItems.Family> Families => IncursionItems.Families;
 
     public static void Architect(DropRoll roll, int level)
     {
@@ -51,7 +18,7 @@ static class IncursionRares
         if (count <= 0 && chance <= 0) return;
         var rng = AreaRng(roll.Player);
         if (chance > 0 && rng.Next(100) < chance) count++;
-        for (int i = 0; i < count; i++) Add(roll, level, Families[rng.Next(Families.Length)], rng);
+        for (int i = 0; i < count; i++) Add(roll, level, Families[rng.Next(Families.Count)], rng);
     }
 
     public static void Omnitect(DropRoll roll, MapDevice.Run run)
@@ -85,16 +52,16 @@ static class IncursionRares
         int rares = rng.Next(2, 4);
         for (int i = includeMagic ? 0 : 1; i <= rares; i++)
         {
-            var (itemClass, id) = choices[rng.Next(choices.Length)];
+            var (itemClass, id) = choices[rng.Next(choices.Count)];
             var rarity = i == 0 ? ItemRarity.Magic : ItemRarity.Rare;
             if (Create(ItemsFor(player), RollsFor(player), itemClass, id, level, rng, rarity) is { } item)
                 yield return item;
         }
     }
 
-    static void Add(DropRoll roll, int level, Family family, Random rng)
+    static void Add(DropRoll roll, int level, IncursionItems.Family family, Random rng)
     {
-        var (itemClass, id) = family.Choices[rng.Next(family.Choices.Length)];
+        var (itemClass, id) = family.Choices[rng.Next(family.Choices.Count)];
         if (Create(ItemsFor(roll.Player), RollsFor(roll.Player), itemClass, id, level, rng) is { } rare)
             roll.Made.Add(rare);
     }

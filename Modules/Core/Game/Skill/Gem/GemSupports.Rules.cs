@@ -78,16 +78,18 @@ public static partial class Game
                 || g.EffectId == FeastOfFleshEffect || IsItemWalkOrUtilityTriggerEffect(g.EffectId)
                 || IsDeepwaterItemSkillEffect(g.EffectId)
                 || IsCrucibleWeaponTriggerEffect(g.EffectId)
-                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect)
+                || g.EffectId is UniqueMirageWarriorsEffect or ManifestDancingDervishesEffect or DeathAuraEffect)
             && LeagueFor(player).Rules.AllowsGemEffect(g.EffectId)
             && (EffectRules.Enabled && RuleTriggeredGrant(player, g) || ItemEffectRules.Enabled && ItemEffectRules.For(player).Marks(SkillsFor(player), g).Length != 0
                 || IsQueensHungerOffering(g) || IsMoonbenderGrant(g) || IsStormCascadeGrant(g) || IsConsecrateGrant(g)
-                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect || IsDashEffect(g.EffectId)
+                || g.EffectId is UnhingeEffect or MadnessEffect or FocusEffect or IllusoryWarpEffect or IcestormEffect
+                    or DeathAuraEffect || IsDashEffect(g.EffectId)
                 || SkillsFor(player).IsWarcry(g.Effect)
                 || IsSummonBeastialCompanionEffect(g.EffectId) || g.EffectId == TwisterEffect || g.EffectId == CatStealthCryEffect
                 || g.EffectId is SnipeEffect or SpiritBurstEffect or FoulgraspEffect or PrismaticBurstEffect or HextoadEffect
                     or BreachHandTrapEffect
                     or AvengingFlameEffect or SummonSacredWispEffect or ShockwaveEffect or VoidShockwaveEffect
+                    or DoomBlastEffect or RoyaleDoomBlastEffect
                     or GoreShockwaveEffect or HydrosphereTriggeredEffect or TornadoTriggeredEffect or JunBloodRageEffect or JorrhastAnimateWeaponEffect
                     or RainOfArrowsTriggeredEffect or ToxicRainTriggeredEffect
                     or VoidShotEffect or TentacleSmashEffect or GlimpseOfEternityEffect or ElementalWardingEffect or FieryImpactEffect
@@ -1098,7 +1100,9 @@ public static partial class Game
     public static int RangedAttackRepeats(Player player, ushort skillId)
     {
         var playerStats = CharacterPlayerStats(player);
-        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0 && SelfAttackRepeats(playerStats) == 0) return 0;
+        if (playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount) <= 0
+            && playerStats.GetValueOrDefault(Stat.SkillRepeatCount) <= 0
+            && SelfAttackRepeats(playerStats) == 0) return 0;
         var gem = SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         return skills.IsMelee(gem.Effect) ? 0 : AttackRepeatCount(skills, gem, playerStats);
@@ -1112,31 +1116,43 @@ public static partial class Game
         stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0 || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
             ? 0 : Math.Clamp(stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount), 0, 4);
 
+    static int DefaultRangedAttackRepeats(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.DisableAttackRepeats) != 0
+            || stats.GetValueOrDefault(Stat.DisableSkillRepeats) != 0
+            ? 0
+            : (int)Math.Clamp((long)Math.Max(0, stats.GetValueOrDefault(Stat.AttacksYouUseYourselfRepeatCount))
+                + Math.Max(0, stats.GetValueOrDefault(Stat.SkillRepeatCount)), 0, 4);
+
     static int AttackRepeatCount(SkillCatalog skills, SupportedGem gem, IReadOnlyDictionary<uint, int> playerStats)
     {
-        int Combined(uint key) => gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
+        long Combined(uint key) => (long)gem.Stats.GetValueOrDefault(key) + playerStats.GetValueOrDefault(key);
         int repeats = Math.Max(0, playerStats.GetValueOrDefault(Stat.NonTravelAttackSkillRepeatCount));
+        int genericRepeats = !skills.IsVaal(gem.Effect) && !skills.IsInstant(gem.Effect)
+            ? Math.Max(0, playerStats.GetValueOrDefault(Stat.SkillRepeatCount)) : 0;
         bool melee = skills.IsMelee(gem.Effect);
         int self = SelfAttackRepeats(playerStats);
-        if (!melee && repeats == 0 && self == 0) return 0;
+        if (!melee && repeats == 0 && genericRepeats == 0 && self == 0) return 0;
         if (!skills.IsAttack(gem.Effect) || skills.IsChannelled(gem.Effect)
             || Combined(Stat.DisableAttackRepeats) != 0 || Combined(Stat.DisableSkillRepeats) != 0) return 0;
-        if (skills.IsTravel(gem.Effect)) repeats = 0;
+        if (gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0 || PlacedKind(gem) is not { Trap: false, Mine: false })
+            return 0;
+        if (skills.IsTravel(gem.Effect)) { repeats = 0; genericRepeats = 0; }
         string? effect = skills.EffectId(gem.Effect);
         if (melee)
         {
             if (effect is "VaalSweep" or VaalReaveEffect)
                 return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseAttackRepeatCount), 0, 64);
-            return Math.Clamp(gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats, 0, 4);
+            return (int)Math.Clamp((long)gem.Stats.GetValueOrDefault(Stat.BaseMeleeAttackRepeatCount) + repeats
+                + genericRepeats, 0, 4);
         }
-        if (!skills.IsVaal(gem.Effect)) repeats += self;
-        if (repeats == 0 || !UsesProjectileRuntime(gem.Effect)
-            || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0
-            || PlacedKind(gem) is not { Trap: false, Mine: false }) return 0;
+        long total = repeats;
+        if (!skills.IsVaal(gem.Effect)) total += (long)self + genericRepeats;
+        if (total == 0 || !UsesProjectileRuntime(gem.Effect)
+            || IsBarrageGem(effect) || ArrowRain(effect) || effect == VaalVenomGyreEffect) return 0;
         // shortcut: a release spends a concoction's flask charges and a steel skill's shards (CaptureGemProjectile), so
         // these keep one release until a repeat's spending is checked live.
         if (IsConcoction(effect) || gem.Stats.GetValueOrDefault(global::Stat.SteelAmmoConsumedPerUse) > 0) return 0;
-        return Math.Clamp(repeats, 0, 4);
+        return (int)Math.Clamp(total, 0, 4);
     }
 
     // A ranged repeat has no Multistrike stage bonus; only Fatal Flourish's final-repeat more.
@@ -1234,15 +1250,18 @@ public static partial class Game
         InflictHallowingFlameLocked(player, m, playerStats, skill, now, seconds, actor);
     }
 
+    /// <summary>The flame owner a player's traps and mines share, so their flames count against one cap.</summary>
+    const uint PlacedFlameActor = uint.MaxValue;
+
     /// <summary>The Supreme Truth (local_inflict_hallowing_flame_on_hit) on a non-melee attack hit (the melee path
     /// combines it with Hallow Support and Marshal of Divinity in HallowOnMeleeHit). On-hit can land on a killing hit,
     /// like Hallow Support's.</summary>
     static void HallowOnWeaponHitLocked(Player player, SpawnedMonster m, IReadOnlyDictionary<uint, int>? skill, double now,
-        IReadOnlyDictionary<uint, int> playerStats)
+        IReadOnlyDictionary<uint, int> playerStats, uint? actor = null)
     {
         if (skill is null || skill.GetValueOrDefault(Stat.LocalInflictHallowingFlameOnHit) == 0
             || m is not { Hostile: true, Invulnerable: false }) return;
-        InflictHallowingFlameLocked(player, m, playerStats, skill, now);
+        InflictHallowingFlameLocked(player, m, playerStats, skill, now, actor: actor);
     }
 
     static readonly string[] s_hallowingFlameAddedFirePctInputs = ["magnitude_pct"];
@@ -1460,7 +1479,8 @@ public static partial class Game
         var gem = source ?? SupportedSkill(player, skillId);
         var skills = SkillsFor(player);
         var profile = WeaponProfileFor(player);
-        bool unarmedMelee = offHand is null && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);
+        bool unarmedMelee = (offHand is null || !WeaponAttributeDamage.Armed(offHand))
+            && profile.Unarmed && skills.IsMelee(gem.Effect) && !skills.RequiresShield(gem.Effect);
         if (Stat.AttackSpeedPlusPct is var raw && Stat.MainHandAttackSpeedPlusPct is var final)
         {
             double factor = 1 + InherentAttackSpeedMore(profile, Get) / 100d;
@@ -1551,6 +1571,9 @@ public static partial class Game
         }
         double more = Supports.AttackSpeedMultiplier(gem.Effect, gem.Level)
             * Math.Max(.01, 1 + Get(Stat.EssenceSupportAttackAndCastSpeedPlusPctFinal) / 100d)
+            * Math.Max(.01, 1 + Get(Stat.EchoingShrineAttackSpeedPlusPctFinal) / 100d)
+            // Covered in Spiders is on the player: an attack totem (the proxy) keeps its speed.
+            * (proxy ? 1.0 : Math.Max(.01, 1 + Get(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) / 100d))
             * Math.Max(.01, 1 + Get(Stat.SupportMeleePhysicalDamageAttackSpeedPlusPctFinal) / 100.0)
             * Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100.0)
             // Pulverise: "15% less Attack Speed".
@@ -1758,6 +1781,7 @@ public static partial class Game
         public int BurningWeaponMeleeBonus { get; init; }
         public HitIncreases WeaponTypedIncreases { get; init; }
         public IReadOnlyDictionary<uint, int>? WeaponStats { get; init; }
+        public string? WeaponClass { get; init; }
         public bool Armed { get; init; }
         public bool Claw { get; init; }
         public bool Dead { get; init; }
@@ -1875,6 +1899,14 @@ public static partial class Game
             caster = copy;
         }
         IReadOnlyDictionary<uint, int> casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        // Covered in Spiders is on the player: a totem skill's hit and ailments take none of its less damage.
+        if (casterReads.GetValueOrDefault(Stat.CoveredInSpidersDamagePlusPctFinal) != 0
+            && (totem || gem.Stats.GetValueOrDefault(Stat.IsTotem) != 0))
+        {
+            caster = new(caster);
+            caster.Remove(Stat.CoveredInSpidersDamagePlusPctFinal);
+            casterReads = tracker is null ? caster : new TrackedStatMap(caster, tracker);
+        }
         var skills = SkillsFor(player);
         bool iceShot = GatewayProjectileSkillProfiles.IsIceShot(skills.EffectId(gem.Effect));
         int manaPool = ManaCostPool(player, gem);
@@ -2308,6 +2340,7 @@ public static partial class Game
                     && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0,
             WeaponTypedIncreases = attackWeapon is null || secondary ? default : WeaponTypeDamage.Of(attackWeapon, Get, meleeWeaponHit),
             WeaponStats = secondary ? null : attackWeapon?.LocalSources,
+            WeaponClass = secondary ? null : attackWeapon?.ItemClass,
             BurningWeaponMeleeModifier = burningWeaponModifier,
             BurningWeaponMeleeBonus = BurningWeaponMeleeBonusAt(player, burningWeaponModifier),
             Armed = attackWeapon is not null && !secondary && WeaponAttributeDamage.Armed(attackWeapon),
@@ -2523,8 +2556,13 @@ public static partial class Game
                     basis = ActorScale.Saturate((long)basis + (shield.EnergyShield / 10) * (long)per10);
             }
             else
+            {
                 basis = weapon.Unarmed && (!skills.IsMelee(gem.Effect) || skills.IsSpell(gem.Effect)) ? 0
                     : AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponCritical ?? weapon.Critical, Player);
+                if (weapon.Unarmed && weaponCritical is int offUnarmedBase
+                    && skills.IsMelee(gem.Effect) && !skills.IsSpell(gem.Effect))
+                    basis = ActorScale.Saturate((long)basis + offUnarmedBase);
+            }
             if (Own(Stat.AdditionalCriticalStrikeChancePermyriadWhileAffectedByElusive) is int elusiveBase and not 0
                 && SkillDynamic.RecordBool(SkillDynamicKey.ElusiveActive, ElusiveFactor(player) > 0))
                 basis = ActorScale.Saturate((long)basis + elusiveBase);

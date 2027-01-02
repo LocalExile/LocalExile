@@ -25,10 +25,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Item mods: rarities, mod lists, magic and rare rolls, identification and their stats on the character.
   Battle royale mods (Id containing `Royale`) never roll.
   Docs: [13](../docs/protocol/13-items.md) §2a-§2c, [item crafter](../docs/dev/item-crafter.md).
+- Empty magic and rare Assembled Eyes from old saves load as ordinary Abyss jewels of the same level and rarity.
 - Item states: influences, split, synthesised, corrupted, mirrored, fractured, crafted and enchanted mods.
   The item crafter catalog also lists mods from the 3.29 crafting systems by source (Essence, Beastcrafting, Temple,
   Veiled, Delve, Synthesis, elevated influence, enchantments, map fragments …) and keeps unreferenced legacy rows
   flagged; it lists selectable uniques with modifiers, ranges, random pools and `/item_give` creates named uniques.
+  A unique that draws more random rows from a higher item level (Watcher's Eye: three aura modifiers from item level 86)
+  stays one entry, the item level decides; its roll pool exports `baseCount` and `highLevel`/`highLevelCount` so
+  Waypoint can show the rule, and a custom definition whose roll groups cannot be drawn or total over 1000 rows at some
+  item level is rejected.
   Docs: [13](../docs/protocol/13-items.md) §2f; [item crafter](../docs/dev/item-crafter.md).
 - Game content in world.db (#734), republished on `/reload`.
   Docs: [editable game data](../docs/dev/editable-game-data.md),
@@ -64,6 +69,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 ## Partly working
 
+- A monster variety's own positive flask charge bonus applies on its kill (Hyrri's Ambusher, `KaomArcherEmerge`:
+  +200% in the client's `MonsterFlaskRecoveryIncreaseKaomSummon`; the Elder guardians' minions +100% and +150%); not
+  checked with the client.
 - Monster drops check pickup sight and seek floor around blocked kills such as Doedre's cauldron.
 - Filled Coffins serialize the [NecropolisCorpse component](../docs/protocol/13-items.md#2-the-item-data).
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
@@ -92,7 +100,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
   divination buffs (incl. The Life Thief, Boon of Justice, Loyalty, 60 s The Doctor), degrading-speed flasks,
   Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks' own buff icons, and crit-taken /
-  unusable-flask charge rules); Oriath explosion parity remains open.
+  unusable-flask charge rules); Oriath's End and equipment kill explosions run secondary crits, ailments, ignite
+  proliferation, exposure, and stun/cull while preserving Inpulsa and Foulborn Berek's prohibitions.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 - The Druggery: the share of the stat of a flask's life recovery goes to the allies within 7.5 metres (other players,
   and the golems, summons and raised minions of both) instead of its user, over time, instant, as energy shield, and
@@ -374,6 +383,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   flags (`0x04`/`0x08`/`0x20`/`0x40`) + `0x00bf` Map Device blocked-rect, Unique `FlavourText` HASH16, `SkillGem`
   `+0x40`, `WorldItem` `InteractionAction = 1`, and Mageblood `0x0263` `0x04b3`.
 - Harvest `0x0276`, `0x0072` source cell, Tainted full sockets, Runegraft refund. [13](../docs/protocol/13-items.md)
+- A spent Shift-used currency cell rolls over: backpack, or a usable stash tab. [13](../docs/protocol/13-items.md)
 
 ## Not working yet
 

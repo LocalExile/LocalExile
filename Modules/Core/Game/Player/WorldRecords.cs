@@ -10,7 +10,8 @@ public static partial class Game
     internal sealed class WorldRecordBuilder(Player player, WorldAdmission? admission)
     {
         readonly List<OutputRecord> records = [];
-        bool UsesWorld => admission is not null && (player.Connection.LockstepClient || InAreaFrame(player));
+        public bool Direct { get; init; }
+        bool UsesWorld => admission is not null && (Direct || player.Connection.LockstepClient || InAreaFrame(player));
         public int Count => records.Count;
         public byte[] Bytes() => [.. records.SelectMany(r => r.CopyBytes())];
         public void Add(OutputBatch? batch) { if (batch is not null) records.AddRange(batch.Records); }
@@ -37,6 +38,7 @@ public static partial class Game
         {
             if (!UsesWorld) { Immediate(bytes, log); return; }
             var target = admission!.NewObject(id);
+            if (Direct) { records.Add(OutputRecord.Create(target, RecordOrder(bytes, id), bytes, log)); return; }
             bytes = bytes.ToArray();
             BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
             BinaryPrimitives.WriteUInt16BigEndian(bytes.AsSpan(10), 0);
@@ -46,11 +48,23 @@ public static partial class Game
         {
             var bytes = InstanceProtocol.RemoveObject(id);
             if (!UsesWorld) { Immediate(bytes, log); return; }
-            BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
-            records.Add(OutputRecord.Remove(player.Connection.WorldOutput.PublishedObject(id), WorldOrder.Last, bytes, log));
+            if (!Direct) BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
+            records.Add(OutputRecord.Remove(player.Connection.WorldOutput.PublishedObject(id), RecordOrder(bytes, id), bytes, log));
         }
-        public OutputBatch Build() => records.Count == 0 ? OutputBatch.Empty : UsesWorld ? new([.. records])
+        public OutputBatch Build() => records.Count == 0 ? OutputBatch.Empty : UsesWorld ? new([.. records]) { CombineDirect = Direct }
             : new(OutputRecord.Immediate([.. records.SelectMany(r => r.CopyBytes())]));
+    }
+
+    // Even when emitted outside an area frame, placed bodies live beyond this projection.
+    // Keep their typed births and removals through the predictive write so teardown can
+    // find the original lifetime if the owner stays here after a failed transfer.
+    static Task<bool> SendPlacedWorldBatch(Player player, IReadOnlyList<WorldObject> requires,
+        Func<WorldRecordBuilder, OutputBatch?> project)
+    {
+        if (player.Connection.LockstepClient || InAreaFrame(player) || QuestKillCommitOutput is not null)
+            return SendWorldBatch(player, requires, admission => project(new(player, admission)));
+        return Program.SendRecords(player, requires, admission => project(new(player, admission) { Direct = true }),
+            rules: Program.GameLogicOrNull as IWorldAdmissionRules);
     }
 
     public static Task<bool> SendWorldCreate(IPlayer player, uint id, byte[] bytes, string? log = null) =>
@@ -107,7 +121,7 @@ public static partial class Game
 
     // In the area's frame, with the connection's frames begun: a world record is the area's (Program.SendRecords puts it in
     // the frame every client of the area is written), whatever the client's network mode.
-    static bool InAreaFrame(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
+    internal static bool InAreaFrame(Player player) => player.Area.Owned && player.Connection.WorldOutput.Started;
 
     /// <summary>Runs a shared world send across <paramref name="members"/> without duplicating records in framed areas:
     /// when <see cref="Program.ViewOf"/> is null, framed members (<see cref="InAreaFrame"/>) share one <c>Only: null</c>
@@ -154,12 +168,9 @@ public static partial class Game
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
-            bool sent = false;
-            var viewer = Program.ViewOf.Value;
-            await SendImmediate(player, [], log, still, atGate: () =>
+            return await Program.TrySendDirectCreate(player, id, () =>
             {
-                if (create() is not { } bytes) return null;
-                sent = true;
+                if (create() is not { Length: > 0 } bytes) return null;
                 // A copy: the writer encrypts its buffer in place, and a producer that hands in the same array again would
                 // send ciphertext as a header (live 2026-11-17: a monster created twice sent 244 bytes of noise whose id
                 // read as 0xed68, and the client crashed).
@@ -170,35 +181,9 @@ public static partial class Game
                 if (wakeInBlob) created[18] |= 0x02;
                 byte[]? wakeBytes = wake && !wakeInBlob ? InstanceProtocol.EnterWakeZone(id) : null;
                 var after = afterCreation?.Invoke();
-                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                {
-                    player.Area.Objects.RecordDirect(id, created, AreaDelta.Kind.Create, player, log);
-                    if (wakeBytes is not null) player.Area.Objects.RecordDirect(id, wakeBytes, AreaDelta.Kind.World, player);
-                    if (after is not null)
-                        for (int i = 0; i < after.Count; i++)
-                            if (after[i] is { Length: > 0 } record)
-                                player.Area.Objects.RecordDirect(id, record, AreaDelta.Kind.World, player);
-                }
-                // The common flight has a create and a glide. Size the wire buffer once without
-                // enumerating every byte through SelectMany or changing the retained records.
-                int length = created.Length + (wakeBytes?.Length ?? 0);
-                if (after is not null)
-                    for (int i = 0; i < after.Count; i++) length = checked(length + after[i].Length);
-                if (length == created.Length) return created;
-                var packet = new byte[length];
-                created.CopyTo(packet, 0);
-                wakeBytes?.CopyTo(packet, created.Length);
-                int offset = created.Length + (wakeBytes?.Length ?? 0);
-                if (after is not null)
-                    for (int i = 0; i < after.Count; i++)
-                    {
-                        var record = after[i];
-                        record.CopyTo(packet, offset);
-                        offset += record.Length;
-                    }
-                return packet;
-            });
-            return sent;
+                if (after is not { Count: > 0 }) return wakeBytes is null ? [created] : [created, wakeBytes];
+                return wakeBytes is null ? [created, .. after] : [created, wakeBytes, .. after];
+            }, log, still);
         }
         // Reserve before any mutation exposes the actor to concurrent action producers.
         WorldObject? birth = QuestKillCommitOutput is null ? player.Connection.WorldOutput.NewObject(id) : null;
@@ -224,7 +209,8 @@ public static partial class Game
             return new([.. batch]);
         }, still, creates: reservations);
         // A producer may only start an action after the create's delimiter. No gameplay lock is held here.
-        return admitted && (!awaitBirth || QuestKillCommitOutput is not null || await player.Connection.WorldOutput.AwaitBirths([birth!]));
+        return admitted && (!awaitBirth || InAreaFrame(player) || QuestKillCommitOutput is not null
+            || await player.Connection.WorldOutput.AwaitBirths([birth!]));
     }
 
     public static Task<bool> SendWorldCreate(Player player, uint id, byte[] bytes, string? log = null, Func<bool>? still = null) =>
@@ -254,14 +240,10 @@ public static partial class Game
             if (atGate is null && still is null && sync is null
                 && Program.TrySendDirectWorldInBatch(player, id, bytes, log) is { } directBatched)
                 return directBatched;
-            var viewer = Program.ViewOf.Value;
-            return Send(player, bytes, log, still, atGate: () =>
-            {
-                var current = atGate is null ? bytes : atGate();
-                if (current is { Length: > 0 } && viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                    player.Area.Objects.RecordDirect(id, current, AreaDelta.Kind.World, player, log);
-                return current;
-            }, sync);
+            if (QuestKillCommitOutput is not null || PresentVerifyTag.Value is not null)
+                return Send(player, bytes, log, still, atGate, sync);
+            return Program.SendDirectUpdates(player, id, () =>
+                (atGate is null ? bytes : atGate()) is { Length: > 0 } current ? [current] : null, log, still, sync);
         }
         if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
         bool inAreaFrame = InAreaFrame(player);
@@ -283,8 +265,7 @@ public static partial class Game
                     var order = RecordOrder(bytes, id);
                     var delta = player.Area.Delta;
                     var payload = owned ? bytes : (byte[])bytes.Clone();
-                    delta.Add(new(id, payload, log, order, AreaDelta.Kind.World,
-                        Only: Program.ViewOf.Value ?? delta.ViewerOf(id, player)));
+                    delta.AddWorld(framedTarget, payload, log, order, Program.ViewOf.Value ?? delta.ViewerOf(id, player));
                     return Task.CompletedTask;
                 }
             }
@@ -307,23 +288,41 @@ public static partial class Game
         }, still);
     }
 
-    public static Task SendWorldRecords(Player player, uint id, Func<byte[][]?> records, string? log = null, Func<bool>? still = null, string? sync = null)
+    public static Task SendWorldRecords(Player player, uint id, Func<byte[][]?> records, string? log = null,
+        Func<bool>? still = null, string? sync = null) =>
+        SendWorldRecordsResult(player, id, records, log, still, sync);
+
+    /// <remarks>Do not call inside <see cref="Program.SendBatched"/> when not Lockstep or InAreaFrame: deferred batch
+    /// callbacks execute after <c>Send</c> returns, so the returned bool reflects only synchronous gate
+    /// execution.</remarks>
+    public static Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records,
+        string? log = null, Func<bool>? still = null, string? sync = null) =>
+        SendWorldRecordsResult(player, id, records, log, null, still, sync);
+
+    static async Task<bool> SendWorldRecordsResult(Player player, uint id, Func<byte[][]?> records,
+        string? log, WorldObject? incarnation, Func<bool>? still, string? sync)
     {
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
-            var viewer = Program.ViewOf.Value;
-            return Send(player, [], log, still, atGate: () =>
+            bool admitted = false;
+            byte[][]? Project()
             {
-                if (records() is not { } batch) return null;
-                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                    foreach (var p in batch)
-                        if (p.Length > 0) player.Area.Objects.RecordDirect(id, p, AreaDelta.Kind.World, player, log);
-                return [.. batch.SelectMany(p => p)];
-            }, sync: sync);
+                var batch = records();
+                // A concurrent flush can reject the projection before the wire batch appends it.
+                if (batch is not null && batch.Any(p => p.Length > 0)
+                    && !Program.AfterWireBatchProjection(player, () => admitted = true))
+                    admitted = true;
+                return batch;
+            }
+            if (QuestKillCommitOutput is not null || PresentVerifyTag.Value is not null)
+                await Send(player, [], log, still, () => Project() is { } batch ? [.. batch.SelectMany(p => p)] : null, sync);
+            else await Program.SendDirectUpdates(player, id, Project, log, still, sync);
+            return admitted;
         }
-        if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return Task.CompletedTask;
-        var target = player.Connection.WorldOutput.PublishedObject(id);
-        return SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ => records() is { } batch
+        if (sync is not null && !player.Connection.Performance.SyncDue(sync, SyncPublishMilliseconds)) return false;
+        var target = incarnation ?? player.Connection.WorldOutput.PublishedObject(id);
+        return await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
+            records() is { } batch
             ? new(batch.Where(p => p.Length > 0).Select(p => PresentedRecord(target, p, log)).ToArray()) : null,
             still);
     }
@@ -331,25 +330,17 @@ public static partial class Game
     // A terminal projection can carry the projectile's final position immediately before its removal.
     // Keep those records separate when the area will publish them to its viewers at the frame boundary,
     // and precede RemoveObject with mid-frame DestroyObject (0x01a8) so client OnDestroy cleanup runs while awake.
-    static Task SendWorldRecordsEndingInRemoval(Player player, uint id, Func<byte[][]?> records, string? log)
+    // True when the removal was admitted.
+    static Task<bool> SendWorldRecordsEndingInRemoval(Player player, uint id, Func<byte[][]?> records, string? log)
     {
-        if (!player.Connection.LockstepClient && !InAreaFrame(player))
+        if (!player.Connection.LockstepClient && !InAreaFrame(player)) return Predictive();
+
+        Task<bool> Predictive() => Program.TrySendDirectRemoval(player, id, () =>
         {
-            var viewer = Program.ViewOf.Value;
-            return Send(player, [], log, atGate: () =>
-            {
-                if (records() is not { Length: > 0 } batch) return null;
-                var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
-                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                {
-                    foreach (var update in batch[..^1])
-                        if (update.Length > 0) player.Area.Objects.RecordDirect(id, update, AreaDelta.Kind.World, player, log);
-                    player.Area.Objects.RecordDirect(id, destroy, AreaDelta.Kind.World, player, null);
-                    player.Area.Objects.RecordDirect(id, batch[^1], AreaDelta.Kind.Remove, player, log);
-                }
-                return [.. batch[..^1].SelectMany(record => record), .. destroy, .. batch[^1]];
-            });
-        }
+            if (records() is not { Length: > 0 } batch) return null;
+            var destroy = InstanceProtocol.DestroyObject(id, InstanceProtocol.WorldOrderKey(id), 0x2000);
+            return [.. batch[..^1].Where(record => record.Length > 0), destroy, batch[^1]];
+        }, log);
 
         var target = player.Connection.WorldOutput.PublishedObject(id);
         return SendWorldBatch(player, [target], _ =>
@@ -362,7 +353,7 @@ public static partial class Game
             output.Add(PresentedRecord(target, destroy, null));
             var removal = batch[^1].ToArray();
             BinaryPrimitives.WriteUInt32BigEndian(removal.AsSpan(6), uint.MaxValue);
-            output.Add(OutputRecord.Remove(target, WorldOrder.Last, removal, log));
+            output.Add(OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, removal, log, output.Count));
             return new([.. output]);
         });
     }
@@ -381,75 +372,91 @@ public static partial class Game
     {
         byte[] destroy = InstanceProtocol.DestroyObject(id, orderKey, checkpoint);
         byte[] remove = InstanceProtocol.RemoveObject(id, InstanceProtocol.WorldOrderEnd, 0);
+        bool admitted;
+        bool completed = true;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
-            bool sent = false;
-            var viewer = Program.ViewOf.Value;
-            await SendImmediate(player, [], log, still, atGate: () =>
-            {
-                sent = true;
-                if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                {
-                    player.Area.Objects.RecordDirect(id, destroy, AreaDelta.Kind.World, player, null);
-                    player.Area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, player, log);
-                }
-                return [.. destroy, .. remove];
-            });
-            return sent;
+            admitted = await Program.TrySendDirectRemoval(player, id, () => [destroy, remove], log, still);
         }
-        var target = player.Connection.WorldOutput.PublishedObject(id);
-        bool admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
-            new([
-                PresentedRecord(target, destroy, null),
-                OutputRecord.Remove(target, WorldOrder.Last, remove, log),
-            ]), still);
-        if (!admitted) return false;
-        if (QuestKillCommitOutput is not null) return true;
-        await target.Removed;
-        return true;
+        else
+        {
+            var target = player.Connection.WorldOutput.PublishedObject(id);
+            admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
+                new([
+                    PresentedRecord(target, destroy, null),
+                    OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, remove, log),
+                ]), still);
+            if (admitted && QuestKillCommitOutput is null && !InAreaFrame(player)) completed = await target.Removed;
+        }
+        if (admitted && QuestKillCommitOutput is null)
+        {
+            try { await SendRemainingMonsters(player); }
+            catch (Exception ex) when (ex is IOException or System.Net.Sockets.SocketException or ObjectDisposedException or OperationCanceledException) { }
+        }
+        return admitted && completed;
     }
 
     public static Task SendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
         TrySendWorldRemoval(player, id, log, still, atGate);
 
-    public static async Task<bool> TrySendWorldRemoval(Player player, uint id, string? log = null, Func<bool>? still = null, Func<byte[]?>? atGate = null)
+    public static Task<bool> TrySendWorldRemoval(Player player, uint id, string? log = null,
+        Func<bool>? still = null, Func<byte[]?>? atGate = null) =>
+        TrySendWorldRemoval(player, id, log, still, atGate, onAdmitted: null, sendRemaining: true);
+
+    /// <summary>
+    /// Attempts to send a world removal for <paramref name="id"/>. When <paramref name="onAdmitted"/> is provided,
+    /// it is invoked with <see langword="true"/> when
+    /// <c>QuestKillCommitOutput is null &amp;&amp; InAreaFrame(player)</c>
+    /// on the admitted framed path (which also covers predictive clients in an owned frame, and does not guarantee an
+    /// <c>Only: null</c> broadcast, which additionally requires <c>Program.ViewOf.Value is null</c> and
+    /// <c>player.Area.Delta.ViewerOf(id, player) is null</c>), or <see langword="false"/> otherwise.
+    /// </summary>
+    public static Task<bool> TrySendWorldRemoval(
+        Player player, uint id, string? log, Func<bool>? still, Func<byte[]?>? atGate,
+        Action<bool>? onAdmitted, bool sendRemaining) =>
+        RemoveWorldObject(player, id, log, still, atGate, finalUpdate: null,
+            onAdmitted: onAdmitted, sendRemaining: sendRemaining);
+
+    static async Task<bool> RemoveWorldObject(Player player, uint id, string? log, Func<bool>? still,
+        Func<byte[]?>? atGate, byte[]? finalUpdate, WorldObject? incarnation = null,
+        Action<bool>? onAdmitted = null, bool sendRemaining = true)
     {
         bool admitted;
         if (!player.Connection.LockstepClient && !InAreaFrame(player))
         {
-            bool sent = false;
-            var viewer = Program.ViewOf.Value;
-            await SendImmediate(player, InstanceProtocol.RemoveObject(id), log, still, atGate: () =>
+            admitted = await Program.TrySendDirectRemoval(player, id, () =>
             {
                 var current = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
-                if (current is { Length: > 0 })
-                {
-                    sent = true;
-                    if (viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                        player.Area.Objects.RecordDirect(id, current, AreaDelta.Kind.Remove, player, log);
-                }
-                return current;
-            });
-            admitted = sent;
+                if (current is not { Length: > 0 }) return null;
+                return finalUpdate is null ? [current] : [finalUpdate, current];
+            }, log, still);
+            if (admitted) onAdmitted?.Invoke(false);
         }
         else
         {
-            var target = player.Connection.WorldOutput.PublishedObject(id);
+            bool usedFramed = QuestKillCommitOutput is null && InAreaFrame(player);
+            var target = incarnation ?? player.Connection.WorldOutput.PublishedObject(id);
             admitted = await SendWorldBatch(player, QuestKillCommitOutput is not null ? [] : [target], _ =>
             {
                 var bytes = atGate is null ? InstanceProtocol.RemoveObject(id) : atGate();
                 if (bytes is null) return null;
                 bytes = bytes.ToArray();
                 BinaryPrimitives.WriteUInt32BigEndian(bytes.AsSpan(6), uint.MaxValue);
-                return new(OutputRecord.Remove(target, WorldOrder.Last, bytes, log));
+                if (finalUpdate is null) return new(OutputRecord.Remove(target, WorldOrder.Last, bytes, log));
+                return new(PresentedRecord(target, finalUpdate),
+                    OutputRecord.RemoveAfterUpdate(target, WorldOrder.Last, bytes, log));
             }, still);
-            if (admitted && QuestKillCommitOutput is null) await target.Removed;
+            if (admitted)
+            {
+                onAdmitted?.Invoke(usedFramed);
+                if (QuestKillCommitOutput is null && !InAreaFrame(player)) await target.Removed;
+            }
         }
         // A monster can leave the area without dying here (a minion's body, a wisp, a scripted encounter's removal; the
         // golem and minion queues send theirs through this same call): the map overlay's "X monsters remain" (S→C 0x1a0)
         // counts the living ones again. A corpse that is consumed changes nothing, and the count is only sent when it
         // really differs (MonsterRemaining.cs).
-        await SendRemainingMonsters(player);
+        if (sendRemaining) await SendRemainingMonsters(player);
         return admitted;
     }
 
@@ -470,30 +477,26 @@ public static partial class Game
     public static Task<bool> SendWorldRecord(Player player, uint id, Func<byte[]?> record,
         string? log = null, Func<bool>? still = null)
     {
+        if (player.Closed || player.LeavingArea || player.Connection.WorldOutput.Closed
+            || !InAreaFrame(player) && !player.Connection.Connected) return Task.FromResult(false);
         if (!player.Connection.LockstepClient && !InAreaFrame(player)) return Predictive();
         var target = player.Connection.WorldOutput.PublishedObject(id);
         return SendWorldBatch(player, [target], _ =>
         {
-            if (record() is not { } bytes) return null;
-            if (bytes.Length < 12 || BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(2)) != id)
-                throw new ArgumentException("Expected one record for the declared object.");
-            var order = new WorldOrder(BinaryPrimitives.ReadUInt32BigEndian(bytes.AsSpan(6)),
-                BinaryPrimitives.ReadUInt16BigEndian(bytes.AsSpan(10)));
+            if (record() is not { Length: > 0 } bytes) return null;
             return new(PresentedRecord(target, bytes, log));
         }, still);
-        async Task<bool> Predictive()
+
+        Task<bool> Predictive()
         {
-            bool sent = false;
-            var viewer = Program.ViewOf.Value;
-            await SendImmediate(player, [], log, still, atGate: () =>
+            var rules = Program.GameLogicOrNull as IWorldAdmissionRules;
+            bool Current() => rules is null || ReferenceEquals(Program.GameLogicOrNull, rules) && rules.WorldAdmissionActive;
+            return Program.TrySendDirectUpdate(player, id, () =>
             {
-                var bytes = record();
-                sent = bytes is not null;
-                if (bytes is { Length: > 0 } && viewer is null && player.Area.Delta.ViewerOf(id, player) is null)
-                    player.Area.Objects.RecordDirect(id, bytes, AreaDelta.Kind.World, player, log);
-                return bytes;
-            });
-            return sent;
+                if (!Current()) return null;
+                var packet = record();
+                return Current() && packet is { Length: > 0 } ? packet : null;
+            }, log, still);
         }
     }
 }

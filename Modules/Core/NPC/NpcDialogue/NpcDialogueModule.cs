@@ -10,6 +10,8 @@ public sealed class NpcDialogueModule : IModule
     public void Load(IModuleContext module) => GameEvents.NpcOption.Add(module.Manifest.Id, async talk =>
     {
         var world = WorldOf(talk.Player);
+        Task OpenUi(byte[] packet, string log) =>
+            Send(talk.Player, packet, log, still: GameEvents.NpcOptionGuard(talk.Player));
         switch (talk.Category)
         {
             case "ManageAsyncTrade":
@@ -17,12 +19,14 @@ public sealed class NpcDialogueModule : IModule
                 return true;
             case "SelectHideout":
                 await world.NpcClose("0x0084 close NPC dialogue for hideout selection");
-                await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(InstanceNpcs.HideoutSelectionUi, talk.OpensGuildHideouts ? 1u : 0u),
+                await OpenUi(InstanceWaypoints.OpenUi(InstanceNpcs.HideoutSelectionUi, talk.OpensGuildHideouts ? 1u : 0u),
                     $"0x007b open hideout selection ({(talk.OpensGuildHideouts ? "guild" : "character")})");
                 return true;
             case "Quests" when !talk.HasText && talk.Script.Contains("OpenMenageriePortal", StringComparison.Ordinal):
                 await world.NpcClose("0x0084 close NPC dialogue for Menagerie travel");
-                if (!talk.Player.Character.LeagueQuestFlags.Contains(Quests.League.MenagerieUnlocked))
+                if (GameEvents.IsMenagerieDisabled(talk.Player))
+                    await talk.ModPlayer.Tell("The Menagerie is not available in this league.");
+                else if (!talk.Player.Character.LeagueQuestFlags.Contains(Quests.League.MenagerieUnlocked))
                     await talk.ModPlayer.Tell("You must complete Einhar's quests to unlock the Menagerie.");
                 else if (AreaTransitionCatalog.HashOf(WaypointCatalog.MenagerieHub) is { } menagerieHash)
                     await world.TravelToAsync(new PendingTransfer(menagerieHash, 0, false, AtSpawn: true)
@@ -48,13 +52,13 @@ public sealed class NpcDialogueModule : IModule
             // S→C 0x7b kind 0x5f with 1. Its refunds come back as C→S 0x36 (per node) and 0x37 (Refund All), paid in gold.
             case "RespecPassivePointsForGold":
                 await world.NpcClose("0x0084 close NPC dialogue for passive tree respec");
-                await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(InstanceNpcs.PassiveTreeUi, 1), "0x007b open the passive tree (respec)");
+                await OpenUi(InstanceWaypoints.OpenUi(InstanceNpcs.PassiveTreeUi, 1), "0x007b open the passive tree (respec)");
                 return true;
             // Kirac's Atlas Respecialisation (script: SendOpenScreen( AtlasPassiveTreeScreen, 1 )): the Atlas passive tree
             // in gold-respec mode, S→C 0x7b kind 0x11 with 1. Refunds come back as C→S 0x3f (gold flag) and 0x40 (Refund All).
             case "RespecAtlasPassivePointsForGold":
                 await world.NpcClose("0x0084 close NPC dialogue for Atlas passive tree respec");
-                await talk.ModPlayer.Send(InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasUi, 1), "0x007b open the Atlas passive tree (respec)");
+                await OpenUi(InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasUi, 1), "0x007b open the Atlas passive tree (respec)");
                 return true;
             // Nessa's Identify Items (script: triggerer.IdentifyItems(), then the IdentifyAll sound): every unidentified item
             // in the main inventory, free. Emits S→C 0x01c9 PlaySoundEffect (SoundEffects row 704 IdentifyAll) in Npcs.cs.

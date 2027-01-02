@@ -806,7 +806,7 @@ public static partial class Game
 
                 if (targetCraterState > 1)
                 {
-                    var craterIds = SlavePensCraterEffectIds(member);
+                    var craterIds = CachedSlavePensCraterEffectIds(member);
                     foreach (var (effectId, _) in member.Layout.Effects)
                     {
                         if (!craterIds.Contains(effectId)) continue;

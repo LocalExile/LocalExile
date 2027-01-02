@@ -117,56 +117,71 @@ public static partial class Game
     static async Task CommitBatchedMonsterContacts(Player player, List<PendingMonsterContact> due)
     {
         List<(uint Id, MonsterHitOutcome Hit)>? outcomes = null;
+        List<MeleeSplashStrike>? splashes = null;
         try
         {
-            var targets = new WorldObject[due.Count];
-            for (int i = 0; i < due.Count; i++) targets[i] = player.Connection.WorldOutput.PublishedObject(due[i].Id);
-            while (CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
+            try
             {
-                bool checkedAtGate = false;
-                await SendWorldBatch(player, targets, _ =>
+                var targets = new WorldObject[due.Count];
+                for (int i = 0; i < due.Count; i++)
+                    targets[i] = player.Connection.WorldOutput.PublishedObject(due[i].Id);
+                while (CurrentGameWork && !player.Closed && !player.LeavingArea && player.PlayerLife > 0)
                 {
-                    using (ProjectileMutation(player, phase: "send"))
+                    bool checkedAtGate = false;
+                    await SendWorldBatch(player, targets, _ =>
                     {
-                        if (player.Paused) return null;
-                        checkedAtGate = true;
-                        if (InGracePeriod(player)) return null;
-                        double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
-                        var here = player.Walk.Position(now);
-                        List<OutputRecord>? records = null;
-                        for (int i = 0; i < due.Count; i++)
+                        using (ProjectileMutation(player, phase: "send"))
                         {
-                            var c = due[i];
-                            if (!MonsterActionCurrent(player, c.Id, c.Monster, c.Action)) continue;
-                            if (MonsterActionFactor(c.Monster, now) == 0)
+                            if (player.Paused) return null;
+                            checkedAtGate = true;
+                            if (InGracePeriod(player)) return null;
+                            double now = Math.Max(ProjectileWorldTime(player), AreaTime(player));
+                            var here = player.Walk.Position(now);
+                            List<OutputRecord>? records = null;
+                            for (int i = 0; i < due.Count; i++)
                             {
-                                if (ServerTrace.Combat)
-                                    Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{c.Id:x} ({c.Monster.Label}) frozen: its swing is cancelled");
-                                continue;
+                                var c = due[i];
+                                if (!MonsterActionCurrent(player, c.Id, c.Monster, c.Action)) continue;
+                                if (MonsterActionFactor(c.Monster, now) == 0)
+                                {
+                                    if (ServerTrace.Combat)
+                                        Console.WriteLine($"[gateway] {player.Connection.Remote} monster 0x{c.Id:x} " +
+                                            $"({c.Monster.Label}) frozen: its swing is cancelled");
+                                    continue;
+                                }
+                                var outcome = CommitMonsterMeleeContact(player, c.Id, c.Monster, c.Attack, now, here,
+                                    (c as LightningStrikeContact)?.Aim, c.Sequence, out var splash);
+                                if (outcome is null) continue;
+                                (outcomes ??= []).Add((c.Id, outcome));
+                                if (splash is not null) (splashes ??= []).Add(splash);
+                                string? log = ServerTrace.Combat
+                                    ? $"0x01af monster 0x{c.Id:x} hit on the player (kind 3, " +
+                                        $"sequence 0x{c.Sequence:x4})" : null;
+                                (records ??= new List<OutputRecord>(due.Count)).Add(
+                                    PresentedRecord(targets[i], outcome.HitPacket, log));
+                                if (outcome.Life == 0) break;
                             }
-                            var outcome = CommitMonsterMeleeContact(player, c.Id, c.Monster, c.Attack, now, here,
-                                (c as LightningStrikeContact)?.Aim, c.Sequence);
-                            if (outcome is null) continue;
-                            (outcomes ??= []).Add((c.Id, outcome));
-                            string? log = ServerTrace.Combat
-                                ? $"0x01af monster 0x{c.Id:x} hit on the player (kind 3, sequence 0x{c.Sequence:x4})" : null;
-                            (records ??= new List<OutputRecord>(due.Count)).Add(PresentedRecord(targets[i], outcome.HitPacket, log));
-                            if (outcome.Life == 0) break;
+                            return records is { Count: > 0 } ? new OutputBatch(records.ToArray()) : null;
                         }
-                        return records is { Count: > 0 } ? new OutputBatch(records.ToArray()) : null;
-                    }
-                });
-                if (checkedAtGate) break;
-                await AreaWait(PlayerUpdateRole.MonsterAction, 16);
+                    });
+                    if (checkedAtGate) break;
+                    await AreaWait(PlayerUpdateRole.MonsterAction, 16);
+                }
             }
+            finally
+            {
+                for (int i = 0; i < due.Count; i++)
+                    due[i].Cadence?.CompleteSwing(due[i].Monster, due[i].Action);
+            }
+            if (outcomes is { Count: > 0 })
+                await PresentMonsterHitsBatch(player, outcomes);
         }
         finally
         {
-            for (int i = 0; i < due.Count; i++)
-                due[i].Cadence?.CompleteSwing(due[i].Monster, due[i].Action);
+            if (splashes is not null)
+                foreach (var splash in splashes)
+                    await MonsterMeleeSplash(player, splash);
         }
-        if (outcomes is { Count: > 0 })
-            await PresentMonsterHitsBatch(player, outcomes);
     }
 
     static async Task PresentMonsterHitsBatch(Player player, List<(uint Id, MonsterHitOutcome Hit)> outcomes)

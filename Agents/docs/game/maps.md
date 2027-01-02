@@ -143,9 +143,13 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
 
 - **Map boss positions.** Precinct uses the generated room's `mapbossexilepack` for all seven exiles.
   Whakawairua Tuahu picks one of the arena's `BossSpawner` objects for the Tormented Temptress.
-  In Olmec's Sanctum the fourth wing kill releases Olmec at `LegendsBossSpawner` in the central chamber.
+  Its cliff `Teleport` portal sends players one-way to one of the upper-strand `Telepad` markers.
+  In Olmec's Sanctum each exterior wing door leads to its interior telepad; its return opens after that wing boss dies.
+  The fourth wing kill releases Olmec at `LegendsBossSpawner` in the central chamber.
+  Native 3.29.3d verification on 2026-12-26 covered all four wing pairs and an opened return for a late arrival.
+  That run used production base `48530ee95e` with this route fix; the newer main integration was checked offline.
   In The Coward's Trial the final floor's last wave brings the Infector of Dreams at `CowardsTrialBossSpawner`.
-  Extra waves count. Both encounters keep the usual population path if the dedicated marker is absent.
+  Extra waves count. Olmec and The Coward's Trial keep their usual population path if the dedicated marker is absent.
 
 - **Implemented first slice (2026-10-27):** generic `MapKeyTierN` items (MapKey component) carry their map tier and can
   be created with `/item Map (Tier N)`; the map device accepts them, the native Atlas panel selects a starting layout
@@ -264,6 +268,10 @@ The server estimates that radius at 40 cells.
 Simulacrum projects the native early, middle and late flask-drain affixes into each wave's monsters.
 A successful roll on a hit removes one charge from an equipped flask that has a charge.
 
+A Mark on the player, from `MonsterModApplyRandomMark` or Nightmare Marked Ground, acts on monster hits: Assassin's
+adds critical chance and multiplier, Warlord's gives the attacker leech from attack hits and may double a stun,
+Poacher's gives the attacker life on an attack hit and lowers the player's physical damage reduction.
+
 Map Thorns can be evaded, blocked, and mitigated by armour and resistances (poewiki Thorns).
 The server estimates the accuracy as the monster's and the block as attack block.
 A blocked packet keeps the player's "damage taken from blocked hits" share.
@@ -288,3 +296,5 @@ Client tables behind the Nightmare-only mods (column meanings estimated where no
   follow the boss estimates. Overlapping runes share one exposure and one recovery penalty per player.
 - Mod 6160 gives rares monster mod 6105. Spawner 10306 has GE 3604 for a single apparition (10307), with GE 6094,
   6107 and 6091. Order, cadence, reach and the projectile's constant travel speed are estimates.
+- Applied Nightmare-only mods: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
+  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes are estimated.

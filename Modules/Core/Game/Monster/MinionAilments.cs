@@ -255,12 +255,14 @@ public static partial class Game
         }
         var bleed = profile.Bleed with
         {
+            // The summoner gets the kill in shared areas, without marking this as a player-inflicted bleed.
+            KillCreditOnly = true,
             Loot = loot,
             Chance = ActorScale.Saturate((long)profile.Bleed.Chance + bonuses.BleedChance),
             CriticalChance = ActorScale.Saturate((long)profile.Bleed.CriticalChance + bonuses.BleedChance),
         };
         if (BleedOnHitLocked(player, id, target, bleed, critical, now,
-            reflect: false, playerOwned: false, attackHit: attackHit)
+            reflect: false, playerOwned: false, attackHit: attackHit, spreadOwner: player)
             is { } bleeding) packets.AddRange(bleeding);
         var source = minion.Monster.Effects;
         bool poisonCrit = critical && !poison.NeverFromCrit;

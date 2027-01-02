@@ -114,17 +114,32 @@ public static class GatewayProjectileModifiers
         {
             if (p.CountConsumer == ProjectileCountConsumer.Primary)
             {
-                p = p with { Count = 1, Split = p.Split + Math.Max(0, extra) };
-                modifiers = modifiers with { ExtraProjectiles = 0 };
+                int split = ActorScale.Saturate((long)p.Split + Math.Max(0, extra));
+                // Ghostly Artillery uses the same bonus for its cannon row and for each shot's splits.
+                if (get(Stat.ModifiersToNumberOfProjectilesInsteadApplyToNumberOfSummonedGhostCannons) != 0)
+                    p = p with { Split = split };
+                else
+                {
+                    p = p with { Count = 1, Split = split };
+                    modifiers = modifiers with { ExtraProjectiles = 0 };
+                }
             }
             // Arrow Nova's payload cannot split, but its landing volley uses the supported skill's split budget.
             else if (p.CountConsumer == ProjectileCountConsumer.Children && p.CannotSplit
                 && p.EndEmission is { Child.CannotSplit: false } && !modifiers.CannotSplit)
-                modifiers = modifiers with { ExtraProjectiles = 0, Split = modifiers.Split + Math.Max(0, extra) };
+                modifiers = modifiers with
+                {
+                    ExtraProjectiles = 0,
+                    Split = ActorScale.Saturate((long)modifiers.Split + Math.Max(0, extra)),
+                };
             else if (!p.CannotSplit && !modifiers.CannotSplit)
                 throw new InvalidOperationException("Unresolved competing projectile count conversions: " + p.Id);
         }
-        if (intrinsicSplitCount) { p = p with { Split = p.Split + extra }; modifiers = modifiers with { ExtraProjectiles = 0, Split = 0 }; }
+        if (intrinsicSplitCount)
+        {
+            p = p with { Split = Math.Max(0, ActorScale.Saturate((long)p.Split + extra)) };
+            modifiers = modifiers with { ExtraProjectiles = 0, Split = 0 };
+        }
         if (get(Stat.ProjectileDistanceOverride) is > 0 and var distance)
         {
             if (p.EndEmission is not null || p.Lobbed)

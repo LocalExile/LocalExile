@@ -55,6 +55,24 @@ public static partial class MapHarbinger
         public double HitDelay { get; set; }
         public bool HitFired { get; set; }
         public string? ImpactAo { get; init; }
+        /// <summary>A cascade spike's triggered action (0 for none), sent once <see cref="CastIn"/> elapses so the
+        /// spikes leave the actor on the clock their hits land on, instead of all going out at once.</summary>
+        public ushort CastSkillId { get; init; }
+        public (int X, int Y)? CastAt { get; init; }
+        public string? CastAo { get; init; }
+        public double CastAoSeconds { get; init; }
+        public double CastIn { get; set; }
+        public bool CastFired { get; set; }
+        /// <summary>The cascade spike this hazard belongs to (null without a cascade): an Upheaval spike's line is
+        /// several hazards and only the nearest carries the cast, so a spike that is never cast drops its whole
+        /// line.</summary>
+        public TriggeredCast? Triggered { get; init; }
+    }
+
+    sealed class TriggeredCast
+    {
+        public ushort Sequence;
+        public bool Dropped;
     }
 
     sealed class PlayerCurseState
@@ -195,6 +213,40 @@ public static partial class MapHarbinger
 
     static (int X, int Y) ActorPosition(Player player, uint actorId, (int X, int Y) fallback) =>
         player.Area.Monsters.TryGetValue(actorId, out var m) && !m.Dead ? m.Walk.Position(AreaTime(player)) : fallback;
+
+    // The trigger cascade granted next to a child skill (client.db MonsterVarieties order: the cascade row follows
+    // its child). Its spike count and ms between spikes come through the skill catalog, not constants; row 0 and one
+    // cast when the variety grants no cascade with the child.
+    static (int Repeats, double IntervalSec, int Row) CascadeSpikes(SkillCatalog catalog, string varietyId,
+        int childRow, byte level)
+    {
+        int row = HarbingerCatalog.CascadeRow(varietyId, childRow);
+        if (row <= 0 || NativeMonsterSkillStats(catalog, row, level) is not { } stats) return (1, 0, 0);
+        int repeats = Math.Clamp(NativeMonsterStat(stats, Stat.TriggerCascadeNumberOfSpikes), 1, 8);
+        double interval = Math.Max(0, NativeMonsterStat(stats, Stat.TriggerCascadeMsBetweenSpikes)) / 1000.0;
+        return (repeats, interval, row);
+    }
+
+    // Where the cascade casts its child for spike <paramref name="cast"/> (from 0). 8549 and 8551 carry no behaviour
+    // or target variation and no contact points. The client's behaviour-0 setup (0x141c61cf0) then works from the
+    // caster along its facing: the last spike at BurstCascadeDistance, each earlier one A cells behind the next.
+    static (int X, int Y) CascadeRepeatCell(SkillCatalog catalog, int row, byte level, int repeats, int cast,
+        (int X, int Y) pos, (int X, int Y) target)
+    {
+        if (row == 0) return target;
+        var (dy, dx) = Math.SinCos(Math.Atan2(target.Y - pos.Y, target.X - pos.X));
+        int stride = NativeMonsterStat(NativeMonsterSkillStats(catalog, row, level), Stat.TriggerCascadeA);
+        return CascadeCell(pos, dx, dy, BurstCascadeDistance(catalog, row, level) - (repeats - 1 - cast) * stride);
+    }
+
+    // The actor stays busy until the last repeat has played its cast time: the repeats are part of that cast, sent
+    // from the hazard clock as triggered actions, which run beside the actor's own action.
+    static void KeepBusyThroughRepeats(Area area, uint actorId, ActorSkill skill, int repeats, double interval)
+    {
+        if (repeats <= 1) return;
+        area.ActorBusyUntil[actorId] = Math.Max(area.ActorBusyUntil.GetValueOrDefault(actorId),
+            area.Time + (repeats - 1) * interval + skill.CastSeconds);
+    }
 
     static async Task DriveEncounterSkills(Player player, Area area, Encounter h, byte level,
         double seconds, double cdScale, (int X, int Y)[] players)
@@ -444,19 +496,39 @@ public static partial class MapHarbinger
             case SkillRole.SkyBeam:
             {
                 var attack = BuildSkillAttack(player, skill, level);
-                await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
-                await SpawnEffect(player, area, target, SkyBeamAo, 1.2);
-                area.Hazards.Add(new()
+                // Storm Call repeats through its trigger cascade (8549): count and ms between spikes from its stats.
+                // Each spike's triggered action and marker go out at its own time (the hazard clock below), so what
+                // the client plays and what the hit does stay together.
+                var (repeats, interval, cascade) = CascadeSpikes(catalog, h.Variety, skill.EffectRow, level);
+                // The actor's own action faces its target; the spike cells run from the caster that way.
+                var sent = await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
+                // A spike belongs to the actor's action: with that one unsent the cast is the single one at its target.
+                if (sent.Monster is null) (repeats, cascade) = (1, 0);
+                KeepBusyThroughRepeats(area, actorId, skill, repeats, interval);
+                if (cascade == 0) await SpawnEffect(player, area, target, SkyBeamAo, 1.2);
+                for (int cast = 0; cast < repeats; cast++)
                 {
-                    At = target,
-                    Radius = 14,
-                    Remaining = 1.1,
-                    SourceId = actorId,
-                    DelayedHit = attack,
-                    HitDelay = 0.9,
-                    ImpactAo = SkyBeamImpactAo,
-                });
-                area.HasHazards = true;
+                    double castIn = cast * interval;
+                    // A spike cell off the floor stays where it is: the client's behaviour-0 spikes are not moved.
+                    var at = CascadeRepeatCell(catalog, cascade, level, repeats, cast, pos, target);
+                    double hitDelay = 0.9 + castIn;
+                    area.Hazards.Add(new()
+                    {
+                        At = at,
+                        Radius = 14,
+                        Remaining = hitDelay + 0.2,
+                        SourceId = actorId,
+                        DelayedHit = attack,
+                        HitDelay = hitDelay,
+                        ImpactAo = SkyBeamImpactAo,
+                        CastSkillId = cascade == 0 ? (ushort)0 : skill.SkillId,
+                        CastAo = SkyBeamAo,
+                        CastAoSeconds = 1.2,
+                        CastIn = castIn,
+                        Triggered = cascade == 0 ? null : new() { Sequence = sent.Sequence },
+                    });
+                    area.HasHazards = true;
+                }
                 break;
             }
 
@@ -482,28 +554,43 @@ public static partial class MapHarbinger
             case SkillRole.Upheaval:
             {
                 var attack = BuildSkillAttack(player, skill, level);
-                await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
+                // Upheaval repeats through its trigger cascade (8551): each spike casts one whole line toward its cell.
+                var (repeats, interval, cascade) = CascadeSpikes(catalog, h.Variety, skill.EffectRow, level);
+                var sent = await SendActorSkillAction(player, actorId, skill.SkillId, target, player.Id);
+                if (sent.Monster is null) (repeats, cascade) = (1, 0);
                 int spikes = Math.Clamp(Raw(Stat.UpheavalNumberOfSpikes), 0, 32);
-                double angle = Math.Atan2(target.Y - pos.Y, target.X - pos.X);
-                // Use the encounter's existing hazard clock. Add farthest first because it processes the list backwards.
-                for (int spike = spikes; spike >= 1; spike--)
+                if (spikes > 0) KeepBusyThroughRepeats(area, actorId, skill, repeats, interval);
+                for (int cast = 0; cast < repeats; cast++)
                 {
-                    const int spacing = 10;
-                    var at = (pos.X + (int)Math.Round(Math.Cos(angle) * spike * spacing),
-                        pos.Y + (int)Math.Round(Math.Sin(angle) * spike * spacing));
-                    double delay = 0.4 + (spike - 1) * 0.09;
-                    area.Hazards.Add(new()
+                    double castOffset = cast * interval;
+                    var aimAt = CascadeRepeatCell(catalog, cascade, level, repeats, cast, pos, target);
+                    TriggeredCast? triggered = cascade == 0 ? null : new() { Sequence = sent.Sequence };
+                    double angle = Math.Atan2(aimAt.Y - pos.Y, aimAt.X - pos.X);
+                    // Use the encounter's existing hazard clock. Add farthest first because it processes the list
+                    // backwards: a spike's action rides the nearest hazard, which is then seen first.
+                    for (int spike = spikes; spike >= 1; spike--)
                     {
-                        At = at,
-                        Radius = 13,
-                        Remaining = delay + 0.2,
-                        SourceId = actorId,
-                        DelayedHit = attack,
-                        HitDelay = delay,
-                        ImpactAo = UpheavalAo,
-                    });
+                        const int spacing = 10;
+                        var at = (pos.X + (int)Math.Round(Math.Cos(angle) * spike * spacing),
+                            pos.Y + (int)Math.Round(Math.Sin(angle) * spike * spacing));
+                        double delay = castOffset + 0.4 + (spike - 1) * 0.09;
+                        area.Hazards.Add(new()
+                        {
+                            At = at,
+                            Radius = 13,
+                            Remaining = delay + 0.2,
+                            SourceId = actorId,
+                            DelayedHit = attack,
+                            HitDelay = delay,
+                            ImpactAo = UpheavalAo,
+                            CastSkillId = cascade != 0 && spike == 1 ? skill.SkillId : (ushort)0,
+                            CastAt = aimAt,
+                            CastIn = castOffset,
+                            Triggered = triggered,
+                        });
+                    }
+                    area.HasHazards |= spikes > 0;
                 }
-                area.HasHazards |= spikes > 0;
                 break;
             }
 
@@ -574,10 +661,20 @@ public static partial class MapHarbinger
         }
     }
 
+    // Under the target's own view where their update loop can give one: the runner's output guard ends once the runner
+    // has moved on. Its own method, so that the view ends with it.
+    static async Task InTargetView(Player runner, Player target, Func<Task> work)
+    {
+        ContinueMonsterAction(ref runner, target);
+        await work();
+    }
+
     static async Task TickHazards(Player player, Area area, double dt)
     {
         if (area.Hazards.Count == 0) { area.HasHazards = false; return; }
         var members = Members(player).Where(c => c.Connection.PlayerSent && c.PlayerLife > 0).ToArray();
+        // Each ground tick and impact is checked against its own target: the runner may leave during the awaits.
+        var instance = player.Instance;
 
         // Burning ground: the shared ground damage (the player's and their minions' defences, the degeneration death).
         GroundHazard[] burning = [.. area.Hazards.Where(h => h.Dps > 0 && h.Remaining > 0)];
@@ -585,44 +682,110 @@ public static partial class MapHarbinger
             foreach (var p in members)
             {
                 var exposure = GroundExposure.GetValue(p, _ => new());
-                double now = AreaTime(p);
-                // Ground damages the time since its last call: a player who was last burnt long ago starts anew.
-                if (now - exposure.Last > 1) exposure.Last = double.NaN;
-                bool unaffected = UnaffectedByGround(p).Burning;
-                await ArenaHazards.Ground(p, exposure, now, (at, minion) =>
+                await InTargetView(player, p, () =>
                 {
-                    var raw = DamagePacket.Empty;
-                    foreach (var h in burning)
-                        if (Distance(at, h.At) <= h.Radius && !(unaffected && !minion && h.Type == DamageType.Fire))
-                            raw = raw.Add(h.Type, new(h.Dps, h.Dps));
-                    return raw;
-                }, () => !player.Closed && !player.LeavingArea);
+                    double now = AreaTime(p);
+                    // Ground damages the time since its last call: a player who was last burnt long ago starts anew.
+                    if (now - exposure.Last > 1) exposure.Last = double.NaN;
+                    bool unaffected = UnaffectedByGround(p).Burning;
+                    return ArenaHazards.Ground(p, exposure, now, (at, minion) =>
+                    {
+                        var raw = DamagePacket.Empty;
+                        foreach (var h in burning)
+                            if (Distance(at, h.At) <= h.Radius && !(unaffected && !minion && h.Type == DamageType.Fire))
+                                raw = raw.Add(h.Type, new(h.Dps, h.Dps));
+                        return raw;
+                    }, () => ReferenceEquals(p.Instance, instance));
+                });
             }
 
         for (int i = area.Hazards.Count - 1; i >= 0; i--)
         {
+            // A closed or leaving runner sends nothing: the next one to run the area takes the casts and effects still
+            // to come.
+            if (player.Closed || player.LeavingArea) break;
             var hazard = area.Hazards[i];
-            if (hazard.DelayedHit is { } hit && !hazard.HitFired)
+            try
             {
-                hazard.HitDelay -= dt;
-                if (hazard.HitDelay <= 0)
+                if (hazard.Triggered is { Dropped: true })
                 {
-                    hazard.HitFired = true;
-                    if (hazard.ImpactAo is { } ao)
-                        await SpawnEffect(player, area, hazard.At, ao, 0.8);
-                    player.Area.Monsters.TryGetValue(hazard.SourceId, out var source);
-                    if (source is not null)
+                    area.Hazards.RemoveAt(i);
+                    continue;
+                }
+                if (hazard.CastSkillId != 0 && !hazard.CastFired)
+                {
+                    hazard.CastIn -= dt;
+                    if (hazard.CastIn <= 0)
                     {
-                        foreach (var member in members)
-                            await ArenaHazards.Hit(member, hazard.SourceId, source, hit,
-                                at => Distance(at, hazard.At) <= hazard.Radius, () => !player.Closed && !player.LeavingArea);
+                        hazard.CastFired = true;
+                        // A spike whose cast comes due after its actor died (still in Area.Monsters or already
+                        // removed) is never cast: no action, no marker, no impact and no hit. A spike whose action
+                        // went out before the death lands below as it always did.
+                        if (!(player.Area.Monsters.TryGetValue(hazard.SourceId, out var caster) && !caster.Dead))
+                        {
+                            if (hazard.Triggered is { } dropped) dropped.Dropped = true;
+                            area.Hazards.RemoveAt(i);
+                            continue;
+                        }
+                        // A triggered action runs beside the actor's own action, so it does not cut the cast that is
+                        // playing. No target object: the client would aim it at that object's cell instead of the
+                        // spike's.
+                        var aim = hazard.CastAt ?? hazard.At;
+                        await SendWorldRecord(player, hazard.SourceId, InstanceProtocol.InstantAction(hazard.SourceId,
+                            hazard.CastSkillId, aim.X, aim.Y, sequence: hazard.Triggered!.Sequence, triggered: true),
+                            GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Ai
+                                ? $"0x01ce harbinger actor 0x{hazard.SourceId:x} triggers skill "
+                                    + $"0x{hazard.CastSkillId:x} at ({aim.X}, {aim.Y})"
+                                : null);
+                        if (hazard.CastAo is { } marker && !player.Closed && !player.LeavingArea)
+                            await SpawnEffect(player, area, hazard.At, marker, hazard.CastAoSeconds);
                     }
                 }
-            }
+                if (hazard.DelayedHit is { } hit && !hazard.HitFired)
+                {
+                    // The runner may have left during the cast's sends: the hit stays for the next one.
+                    if (player.Closed || player.LeavingArea) break;
+                    hazard.HitDelay -= dt;
+                    if (hazard.HitDelay <= 0)
+                    {
+                        hazard.HitFired = true;
+                        if (hazard.ImpactAo is { } ao)
+                            await SpawnEffect(player, area, hazard.At, ao, 0.8);
+                        player.Area.Monsters.TryGetValue(hazard.SourceId, out var source);
+                        if (source is not null)
+                        {
+                            foreach (var member in members)
+                            {
+                                try
+                                {
+                                    await InTargetView(player, member, () => ArenaHazards.Hit(member, hazard.SourceId,
+                                        source, hit, at => Distance(at, hazard.At) <= hazard.Radius,
+                                        () => ReferenceEquals(member.Instance, instance)));
+                                }
+                                catch (OperationCanceledException) { throw; }
+                                catch (Exception ex)
+                                {
+                                    if (GameServer.Core.Diagnostics.ServerTrace.Combat
+                                        || GameServer.Core.Diagnostics.ServerTrace.Ai)
+                                        Console.WriteLine($"[map-content] hazard hit failed 0x{hazard.SourceId:x}: "
+                                            + $"{ex.GetType().Name}: {ex.Message}");
+                                }
+                            }
+                        }
+                    }
+                }
 
-            hazard.Remaining -= dt;
-            if (hazard.Remaining <= 0)
-                area.Hazards.RemoveAt(i);
+                hazard.Remaining -= dt;
+                if (hazard.Remaining <= 0)
+                    area.Hazards.RemoveAt(i);
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                if (GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Ai)
+                    Console.WriteLine($"[map-content] hazard tick failed for actor 0x{hazard.SourceId:x}: "
+                        + $"{ex.GetType().Name}: {ex.Message}");
+            }
         }
 
         area.HasHazards = area.Hazards.Count > 0;

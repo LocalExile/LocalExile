@@ -307,13 +307,14 @@ public static class DeepwaterFairgraves
         if (state.BarrierId == 0) return;
         // flamebarrier1.ot has no on_untransition: a 2 → 1 update would leave the faded wall blocking. The members who
         // hold it open get it again, created closed (create_untransitioned plays the closed clip).
-        foreach (var member in DeepwaterLoot.Members(player))
+        // The joiner stays in the list so the copies count as private even when only it holds one yet.
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), state.BarrierId, async member =>
         {
-            if (ReferenceEquals(member, player)) continue;
+            if (ReferenceEquals(member, player)) return;
             await global::Game.SendWorldRemoval(PlayerOf(member), state.BarrierId,
                 $"0x02bd FlameBarrier1 0x{state.BarrierId:x} (re-created closed)");
             await CreateBarrier(member, state, open: false);
-        }
+        });
     }
 
     /// <summary><c>GameEvents.AreaTick</c> handler: sets <c>LQF 1856</c> (<c>AllflameQuestFairgravesSeen</c>) when the
@@ -428,7 +429,7 @@ public static class DeepwaterFairgraves
             await RaiseCrew(module, player, state, bossId, boss, now);
             return;
         }
-        if (boss.BusyUntil > now) return;
+        if (boss.Busy(now)) return;
         state.Waves++;
         double raiseIn = 0;
         if (DeepwaterBossActions.KitSkill(boss, CommandEffect) is ushort command
@@ -461,7 +462,8 @@ public static class DeepwaterFairgraves
             {
                 corpse.Spawning = 2;
                 spot = player.Layout.Near((corpse.X, corpse.Y));
-                await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member => SendSpawnerState(member, corpse));
+                await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), corpse.Id,
+                    member => SendSpawnerState(member, corpse));
             }
             else
             {
@@ -557,7 +559,7 @@ public static class DeepwaterFairgraves
                 await DropAllflame(module, member, kill.Monster.X, kill.Monster.Y, level);
         }
         if (state.BarrierId != 0)
-            await global::Game.SendToAreaMembers(members, async member =>
+            await DeepwaterLoot.SendAbout(members, state.BarrierId, async member =>
             {
                 if (transIndex >= 0)
                     await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
@@ -590,7 +592,7 @@ public static class DeepwaterFairgraves
             var (by, shared) = ground.Origin(id);
             if (shared || ReferenceEquals(by, player)) return true;
             if (by is Player other
-                && string.Equals(CharacterName(other), CharacterName(player), StringComparison.OrdinalIgnoreCase))
+                && Saves.SaveNames.Equals(CharacterName(other), CharacterName(player)))
                 return true;
         }
         return false;
@@ -616,7 +618,7 @@ public static class DeepwaterFairgraves
         var members = DeepwaterLoot.Members(player).ToList();
         foreach (var member in members)
             ApplyBarrierBlocking(member, state, blocked: false);
-        await global::Game.SendToAreaMembers(members, async member =>
+        await DeepwaterLoot.SendAbout(members, state.BarrierId, async member =>
         {
             if (transIndex >= 0)
                 await global::Game.SendWorldRecord(PlayerOf(member), state.BarrierId,
@@ -633,8 +635,7 @@ public static class DeepwaterFairgraves
         if (!blocked)
         {
             player.RemoveBlocker(state.BarrierId);
-            bool removed = player.DoorBarriers.Remove(state.BarrierId);
-            removed |= player.SightDoorBarriers.Remove(state.BarrierId);
+            bool removed = player.RemoveDoorBarrier(state.BarrierId);
             if (removed) player.UpdateBarrier();
             return;
         }
@@ -645,11 +646,8 @@ public static class DeepwaterFairgraves
             if (hull.Count > 0)
             {
                 player.RemoveBlocker(state.BarrierId);
-                player.DoorBarriers[state.BarrierId] = hull;
-                if (ServerLevels.HasModelHull(model))
-                    player.SightDoorBarriers[state.BarrierId] = ServerLevels.ModelSightCells(model, state.BarrierX, state.BarrierY, state.BarrierRotation, state.BarrierScale);
-                else
-                    player.SightDoorBarriers.Remove(state.BarrierId);
+                player.SetDoorBarrier(state.BarrierId, hull, ServerLevels.HasModelHull(model)
+                    ? ServerLevels.ModelSightCells(model, state.BarrierX, state.BarrierY, state.BarrierRotation, state.BarrierScale) : null);
                 player.UpdateBarrier();
                 return;
             }

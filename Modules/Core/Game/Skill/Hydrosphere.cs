@@ -243,11 +243,7 @@ public static partial class Game
             if (!ReferenceEquals(waterSphere, sphere)) return;
             waterSphere = null;
             if (retire) RetireSkillEffectObject(sphere.Id);
-            else WorldRecords(sphere.Id, () =>
-            {
-                Player.UntrackProjectileObject(sphere.Id);
-                return [InstanceProtocol.RemoveObject(sphere.Id)];
-            }, remove: true);
+            else RemoveTrackedObject(sphere.Id);
         }
 
         internal (uint Id, (int X, int Y) Position)? AvailableHydrosphere()
@@ -269,19 +265,17 @@ public static partial class Game
             if (contact.Target != sphere.Actor!.Key || !HydroCurrent(sphere, contact.At)
                 || contact.At < sphere.HitAgain || HydrosphereEffect(SkillsFor(Player).EffectId(shot.Effect))
                 || !contact.IsArea && contact.Projectile.CompletedChains > 0
-                || shot.ActualCaster is not null && !shot.FromTrapOrMine && !shot.FromTotem)
+                || shot.ActualCaster is not null && !shot.FromTrapOrMine && !shot.FromTotem
+                // Passing through: other shots with their own caster (mirages' too, though they are proxies), and
+                // Rampage daemons' and animated weapons' shots, as minions cannot hit the sphere.
+                || shot.RampageEpoch is not null)
                 return ProjectileHitResult.Miss;
             var stats = shot.ActualCaster ?? CharacterPlayerStats(Player);
-            var rng = contact.Projectile.RandomSource;
-            var packet = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
-            var hit = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
-                .Hit(packet).Scale(contact.Multiplier).Roll(rng);
-            bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out _, shot.SkillStats,
-                !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
-            if (critical && !shot.NoExtraCriticalDamage)
-                hit = hit.Scale(Math.Max(0, shot.CriticalMultiplier) / 100d);
+            var hit = SkillObjectHit(contact, shot, stats, out bool critical, out int multiplier)
+                .Scale(multiplier / 100d);
             bool ownHit = shot.ActualCaster is null && !shot.FromTrapOrMine && !shot.FromTotem;
-            ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, rng, ownHit: ownHit);
+            ApplyHydroHit(sphere, hit, critical, stats, shot.SkillStats, contact.At, contact.Projectile.RandomSource,
+                ownHit: ownHit);
             if (ownHit && SkillsFor(Player).EffectId(shot.Effect) == "Frenzy" && (shot.FirstHit?.Claim() ?? true))
                 ChargesOf(Player).Enqueue(new ChargeEvent.Grant(ChargeType.Frenzy, 1, "Frenzy hit"));
             return ProjectileHitResult.Hit;

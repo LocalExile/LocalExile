@@ -15,6 +15,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     /// <see cref="InstanceEvents.InstanceClosing"/> without waiting for another connection to enter.</summary>
     public static readonly TimeSpan DefaultPruneInterval = TimeSpan.FromSeconds(15);
 
+    // SoloOwner is the solo character's id as text, null outside SSF.
     readonly Dictionary<(ulong Id, long Created, string? SoloOwner), InstanceState> _instances = [];
     int _holderCount;
 
@@ -29,7 +30,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     /// <summary>Reads a retained instance without admitting another connection.</summary>
     public InstanceState? Find(ulong id, long created, string? soloOwner = null)
     {
-        lock (_instances) return _instances.GetValueOrDefault((id, created, soloOwner?.ToUpperInvariant()));
+        lock (_instances) return _instances.GetValueOrDefault((id, created, soloOwner));
     }
 
     /// <summary>Gets or creates the instance state before a connection opens (during a transfer's "Entering" wait),
@@ -47,7 +48,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
         {
             var now = clock.GetUtcNow();
             evicted = PruneLocked(now);
-            var instanceKey = (id, created, soloOwner?.ToUpperInvariant());
+            var instanceKey = (id, created, soloOwner);
             if (!_instances.TryGetValue(instanceKey, out state!))
             {
                 var presence = _instances.Where(e => e.Key.Id == id && e.Key.Created == created)
@@ -85,7 +86,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     public void ClearPreparedLayoutIfEmpty(ulong id, long created, string? soloOwner = null)
     {
         lock (_instances)
-            if (_instances.TryGetValue((id, created, soloOwner?.ToUpperInvariant()), out var state) && state.Connections == 0)
+            if (_instances.TryGetValue((id, created, soloOwner), out var state) && state.Connections == 0)
                 state.ReleasePreparedLayout();
     }
 
@@ -101,11 +102,12 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
         InstanceState? removed;
         lock (_instances)
         {
-            if (_instances.Remove((id, created, soloOwner?.ToUpperInvariant()), out removed) && removed.Holds is not null)
+            if (_instances.Remove((id, created, soloOwner), out removed) && removed.Holds is not null)
                 _holderCount--;
         }
         if (removed is null) return false;
         InstanceEvents.RunInstanceClosing(removed);
+        removed.ReleaseForClose();
         return true;
     }
 
@@ -144,7 +146,7 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
             var now = clock.GetUtcNow();
             evicted = PruneLocked(now);
             // SSF towns may share their social instance, but never their dropped items or other mutable world state.
-            var instanceKey = (id, created, soloOwner?.ToUpperInvariant());
+            var instanceKey = (id, created, soloOwner);
             if (!_instances.TryGetValue(instanceKey, out state!))
             {
                 // Auth assigns distinct instance IDs to private non-town areas. A shared ID/creation pair is the
@@ -203,19 +205,29 @@ public sealed class InstanceStore(TimeProvider clock, TimeSpan lifetime)
     static void NotifyClosing(List<InstanceState>? evicted)
     {
         if (evicted is null) return;
-        foreach (var state in evicted) InstanceEvents.RunInstanceClosing(state);
+        foreach (var state in evicted)
+        {
+            InstanceEvents.RunInstanceClosing(state);
+            state.ReleaseForClose();
+        }
     }
 
     /// <summary>A connection left the instance; the lifetime starts when the last one leaves.</summary>
     public void Leave(InstanceState state)
     {
+        bool empty;
         lock (_instances)
-            if (--state.Connections == 0)
+        {
+            empty = --state.Connections == 0;
+            if (empty)
             {
                 state.EmptySince = clock.GetUtcNow();
                 // Release the ~11 MB layout pin while empty; ServerLevels.Generated provides the bounded 8-level LRU cache.
                 state.ReleasePreparedLayout();
             }
+        }
+        if (empty)
+            state.World.TrimIdle();
     }
 
     sealed class EmptyDisposable : IDisposable
@@ -293,6 +305,89 @@ public sealed partial class InstanceState
         return Map;
     }
 
+    // Only the reservation and publication use the instance lock. A subscriber can read another
+    // property or instance. Reject circular dependencies instead of blocking both composers forever.
+    sealed class Composition
+    {
+        readonly TaskCompletionSource done = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        static readonly Lock graph = new();
+        static readonly AsyncLocal<Composition?> current = new();
+        // A composer can synchronously join several child tasks. Each inherits the composer,
+        // even when its wait (or a nested composition) runs on another thread.
+        readonly List<Composition> dependencies = [];
+
+        bool Reaches(Composition target, HashSet<Composition> seen)
+        {
+            if (this == target) return true;
+            if (done.Task.IsCompleted || !seen.Add(this)) return false;
+            foreach (var dependency in dependencies)
+                if (dependency.Reaches(target, seen)) return true;
+            return false;
+        }
+
+        public void Wait()
+        {
+            var parent = current.Value;
+            if (parent is not null)
+                lock (graph)
+                {
+                    if (done.Task.IsCompleted) return;
+                    if (Reaches(parent, [])) throw new InvalidOperationException("Circular instance composition.");
+                    parent.dependencies.Add(this);
+                }
+            try { done.Task.GetAwaiter().GetResult(); }
+            finally { if (parent is not null) lock (graph) parent.dependencies.Remove(this); }
+        }
+
+        public T Run<T>(Func<T> compose)
+        {
+            var parent = current.Value;
+            if (parent is not null) lock (graph) parent.dependencies.Add(this);
+            current.Value = this;
+            try { return compose(); }
+            finally
+            {
+                current.Value = parent;
+                if (parent is not null) lock (graph) parent.dependencies.Remove(this);
+            }
+        }
+
+        public void Complete() => done.SetResult();
+    }
+
+    Composition? statsComposition, displayComposition, categoryComposition, terrainComposition;
+
+    T ComposeOnce<T>(ref T value, ref Composition? pending, Func<T> compose)
+    {
+        Composition mine;
+        while (true)
+        {
+            Composition active;
+            lock (_areaStatsGate)
+            {
+                if (value is not null) return value;
+                if (pending is null)
+                {
+                    mine = pending = new();
+                    break;
+                }
+                active = pending;
+            }
+            active.Wait();
+        }
+        try
+        {
+            T result = mine.Run(compose);
+            // DropTerrainPluginStates may have supplied a value during composition.
+            lock (_areaStatsGate) return value ??= result;
+        }
+        finally
+        {
+            lock (_areaStatsGate) pending = null;
+            mine.Complete();
+        }
+    }
+
     readonly Lock _areaStatsGate = new();
     IReadOnlyDictionary<uint, int>? _areaStats;
     IReadOnlyDictionary<uint, int>? _areaDisplayStats;
@@ -301,14 +396,16 @@ public sealed partial class InstanceState
     /// kept for its life: a later atlas change or another map does not change a level already generated.</summary>
     public IReadOnlyDictionary<uint, int> AreaStats(Func<IReadOnlyDictionary<uint, int>> compose)
     {
-        lock (_areaStatsGate) return _areaStats ??= System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose());
+        return ComposeOnce(ref _areaStats, ref statsComposition,
+            () => System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose()))!;
     }
 
     /// <summary>The area stats shown in the right-hand map modifier list (S→C 0x1d's second stat list, world +0x140),
     /// composed by its first connection and kept for the instance's life.</summary>
     public IReadOnlyDictionary<uint, int> AreaDisplayStats(Func<IReadOnlyDictionary<uint, int>> compose)
     {
-        lock (_areaStatsGate) return _areaDisplayStats ??= System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose());
+        return ComposeOnce(ref _areaDisplayStats, ref displayComposition,
+            () => System.Collections.Frozen.FrozenDictionary.ToFrozenDictionary(compose()))!;
     }
 
     int? _leagueCategory;
@@ -317,7 +414,8 @@ public sealed partial class InstanceState
     /// connection and kept with <see cref="AreaStats"/>: the seed and the generated level depend on it.</summary>
     public int LeagueCategory(Func<int> compose)
     {
-        lock (_areaStatsGate) return _leagueCategory ??= compose();
+        return ComposeOnce(ref _leagueCategory, ref categoryComposition,
+            () => compose())!.Value;
     }
 
     IReadOnlyList<(ushort Plugin, byte[] State)>? _terrainPluginStates;
@@ -326,7 +424,8 @@ public sealed partial class InstanceState
     /// first connection and kept with <see cref="AreaStats"/>: a party member gets the same level.</summary>
     public IReadOnlyList<(ushort Plugin, byte[] State)> TerrainPluginStates(Func<IReadOnlyList<(ushort Plugin, byte[] State)>> compose)
     {
-        lock (_areaStatsGate) return _terrainPluginStates ??= compose();
+        return ComposeOnce(ref _terrainPluginStates, ref terrainComposition,
+            compose)!;
     }
 
     public bool HasTerrainPlugin(ushort id)
@@ -339,6 +438,8 @@ public sealed partial class InstanceState
     }
 
     IReadOnlyDictionary<uint, int>? _levelStats;
+    bool Composing => statsComposition is not null || displayComposition is not null
+        || categoryComposition is not null || terrainComposition is not null;
 
     /// <summary>Takes <paramref name="source"/>'s composed area stats, display stats, league category and terrain plugin
     /// states before this instance composes its own (<see cref="InstanceCopy"/>). <paramref name="extraStats"/> are
@@ -353,6 +454,7 @@ public sealed partial class InstanceState
         IReadOnlyList<(ushort Plugin, byte[] State)>? plugins;
         lock (source._areaStatsGate)
         {
+            if (source.Composing) return false;
             stats = source._levelStats ?? source._areaStats;
             display = source._areaDisplayStats;
             category = source._leagueCategory;
@@ -369,7 +471,7 @@ public sealed partial class InstanceState
         }
         lock (_areaStatsGate)
         {
-            if (_areaStats is not null) return false;
+            if (_areaStats is not null || Composing) return false;
             _levelStats = stats;
             _areaStats = areaStats;
             _areaDisplayStats = display;
@@ -472,6 +574,15 @@ public sealed partial class InstanceState
         }
     }
 
+    /// <summary>Releases retained layout, encounter snapshots and world collections after the instance
+    /// closes.</summary>
+    internal void ReleaseForClose()
+    {
+        ClearPreparedLayout();
+        ContentState.Clear();
+        World.ReleaseOnClose();
+    }
+
     /// <summary>The area stats the instance is played with, or null before its first connection composed them.</summary>
     public IReadOnlyDictionary<uint, int>? KeptAreaStats
     {
@@ -480,7 +591,7 @@ public sealed partial class InstanceState
 
     public InstanceGround Ground { get; } = new();
     /// <summary>The instance's monsters, clock and object ids, shared by every connection in it.</summary>
-    public InstanceWorld World { get; } = new();
+    public InstanceWorld World { get; }
     /// <summary>The living monsters as the last connection left them (issue #12), or null before the first connection
     /// placed the area's packs.</summary>
     public volatile List<SavedMonster>? Monsters;
@@ -494,7 +605,7 @@ public sealed partial class InstanceState
         get => Volatile.Read(ref _holds);
         internal set => Volatile.Write(ref _holds, value);
     }
-    readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (uint Id, Item Weapon)> _startWeapons = new(Saves.SaveNames);
 
     /// <summary>Puts a character's start weapon (<see cref="PlayerInventories.StartWeapon"/>) on this instance's ground
     /// once: its ground id, or null when this weapon was put here before (it is still on the ground, or was picked up).
@@ -977,6 +1088,10 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
     /// planned one, its mods are not rolled and its life is full.</summary>
     public bool Planned { get; init; }
 
+    /// <summary><see cref="Life"/> is what the conversion to Energy Shield left (SpawnedMonster.LifeConvertedToShield):
+    /// the next entry converts as this says, whatever monster_es_enabled is then.</summary>
+    public bool LifeConvertedToShield { get; init; }
+
     /// <summary>Instance-local pack identifier from AreaPopulation.Spawn (0 when standalone).</summary>
     public int PackId { get; init; }
     public bool DropsAreaCard { get; init; }
@@ -993,6 +1108,10 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
     public ushort ActorBuild { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public int[]? OwnedSkillEffects { get; init; }
+
+    /// <summary>The monolith that released it (SpawnedMonster.ReleasedFromMonolith): the next entry gives it that
+    /// monolith's skills again and links the two.</summary>
+    public int? ReleasedFromMonolith { get; init; }
 
     public sealed class StateMachineSnapshotConverter : System.Text.Json.Serialization.JsonConverter<StateMachineData>
     {
@@ -1029,7 +1148,8 @@ public sealed record SavedMonster(int Variety, byte Level, MonsterRarity Rarity,
                 ExcludedFromRemaining = m.ExcludedFromRemaining, RestoreAtEntry = m.RestoreAtEntry,
                 TerrainBlocked = shown?.TerrainBlocked ?? false, Rotation = shown?.Rotation ?? 0,
                 CurrentAction = m.Scripted ? shown?.CurrentAction : null, Equipped = shown?.Equipped, ActorBuild = shown?.MercenaryBuild ?? 0,
-                OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(),
+                OwnedSkillEffects = m.OwnedSkillEffects?.ToArray(), LifeConvertedToShield = m.LifeConvertedToShield,
+                ReleasedFromMonolith = m.ReleasedFromMonolith,
             };
         })];
     }

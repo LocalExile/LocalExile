@@ -58,6 +58,7 @@ public sealed class BetrayalModule : IModule
         GameEvents.ObjectUse.Add(id, Safehouses.UseField);
         GameEvents.ObjectUse.Add(id, encounter.Use);
         GameEvents.Kill.Add(id, encounter.Killed);
+        GameEvents.Drops.Add(id, BetrayalEncounter.OnDrops);
         GameEvents.InventoryChanged.Add(id, Unveiling.Changed);
         GameEvents.PlayerLeaving.Add(id, (player, _) => Unveiling.Forget(player));
         GameEvents.ItemCurrencyEffect.Add(id, VeiledOrbs.Effect);
@@ -96,7 +97,7 @@ public sealed class BetrayalModule : IModule
             if (area is not ("2_9_3" or "2_9_5") || LeagueChances.Forced("Betrayal") is < 100
                 || !BetrayalPlan.Rolled(area, stats, false, Random.Shared, request.HardMode, forced: 100)) return;
             var online = InGame.Keys.FirstOrDefault(p => !p.Closed
-                && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase));
+                && Saves.SaveNames.Equals(CharacterName(p), request.Character));
             bool completed = online != null
                 ? online.Character.LeagueQuestFlags.Contains(BetrayalEncounter.CampaignCompleteLeagueFlag)
                 : CharacterSaves.AccountOf(request.Character) is { } account

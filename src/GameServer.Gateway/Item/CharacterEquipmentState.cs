@@ -4,7 +4,7 @@ using System.Collections.Concurrent;
 // Keep this state across rule reloads, but retire it after a successful build replacement.
 public static class CharacterEquipmentState
 {
-    public static readonly ConcurrentDictionary<string, HashSet<uint>> Inactive = new(StringComparer.OrdinalIgnoreCase);
+    public static readonly ConcurrentDictionary<string, HashSet<uint>> Inactive = new(Saves.SaveNames);
 
     public static void Replaced(string name)
     {

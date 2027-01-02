@@ -98,7 +98,7 @@ public static partial class Game
     {
         if (bossOption == 1 && BossOptionUnlockFlags.TryGetValue(1, out int mavenFlag)
             && player.Character.LeagueQuestFlags.Contains(mavenFlag)
-            && IsMavenWitnessableSpecialArea?.Invoke(opening.Area.Hash16) == true)
+            && Volatile.Read(ref IsMavenWitnessableSpecialArea)?.Invoke(opening.Area.Hash16) == true)
             return 1;
         if (!opening.Area.UsesAtlas || !IsBossOptionEligible(bossOption, opening.Area.Tier, opening.Mods.MapRarity))
             return 0;
@@ -132,7 +132,7 @@ public static partial class Game
     {
         if (map.Mods.MapRarity == ItemRarity.Unique || map.Area.Tier < 5) return 0;
         var online = Program.InGame.Keys.FirstOrDefault(p =>
-            !p.Closed && string.Equals(Program.CharacterName(p), map.Owner, StringComparison.OrdinalIgnoreCase));
+            !p.Closed && Saves.SaveNames.Equals(Program.CharacterName(p), map.Owner));
         if (online is not null)
         {
             return ResolveEnvoySpawnStat(map.Area.Tier, map.Mods.MapRarity, online.Character.LeagueQuestFlags,
@@ -221,7 +221,7 @@ public static partial class Game
         IReadOnlyList<IReadOnlyList<ushort>> presets;
         int preset;
         var online = Program.InGame.Keys.FirstOrDefault(p =>
-            !p.Closed && string.Equals(Program.CharacterName(p), owner, StringComparison.OrdinalIgnoreCase));
+            !p.Closed && Saves.SaveNames.Equals(Program.CharacterName(p), owner));
         if (online is not null)
         {
             presets = online.Character.AtlasPassives;

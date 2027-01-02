@@ -14,10 +14,10 @@ public static partial class Game
     static void ScheduleVaalFlameblast(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, ushort sequence, int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player, advance: false);
         double stageSeconds = Math.Max(TickSeconds, castMs / 1000d);
-        double contact = startedAt + stageSeconds
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double contact = startedAt + stageSeconds * spellAreaRelease;
         ProjectilesFor(player).ScheduleVaalFlameblast(gem, aim, sequence, contact, stageSeconds,
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration, vaalUse);
     }

@@ -551,7 +551,7 @@ public static class CharacterSaves
     // The character's experience total gained since it was last saved. Kills come by the hundred per second, and a
     // committed write per kill would queue the Gateway behind the disk; a crash or a power cut loses at most what
     // came after the last save checkpoint. Shared by every connection of the character, so an older connection's gains still count.
-    static readonly ConcurrentDictionary<string, uint> UnsavedExperience = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, uint> UnsavedExperience = new(Saves.SaveNames);
 
     /// <summary>
     /// Adds experience to the character's total (<paramref name="add"/>: the total before → after) and returns both. The
@@ -1031,8 +1031,13 @@ public static class CharacterSaves
         return content;
     }
 
-    public static Item FromSaved(SavedItem s, ItemCatalog catalog)
+    public static Item FromSaved(SavedItem s, ItemCatalog catalog) =>
+        FromSaved(s, catalog, recoverEmptyEyes: true);
+
+    internal static Item FromSaved(SavedItem s, ItemCatalog catalog, bool recoverEmptyEyes)
     {
+        Item Restore(SavedItem nested) => FromSaved(nested, catalog, recoverEmptyEyes);
+
         var content = s.ContentData is { Count: > 0 } data ? new Dictionary<string, string>(data, StringComparer.Ordinal) : null;
         ushort flags = 0;
         if (content is not null && content.Remove(HeaderFlagsKey, out var stored)
@@ -1065,11 +1070,11 @@ public static class CharacterSaves
             StackSize = fragmentUpgrade is not null ? Math.Clamp(s.StackSize, (ushort)1, Math.Max((ushort)1, t.MaxStack)) : s.StackSize,
             GemExperience = s.GemExperience, GemVariant = s.GemVariant, GemFlags = s.GemFlags,
             Sockets = emptyResonator ? ItemCatalog.ResonatorSocketList(t)
-                : [.. (s.Sockets ?? []).Select(k => new ItemSocket(k.Colour, k.Gem is null ? null : FromSaved(k.Gem, catalog)))],
+                : [.. (s.Sockets ?? []).Select(k => new ItemSocket(k.Colour, k.Gem is null ? null : Restore(k.Gem)))],
             Links = emptyResonator ? null : s.Links, Rarity = s.Rarity, Identified = s.Identified, NameWords = s.Name ?? [], Corrupted = s.Corrupted, FracturedCount = s.Fractured, Mirrored = s.Mirrored,
-            OriginalItem = s.OriginalItem is null ? null : FromSaved(s.OriginalItem, catalog),
+            OriginalItem = s.OriginalItem is null ? null : Restore(s.OriginalItem),
             SkinTransferSource = s.SkinTransferSource is not { } source ? null : source.SkinTransferSource is null
-                ? FromSaved(source, catalog) : throw new InvalidDataException("Nested skin transfers are not supported"),
+                ? Restore(source) : throw new InvalidDataException("Nested skin transfers are not supported"),
             Influences = s.Influences, Split = s.Split, Synthesised = s.Synthesised, Vestigial = s.Vestigial, Foulborn = s.Foulborn,
             // A Blueprint saved without wings (made before every new one got them) keeps the fresh roll: the client
             // asserts "Heist: No wings" on the empty one.
@@ -1119,6 +1124,8 @@ public static class CharacterSaves
             if (local.GetValueOrDefault(Stat.LocalHasXAbyssSockets) > 0 && !local.ContainsKey(Stat.LocalHasNoSockets))
                 item = AbyssJewels.EquipmentSockets(item, t, catalog, local, new Random(item.TypeHash.GetHashCode()));
         }
+        if (recoverEmptyEyes && t.Id == "Metadata/Items/Jewels/JewelAbyssConglomerate")
+            item = AbyssJewels.RecoverEmptyEye(item, catalog);
         item = ImpossibleEscapeCatalogue.Migrate(item, catalog.Mods);
         return RadiusJewelCatalogue.Migrate(item, catalog.Mods);
     }

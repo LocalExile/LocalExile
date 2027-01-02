@@ -69,28 +69,41 @@ player's offer grid (the window copies the struct at `0x140c32980`; `0x140c372c0
 - The window is created once per other party and found again by that id (`0x140c38ef0`, a hash of struct `+0x08`):
   the 0xb8 that opens the window and every later state update keep the request's offer inventories. Creating new ones
   on accept left the grids bound to the old ones and every offered item invisible.
-- The player trade uses the sale's offer inventory ids (`NpcShops.FirstTabId + 0x10` and `+ 0x11`); a player is never in
-  both.
+- Sales and trades use the same inventory IDs (`NpcShops.FirstTabId + 0x10` and `+ 0x11`).
+  The request reserves both grids on both clients until withdrawal or the end of the trade.
+  A previous sale must finish both removals before either client receives the new grids.
 
 ## 4. The server (the Social module, `Modules/Core/Player/Social/SocialModule.cs`)
 
 Trade requires living, connected players in the same instance presence and full league, with matching modes.
 Either SSF flag refuses the request and acceptance, including forged packets in a shared SSF town.
-Offers and final acceptance recheck eligibility; completion holds both combat locks through one transaction
-containing both inventory saves. Failed settlement leaves both durable inventories unchanged.
+Offers and final acceptance recheck eligibility.
+Settlement checks the reservations against both accepted offers and saves both inventories in one transaction.
+Failed settlement leaves both durable inventories unchanged.
 
 1. **0xba:** both sides get 0xa7 about the other and the two offer inventories; the requester gets 0xb8 flags 0x01
    (waiting), the other player 0xb8 flags 0x02 with the requester's name.
-2. **0xb0:** the pending request becomes a `PlayerTrade`; both get 0xb8 flags 0x13 (the window).
+2. **0xb0:** both clients keep the request's grids and get 0xb8 flags 0x13 (the window).
    Both offer grids are created by `0x00c0` with initial client `Inventory+0x1e8` revision `1` (`0x1421f4753`), so `PlayerTrade.Revisions` starts at `(1, 1)`.
-3. **Offers:** an item is reserved in its owner's inventory (`PlayerInventories.Offer`, hidden from that client as in a
-   sale), shown in the owner's offer (`mine`) and in the other's (`theirs`) under an id from the other player's id space.
-   Taking it back restores it. Every change clears both acceptances.
-4. **Accept:** 0xb6 counts only for the other offer's current revision; the state goes out as 0xb8 with 0x04 / 0x08.
-   Both accepted: `PlayerInventories.CanExchange` checks both sides first, then `Exchange` swaps them in one save per
-   side; 0xb9 (accepted) closes both windows. Not enough room clears the acceptances and says so.
-5. **Cancel:** 0xb1, a disconnect or leaving the area (`CancelPlayerTrade`) releases both reservations first, restores
-   both views and closes both windows. The waiting box's Cancel and the notification's decline close the request.
+3. **Offers:** an item is reserved in its owner's inventory (`PlayerInventories.Offer`), shown in the owner's offer
+   (`mine`) and in the other's (`theirs`) under an id from the other player's id space.
+   Taking it back or cancelling restores only items hidden from that client.
+   If the main hand was emptied, a returned one-handed weapon moves there from the off hand.
+   Every change clears both acceptances and starts a 3-second server-side accept lock
+   (`PlayerTrade.AcceptLockUntilTicks`; `0x00b8` carries no countdown field in retail capture
+   `capture-20261210-204414`).
+4. **Accept:** 0xb6 is ignored during the 3-second accept lock and counts only for the other offer's current revision;
+   the state goes out as 0xb8 with 0x04 / 0x08 and per-side `TradeHasRoom` (0x10, matching retail clearing 0x10 so the
+   client shows `ClientStrings.TradeNoSpace` without a `0x0018`). Both accepted: `CompletePlayerTrade` rechecks the
+   revisions, lock, and `PlayerInventories.CanExchange` on both sides first, then `Exchange` swaps them in one save
+   transaction; 0xb9 (accepted) closes both windows. If a side lacks room at completion, both acceptances clear, the
+   window stays open, each lacking side receives `S→C 0x0018` `BackendErrors.NotEnoughRoomForItem` (95), and
+   `SendTradeState` clears `TradeHasRoom` for that side.
+5. **Cancel:** 0xb1, a disconnect or leaving the area (`CancelPlayerTrade`) restores each view before releasing its
+   reserved cells. A cancellation that races acceptance follows the same request into the open window.
+   During travel, the two hand inventories update before the area change. If travel fails, the retained area
+   also gets the updated equipment. A reconnect settles both weapon sets before loading stats because
+   reservations live only in memory.
 
 ## 5. Party (live 2026-10-29, two clients in one town)
 

@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Net.Sockets;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -141,7 +142,7 @@ public static partial class Game
     /// <summary>This player's Yoke of Suffering value on a monster, as their enemy-debuff step sets it (0 while they do
     /// not wear it, are dead or the monster is not a living enemy): only their own entry changes.</summary>
     public static void KeepPerAilmentTypeTakenLocked(Player player, SpawnedMonster m, int value) =>
-        m.SetSourceValue(player.Id, PerAilmentTypeTaken, value);
+        m.SetSourceValue(player.Id, PerAilmentTypeTaken, value, AreaTime(player));
 
     /// <summary>A leaving player's per-source values come off the instance's monsters (SpawnedMonster.ForgetSource);
     /// the other participants' stay.</summary>
@@ -163,7 +164,7 @@ public static partial class Game
             bool hadProfaneMalediction = m.HasSourceValues && (m.HasSourceValue(player.Id, ProfaneMaledictionSourceKey)
                 || m.HasSourceValue(player.Id, NearbyMaledictionSourceKey));
             bool hadBlindMalediction = RemoveBlindMaledictionOwner(m, player);
-            m.ForgetSource(player.Id);
+            m.ForgetSource(player.Id, now);
             // Leaving drops the owner's zones before their next aura step, including on dormant monsters.
             if (m.PlayerAuras.Count != 0)
                 foreach (var key in m.PlayerAuras.Keys.Where(key => key.Peer == player.Id).ToArray())
@@ -186,7 +187,7 @@ public static partial class Game
                     && TauntingPlayer(player, taunterId) is { } taunter ? taunter.EnemyDebuffs.TauntedDamageTakenPct : 0;
                 m.TakenFromPlayer = (tauntAll + maxCons, maxElem, m.TakenFromPlayer.Physical);
             }
-            if (SetNearbyAsh(m, player.Id, false)) PresentCoveredInAshLocked(player.Area, m.ObjectId, m, now);
+            if (SetNearbyAsh(m, player.Id, false, now)) PresentCoveredInAshLocked(player.Area, m.ObjectId, m, now);
             if (m.TauntingPlayerId == player.Id)
             {
                 ClearPlayerTauntLocked(player.Area, m.ObjectId, m, player.Id);
@@ -257,15 +258,15 @@ public static partial class Game
             EndGlacialCageAuraChill(target, player.Id, ChillSource, now);
         }
 
-        public void RemoveNearbyFlaskShock(SpawnedMonster target) =>
-            target.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, FlaskShockSource);
+        public void RemoveNearbyFlaskShock(SpawnedMonster target, double now) =>
+            target.Ailments.RemoveAura(MonsterElementalAilments.Kind.Shock, FlaskShockSource, now);
 
         public void ClearNearbyChills()
         {
             double now = AreaTime(player);
             foreach (var target in NearbyChills.Values) RemoveNearbyChill(target, now);
             NearbyChills.Clear();
-            foreach (var target in NearbyFlaskShocks.Values) RemoveNearbyFlaskShock(target);
+            foreach (var target in NearbyFlaskShocks.Values) RemoveNearbyFlaskShock(target, now);
             NearbyFlaskShocks.Clear();
         }
     }
@@ -497,7 +498,7 @@ public static partial class Game
 
     static volatile bool AnyNearbyAsh;
 
-    static bool SetNearbyAsh(SpawnedMonster target, uint source, bool active)
+    static bool SetNearbyAsh(SpawnedMonster target, uint source, bool active, double now)
     {
         if (!NearbyAshSourcesOf.TryGetValue(target, out var sources))
         {
@@ -506,6 +507,13 @@ public static partial class Game
             sources = NearbyAshSourcesOf.GetOrCreateValue(target);
         }
         bool changed = active ? sources.Add(source) : sources.Remove(source);
+        if (changed && sources.Count == (active ? 1 : 0))
+        {
+            var ash = AshTaken.GetOrCreateValue(target);
+            ash.ForgetEnded(now - 10);
+            if (active) ash.Add(now, double.PositiveInfinity, CoveredInAshFireTakenPct, source: 1);
+            else ash.EndSource(1, now);
+        }
         if (sources.Count == 0) NearbyAshSourcesOf.Remove(target);
         return changed;
     }
@@ -516,9 +524,9 @@ public static partial class Game
         if (!living)
         {
             NearbyAshSourcesOf.Remove(target);
+            AshTaken.Remove(target);
             target.CoveredInAshUntil = double.NegativeInfinity;
         }
-        else if (target.CoveredInAshUntil <= now) target.CoveredInAshUntil = double.NegativeInfinity;
         double until = !living ? double.NegativeInfinity
             : HasNearbyAsh(target) ? double.PositiveInfinity : target.CoveredInAshUntil;
         bool shown = target.CoveredInAshBuff != 0;
@@ -1341,7 +1349,7 @@ public static partial class Game
                 {
                     lock (steps.Gate) steps.Touched.Remove(id);
                     if (steps.NearbyChills.Remove(id, out var departed)) steps.RemoveNearbyChill(departed, now);
-                    if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock);
+                    if (steps.NearbyFlaskShocks.Remove(id, out var departedShock)) steps.RemoveNearbyFlaskShock(departedShock, now);
                     if (player.Area.DormantRoster.TryGetValue(id, out var dormant))
                     {
                         ForgetMalignantMadnessSource(player, dormant, now);
@@ -1358,8 +1366,9 @@ public static partial class Game
                 }
             }
             ReconcileBlinds(player, now, scope.CursedCorpses, scope.MarkBlind, counts);
-            if (counts[0] + counts[1] > 0)
-                Console.WriteLine($"[gateway] {player.Connection.Remote} enemy debuffs: {counts[0]} added, {counts[1]} removed (t={now:0.000})");
+            if (ServerTrace.Combat && counts[0] + counts[1] > 0)
+                ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} enemy debuffs: " +
+                    $"{counts[0]} added, {counts[1]} removed (t={now:0.000})");
             return bytes.Count == 0 ? null : [.. bytes];
         });
     }
@@ -1410,7 +1419,7 @@ public static partial class Game
             bool covered = living && scope.FlaskShockStats is not null && In(NearbyFlaskShockZone);
             if (steps.NearbyFlaskShocks.TryGetValue(id, out var previousShock) && (!covered || !ReferenceEquals(m, previousShock)))
             {
-                steps.RemoveNearbyFlaskShock(previousShock);
+                steps.RemoveNearbyFlaskShock(previousShock, now);
                 steps.NearbyFlaskShocks.Remove(id);
             }
             if (covered && scope.FlaskShockStats is { } shockStats)
@@ -1445,7 +1454,7 @@ public static partial class Game
                 player.RecentEvents.Record("inflicted_exposure", now);
         }
         bool anyAsh = living && scope.SettlingAsh && In(SettlingAshZone);
-        SetNearbyAsh(m, player.Id, anyAsh);
+        SetNearbyAsh(m, player.Id, anyAsh, now);
         bool anyChampionTaunt = living && scope.ChampionTauntRadius > 0 && In(ChampionTauntZone);
         if (anyChampionTaunt
             && (m.TauntingPlayerId != player.Id || m.TauntedUntil <= now))
@@ -1669,7 +1678,8 @@ public static partial class Game
         bool anyPresence = scope.TrackPresence && living
             && m.Rarity is (MonsterRarity.Rare or MonsterRarity.Unique) && In(PresenceZone);
         m.StepPresence(player.Id, now, anyPresence);
-        KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
+        if (scope.PerAilmentType != 0 || m.HasSourceValues && m.HasSourceValue(player.Id, PerAilmentTypeTaken))
+            KeepPerAilmentTypeTakenLocked(player, m, living ? scope.PerAilmentType : 0);
         // Ground coverage belongs to the area. An unrelated player refreshing their own debuffs cannot remove it.
         if (!living && m is { Hostile: true, Dead: false, Life: > 0 })
             consecrated = ConsecratedEnemyDamageTaken(player, id);

@@ -74,7 +74,7 @@ public sealed class MonsterEmerge
 
     /// <summary>Unique monsters whose emergence is controlled by their own encounter script rather than proximity rise.</summary>
     static bool IsScriptedUniqueEmerge(MonsterCatalog.Variety v) =>
-        v.Id == IzaroGoddess.Variety;
+        v.Id == IzaroGoddess.Variety || v.Id == RyslathaEncounter.Boss;
 
     /// <summary>How a monster of this variety and rarity starts (see <see cref="EmergeKind"/>). Ordinary monsters use
     /// both <see cref="EmergeKind.Buried"/> and <see cref="EmergeKind.Lurking"/>; unique monsters use
@@ -240,7 +240,7 @@ public sealed class MonsterEmerge
         Dictionary<int, (uint Id, SpawnedMonster Monster, (int X, int Y) At, double Dist2, bool Buried)>? packLeads = null;
         foreach (var (id, m) in player.Area.DormantRoster)
         {
-            if (m.Asleep) continue;
+            if (m.Asleep || m.Dead) continue;
             if (!double.IsNaN(m.ScheduledEmergeAt))
             {
                 if (now >= m.ScheduledEmergeAt)

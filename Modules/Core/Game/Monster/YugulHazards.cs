@@ -125,15 +125,19 @@ internal sealed class YugulHazards(uint bossId, SpawnedMonster boss, Player owne
             var attack = BossKits.AttackFor(c, m.Variety!, boss.Level, 6582, TurretSkill) with { Spell = true, Scripted = true,
                 Ailments = IncomingAilmentSettings(name => Stat(c, 6582, boss.Level, name)) };
             var projectile = new SkillCatalog.MonsterProjectileInfo("Metadata/Projectiles/YugulChromeProjectile", 400, false, 2); // Native speed 1000, 60% reduced.
+            var parties = Enumerable.Range(0, 6).Select(_ => new PartyShot()).ToArray();
             foreach (var p in Present.ToArray())
             {
                 var session = ProjectilesFor(p); flights.Add(session); session.Advance();
                 for (int i = 0; i < 6; i++)
                 {
                     double release = now + interval * (i + .066 / .166);
+                    var party = parties[i];
                     session.Schedule(ProjectileRuntime.Time(release), () => Current && !m.Dead, () =>
                     {
-                        var use = MonsterProjectileUse(session, id, m, attack with { Projectile = projectile }, projectile, m.ActionGeneration, orderedAim: aim);
+                        var use = MonsterProjectileUse(session, id, m,
+                            party.For(attack, p) with { Projectile = projectile }, projectile, m.ActionGeneration,
+                            orderedAim: aim);
                         return use with { Payload = ((HostileProjectileOffense)use.Payload!) with { MinionDamageFactor = Math.Max(0,
                             1 + Stat(p, 6582, boss.Level, global::Stat.MonsterPenaltyAgainstMinionsDamagePlusPctFinalVsPlayerMinions) / 100d) },
                             Profile = use.Profile with { Pierce = int.MaxValue, Range = 150,

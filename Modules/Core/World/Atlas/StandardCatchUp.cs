@@ -121,7 +121,8 @@ public static class StandardCatchUp
             var message = AtlasProgress.NodeMessage(node, bonus: bonusDone.Contains(node.Id),
                 tangleCount: tangle, cleansingCount: cleansing);
             if (pointed) message[^1] |= AtlasProgress.NodePointFlag;
-            await Send(player, message, $"0x01a4 Atlas catch-up: {node.Name} ({node.Id}){(bonus ? " + bonus" : "")}");
+            await Send(player, message,
+                $"0x01a4 Atlas catch-up: {node.Name} ({node.Id}){(bonus && node.HasBonusObjective ? " + bonus" : "")}");
         }
         // Points not tied to a caught-up node (pending quest or Book points) go out the usual way, with every preset.
         // Otherwise only the active preset was updated, as retail does; a tab switch (SelectPreset) sends

@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -125,6 +126,10 @@ public static partial class Game
             || !IsMonsterRunner(player) || player.Instance is not { } instance)
             return;
 
+        await TickArcaneNovas(player);
+        // The runner may have gone during the nova's sends: leave the queues for whoever runs the instance next.
+        if (!CurrentGameWork || player.Closed || player.LeavingArea || !ReferenceEquals(player.Instance, instance))
+            return;
         if (MartyrBlasts.TryGetValue(instance, out var blasts) && blasts.Pending.Count > 0)
         {
             MartyrBlast[] due = [.. blasts.Pending];
@@ -133,9 +138,20 @@ public static partial class Game
             {
                 var members = instance.PlayersExcept(player.Id).Prepend(player).Distinct().ToArray();
                 foreach (var member in members)
-                    await ArenaHazards.Hit(member, blast.SourceId, blast.Monster, blast.Attack,
-                        at => Dist(at, blast.At) <= blast.Radius,
-                        () => CurrentGameWork && ReferenceEquals(member.Instance, blast.Instance));
+                {
+                    try
+                    {
+                        await ArenaHazards.Hit(member, blast.SourceId, blast.Monster, blast.Attack,
+                            at => Dist(at, blast.At) <= blast.Radius,
+                            () => CurrentGameWork && ReferenceEquals(member.Instance, blast.Instance));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.WriteLine(
+                            $"[monsters] Martyr death explosion 0x{blast.SourceId:x}" +
+                            $" on {Program.CharacterName(member)} failed: {ServerLog.Describe(ex)}");
+                    }
+                }
             }
         }
 

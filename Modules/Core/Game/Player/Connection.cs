@@ -23,13 +23,15 @@ public static partial class Game
             // Existing items must load successfully before LoadProgress can migrate gold or normalize passives.
             // A new character's start kit is built and saved only after the read-only progress preflight above succeeds.
             var startItems = ItemsOf(player);
+            // Reservations only survive a warm reconnect. On a cold load the saved slots alone tell us
+            // whether pickup deferred a promotion. Settle both sets before LoadProgress derives equipment stats.
+            if (startItems.CancelOffers().Count is > 0 and var cancelled)
+                Console.WriteLine($"[gateway] {player.Connection.Remote} released {cancelled} item(s) from an unfinished offer");
+            startItems.PromoteOffhand(PlayerInventories.Weapon1, ShapeOf);
+            startItems.PromoteOffhand(PlayerInventories.Weapon2, ShapeOf);
             level = LoadProgress(player, level);
             NormalizePassiveJewels(player);
             SettleAreaEntryFlasks(player, startItems);
-            // A sale still open when the last connection ended (a disconnect, a crash) ended as a cancel: every offered
-            // item is in its cell (it never left it).
-            if (startItems.CancelOffers().Count is > 0 and var cancelled)
-                Console.WriteLine($"[gateway] {player.Connection.Remote} {cancelled} item(s) offered in an unfinished sale are back in their cells");
         }
         ResumeForArrival(player);
         return level;
@@ -150,6 +152,7 @@ public static partial class Game
             }
             Console.WriteLine($"[gateway] {player.Connection.Remote} client heartbeats resumed (tick #{ticks}): resuming solo instance");
             await SendPauseStateSafe(player, false, "0x01d3 resumed (client heartbeat resumed after stall)");
+            ResumeHoldGraceChannelEnds(player);
             return;
         }
 
@@ -162,6 +165,7 @@ public static partial class Game
         state.StallPaused = true;
         using (ProjectileMutation(player))
         {
+            ClearPendingActionsOnPause(player);
             foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, true);
             instance.World.Clock.Stop();
             instance.World.PausedBy = player;
@@ -206,6 +210,7 @@ public static partial class Game
         }
         using (ProjectileMutation(player))
         {
+            if (pause) ClearPendingActionsOnPause(player);
             bool changedState = pause ? player.Clock.IsRunning : !player.Clock.IsRunning;
             if (changedState)
                 foreach (var changed in GameEvents.PauseChanged.For(player)) changed(player, pause);
@@ -214,6 +219,7 @@ public static partial class Game
         }
         if (player.Connection.Connected)
             await SendPausedWorldPacket(player, InstancePause.State(pause), $"0x01d3 {(pause ? "paused" : "resumed")} (C→S 0x01d4 {(pause ? 1 : 0)})");
+        if (!pause) ResumeHoldGraceChannelEnds(player);
     }
 
     // The menu's "Exit to character selection" sends C→S 0x153 without a 0x1d4 0 first (issue #991): the pause ends with
@@ -251,6 +257,7 @@ public static partial class Game
         if (!world.Clock.IsRunning) world.Clock.Start();
         Console.WriteLine($"[gateway] {player.Connection.Remote} the instance's clock was stopped" +
             (resumed is null ? " with nobody holding it: it runs again" : $": {CharacterName(resumed)}'s pause ended (another player came in)"));
+        if (resumed is not null) ResumeHoldGraceChannelEnds(resumed);
         if (resumed?.Connection.Outbox is { } outbox) _ = Tell(outbox);
 
         static async Task Tell(Func<byte[], string?, Task> outbox)
@@ -274,6 +281,8 @@ public static partial class Game
             world.SetModulePauseHold(owner, held);
             paused = world.HasModulePause || peers.Any(p => p.PauseHeld)
                 || world.PausedBy is { Closed: false, LeavingArea: false };
+            if (paused)
+                foreach (var peer in peers) ClearPendingActionsOnPause(peer);
             if (paused != !world.Clock.IsRunning)
             {
                 foreach (var peer in peers)
@@ -284,11 +293,19 @@ public static partial class Game
         string label = $"module clock hold {owner}: {(paused ? "paused" : "resumed")}";
         await Task.WhenAll(peers.Where(p => p.HasClient && p.Connection.PlayerSent)
             .Select(peer => Send(peer, InstancePause.State(paused), label)));
+        if (!paused)
+            foreach (var peer in peers) ResumeHoldGraceChannelEnds(peer);
 
         static async Task Send(Player peer, byte[] packet, string why)
         {
             try { await SendPausedWorldPacket(peer, packet, why); }
             catch (Exception e) when (e is IOException or SocketException or ObjectDisposedException) { }
         }
+    }
+
+    static void ClearPendingActionsOnPause(Player player)
+    {
+        ClearHoldGraceDeferral(player, preserveChannelEnd: true);
+        ClearShieldChargeFollowUp(player);
     }
 }

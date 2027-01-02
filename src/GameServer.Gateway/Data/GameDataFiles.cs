@@ -96,7 +96,7 @@ public static class GameDataFiles
     /// entry, the version that added it): with an older one the feature runs without it, silently.</summary>
     public static readonly (string Entry, int Version, string Feature)[] Needed =
     [
-        ("game-pack", 11, "native Delve encounter rooms (4), the terrain plugins and the Deepwater rooms (5): without them, the Allflame encounter areas are not generated; MercenaryClasses (6): without it, no Mercenary camp room; BetrayalJobs and BetrayalForts (7): without them, no area with a Betrayal job (the Act 9 fort) is generated; Hall of Grandmasters .gm snapshots (8): without them, Hall of Grandmasters has no Grandmasters; DelveBiomes, DelveFeatures, DelveLevelScaling and SpecialRooms (9): without them, non-Mines Delve biomes, boss/chamber sub-areas and outer end-caps cannot be generated; animation rigs (.amd, 10): without them, Heist doors' leaves block at the doorway's remove_blocking event instead of at the end of their open clip; ElderBossArenas and AtlasExileBossArenas (11): without them, Elder Guardian and Conqueror maps do not add their arena to the level; AzmeriFeatureRooms (11): without it, level generation cannot resolve the Viridian Wildwood's feature rooms"),
+        ("game-pack", 12, "native Delve encounter rooms (4), the terrain plugins and the Deepwater rooms (5): without them, the Allflame encounter areas are not generated; MercenaryClasses (6): without it, no Mercenary camp room; BetrayalJobs and BetrayalForts (7): without them, no area with a Betrayal job (the Act 9 fort) is generated; Hall of Grandmasters .gm snapshots (8): without them, Hall of Grandmasters has no Grandmasters; DelveBiomes, DelveFeatures, DelveLevelScaling and SpecialRooms (9): without them, non-Mines Delve biomes, boss/chamber sub-areas and outer end-caps cannot be generated; animation rigs (.amd, 10): without them, Heist doors' leaves block at the doorway's remove_blocking event instead of at the end of their open clip; ElderBossArenas and AtlasExileBossArenas (11): without them, Elder Guardian and Conqueror maps do not add their arena to the level; AzmeriFeatureRooms (11): without it, level generation cannot resolve the Viridian Wildwood's feature rooms; mesh bounds (.sm, 12): without them, the Maven's held bosses use a default fit inside their orbs"),
         ("tables", 4, "Kirac progression, gold refresh prices and native trap identities"),
         ("vendor-stock", 2, "vendor-specific quest/class gem membership and captured layout groups"),
         ("item-types", 2, "quest items' .it Quest flags (held, picked up, handed in, used): without them quest items set no flags"),
@@ -105,7 +105,11 @@ public static class GameDataFiles
         ("projectile-clips", 4, "flight contact times, including animation views, groups and default animations"),
         ("monster-takehit", 5, "death clips' body-clear times: without them a lockstep client's corpses block paths for 150 ms whatever the monster"),
         ("room-points", 10, "the Labyrinth's rooms, so its arenas keep their doors, elevator and objective marker"),
-        ("object-types", 15, "quest objects and chests (rooms' server objects, quest tile and room types, the Labyrinth's portals, its arena doors, elevator and objective marker, Oshabi's soul tree, the Allflame encounters' lamp and barrels), inherited monster Actor slow-animation policy, phasing and immobility, StateMachine shared-state metadata (object_type_state_meta), and all four Positioned block/unblock quest and league flags (15)"),
+        ("object-types", 16, "quest objects and chests (rooms' server objects, quest tile and room types, the "
+            + "Labyrinth's portals, its arena doors, elevator and objective marker, Oshabi's soul tree, the "
+            + "Allflame encounters' lamp and barrels), inherited monster Actor slow-animation policy, phasing "
+            + "and immobility, StateMachine shared-state metadata (object_type_state_meta), and all four "
+            + "Positioned block/unblock quest and league flags (15), sections inside block comments left out (16)"),
         ("hideouts", 5, "exact static Hull shapes for crafting benches, map devices and static positioned objects (hideout_collision_hulls)"),
     ];
 

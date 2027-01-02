@@ -1714,6 +1714,46 @@ public sealed class SkillCatalog
     /// <summary>Whether <c>monster_contact_clips</c> has extracted animation pools for <paramref name="varietyId"/>.</summary>
     public bool HasMonsterContacts(string varietyId) => _monsterContacts.ContainsKey(MonsterCatalog.TimingId(varietyId));
 
+    sealed record AnimationIndex(Dictionary<int, string> ByRow, Dictionary<string, int> ByName);
+    sealed record CachedAnimationIndex(object Table, AnimationIndex Index);
+    static CachedAnimationIndex? _animationIndex;
+
+    static AnimationIndex? GetAnimationIndex()
+    {
+        if (ClientTables.TableOrNull("Animation") is not { } table) return null;
+        if (Volatile.Read(ref _animationIndex) is { } cached && ReferenceEquals(cached.Table, table))
+            return cached.Index;
+        var byRow = new Dictionary<int, string>(table.Count);
+        var byName = new Dictionary<string, int>(table.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var row in table)
+        {
+            string? id = row.TextOrNull("Id");
+            if (string.IsNullOrEmpty(id)) continue;
+            byRow[row.Index] = id;
+            byName.TryAdd(id, row.Index);
+        }
+        var built = new AnimationIndex(byRow, byName);
+        Volatile.Write(ref _animationIndex, new CachedAnimationIndex(table, built));
+        return built;
+    }
+
+    /// <summary>Returns <paramref name="preferredRow"/> when <paramref name="varietyId"/> has clips for that animation,
+    /// otherwise the first present animation in <paramref name="fallbackNames"/>, or null if none exist.</summary>
+    public byte? ResolveMonsterAnimation(string varietyId, byte preferredRow, IReadOnlyList<string> fallbackNames)
+    {
+        if (!HasMonsterContacts(varietyId)) return preferredRow;
+        if (GetAnimationIndex() is not { } index) return preferredRow;
+        if (index.ByRow.TryGetValue(preferredRow, out string? preferredName)
+            && MonsterContactPool(varietyId, preferredName) is { Length: > 0 })
+            return preferredRow;
+        foreach (string name in fallbackNames)
+            if (index.ByName.TryGetValue(name, out int idx) && idx is >= 0 and <= byte.MaxValue
+                && index.ByRow.TryGetValue(idx, out string? animName)
+                && MonsterContactPool(varietyId, animName) is { Length: > 0 })
+                return (byte)idx;
+        return null;
+    }
+
     /// <summary>A variety's whole pool for an animation key (every clip the selector may pick), or null. A pool a mod
     /// registered (<see cref="RegisterMonsterClips"/>) comes first.</summary>
     public MonsterClipContact[]? MonsterContactPool(string varietyId, string animationKey) =>
@@ -1976,6 +2016,13 @@ public sealed class SkillCatalog
         public int ActorScalePct { get; init; }
         public bool FallsOnSpawn { get; init; }
         public int DamageMorePct { get; init; }
+        /// <summary>The share of the summoner's maximum life, per ten thousand, it loses when one of these minions dies
+        /// (<c>remove_parent_life_on_death_permyriad</c>).</summary>
+        public int RemoveParentLifeOnDeathPermyriad { get; init; }
+        /// <summary>The skill's <c>active_skill_minion_life_+%_final</c>.</summary>
+        public int LifeMorePct { get; init; }
+        /// <summary>The summon is centred on its caster, not on the cast's aim.</summary>
+        public bool AtCaster { get; init; }
         /// <summary>The summon is an additional effect of a normal attack, which still performs its contact.</summary>
         public bool KeepsAttack { get; init; }
     }
@@ -2030,6 +2077,7 @@ public sealed class SkillCatalog
             // and SSMHarvestVultureParasite 20, SSMDelveSpidersOnDamageTaken 12); 0 leaves the server's default cap.
             Limit = Math.Max(0, Get(Stat.NumberOfGenericLimitedMinionsAllowed)),
             DamageMorePct = Get(Stat.ActiveSkillMinionDamagePlusPctFinal),
+            RemoveParentLifeOnDeathPermyriad = Get(Stat.RemoveParentLifeOnDeathPermyriad),
         };
     }
 
@@ -2218,6 +2266,7 @@ public sealed class SkillCatalog
         var merveilIceSpearSkills = new HashSet<int>();
         var spectralThrowSkills = new HashSet<int>();
         var equipmentProjectileSkills = new HashSet<int>();
+        var skeletonPlayerProjectileSkills = new Dictionary<int, int>();
         for (int i = 0; i < active.Count; i++)
         {
             string? name = active[i].TextOrNull("Id");
@@ -2234,6 +2283,18 @@ public sealed class SkillCatalog
             else if (name == "spectral_throw") spectralThrowSkills.Add(i);
             else if (name is "monster_projectile_weapon" or "monster_projectile_weapon_cast_triggerable")
                 equipmentProjectileSkills.Add(i);
+            else if (name == "skeleton_projectile_fire"
+                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileFirePlayerSkill",
+                    out int skelFireRow))
+                skeletonPlayerProjectileSkills[i] = skelFireRow;
+            else if (name == "skeleton_projectile_cold"
+                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileColdPlayerSkill",
+                    out int skelColdRow))
+                skeletonPlayerProjectileSkills[i] = skelColdRow;
+            else if (name == "skeleton_projectile_lightning"
+                && projectileRowById.TryGetValue("Metadata/Projectiles/SkeletonProjectileLightningPlayerSkill",
+                    out int skelLightningRow))
+                skeletonPlayerProjectileSkills[i] = skelLightningRow;
         }
         int magmaOrbRow = projectileRowById.GetValueOrDefault("Metadata/Projectiles/MagmaOrbShort", -1);
         int iceSpearRow = projectileRowById.GetValueOrDefault("Metadata/Projectiles/IceSpear", -1);
@@ -2290,6 +2351,13 @@ public sealed class SkillCatalog
             else if (merveilIceSpearSkills.Contains(activeRow) && iceSpearRow >= 0)
             {
                 (projectileRow, classAnimationKey, lobbed, variation) = (iceSpearRow, "SpellProjectile", false, 0);
+            }
+            else if (skeletonPlayerProjectileSkills.TryGetValue(activeRow, out int skelProjectileRow)
+                && e.TextOrNull("Id") is "SkeletonMinionProjectileFire"
+                    or "SkeletonMinionProjectileCold" or "SkeletonMinionProjectileLightning")
+            {
+                (projectileRow, classAnimationKey, lobbed, variation) = (skelProjectileRow, "SpellProjectile", false,
+                    0);
             }
             else if (spectralThrowSkills.Contains(activeRow) && fairgravesThrowRow >= 0
                 && e.TextOrNull("Id") == "FairgravesThrownWeapon")

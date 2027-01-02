@@ -383,11 +383,12 @@ public static partial class Game
         [Stat.BaseItemFoundRarityPlusPct] = mods.Get(Stat.MapBossItemRarityPlusPct),
     };
 
-    static IEnumerable<AreaPopulation.Spawn> WithTwinBosses(IEnumerable<AreaPopulation.Spawn> spawns, MapMods? mods)
+    static IEnumerable<AreaPopulation.Spawn> WithTwinBosses(IEnumerable<AreaPopulation.Spawn> spawns, MapMods? mods,
+        IReadOnlyList<AreaPopulation.Spawn> ownBosses)
     {
         if ((mods?.Get(Stat.MapSpawnTwoBosses) ?? 0) == 0) return spawns;
         var list = spawns.ToList();
-        foreach (var boss in list.Where(s => s.Rarity == MonsterRarity.Unique).ToList())
+        foreach (var boss in ownBosses.Where(b => list.Contains(b)).ToList())
             list.Add(boss with { X = boss.X + 6, Pack = boss.Pack + "-twin" });
         return list;
     }
@@ -602,7 +603,7 @@ public static partial class Game
     /// <summary>Map-boss currency, uniques, extra cards and maps, Singularity unique maps, and master scarabs.
     /// The Atlas drop event handles adjacent maps, guardian maps, Synthesis maps, and Chittering Champions.</summary>
     static IEnumerable<ItemDrops.Drop> AtlasBossExtraDrops(Player player, int monsterLevel, int mapTier, string? areaId,
-        Random rng, DropWeights? weights, MapDropEquity? equity)
+        Random rng, DropWeights? weights, DropContext context, MapDropEquity? equity)
     {
         if (mapTier <= 0 || MapModsOf(player) is not { } mods) yield break;
         var drops = DropsFor(player);
@@ -626,7 +627,8 @@ public static partial class Game
 
         int cardPermillage = mods.Get(Stat.MapBossChanceToDropAdditionalDivinationCardPermillage);
         if (cardPermillage > 0 && rng.Next(1000) < cardPermillage
-            && drops.Card(rng, monsterLevel, areaId, mapTier, weights, null, MapRunOf(player)?.Area.SecondaryDivinationCardArea) is { } card)
+            && drops.Card(rng, monsterLevel, areaId, mapTier, weights, context,
+                MapRunOf(player)?.Area.SecondaryDivinationCardArea) is { } card)
             yield return card;
 
         int extraMapPermyriad = mods.Get(Stat.MapBossChanceToDropAdditionalMapPermillage) * 10;
@@ -772,14 +774,6 @@ public static partial class Game
         if (picked is not { } chosen) return null;
         ushort stack = (ushort)Math.Clamp(chosen.StackSize == 0 ? 1 : chosen.StackSize, 1, Math.Max(1, (int)chosen.Type.MaxStack));
         return new(ItemCatalog.Create(chosen.Type) with { StackSize = stack, ItemLevel = (byte)Math.Clamp(level, 1, 100) }, chosen.Type);
-    }
-
-    static SingleUseCooldown? WithMapCooldown(Player player, SingleUseCooldown? plan)
-    {
-        if (plan is not { } cooldown) return plan;
-        double factor = MapCooldownRateFactor(player);
-        if (factor == 1) return cooldown;
-        return cooldown with { RecoveryPercent = (int)Math.Round((cooldown.RecoveryRate * factor - 1) * 100) };
     }
 
     static double MapCooldownRateFactor(Player player) =>
