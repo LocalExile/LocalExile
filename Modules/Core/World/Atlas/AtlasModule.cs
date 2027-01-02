@@ -282,6 +282,7 @@ public sealed class AtlasModule : IModule
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.MapOpening.Add(module.Manifest.Id, VoidstoneRewards.DeviceOpening);
+        MavenWitnessing.RegisterInvitationSlots(module.Manifest.Id);
         GameEvents.MapOpening.Add(module.Manifest.Id, MavenWitnessing.PlanInvitation);
         GameEvents.MapOpening.Add(module.Manifest.Id,
             request => request.OnActivated.Add(MavenWitnessing.ConsumeInvitationWitnesses));

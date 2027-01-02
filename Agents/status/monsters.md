@@ -685,6 +685,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Utula (`5770`) plays `NPCTextAudio` 1435/1436, throws `SpectralThrowUtula`, and uses `UtulaRemoteSlam` (6781).
   Risen Matriarch (`5318`) uses `MatriachFireMortarZombie` (6660); Dishonoured Queen leaves burning ground arrows.
   Tukohama activates on entry with doors, marker-driven Rage, Sunder and Slam totems, and his half-life shield phase.
+  Both Abberath arena entrances land players beyond the doors that close on engagement.
   Abberath carries 49% remaining life to Phase 2 with exterior doors, retreat daemon, gauntlet and meteor AI targets.
   Ryslatha spawns submerged beside her three parasite nests with caustic and egg daemons, emerging when all nests die.
   The Beacon binds both TimerGears, MonsterTotemBeacon, campaign stone statues and up to three pirate captains.

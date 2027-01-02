@@ -282,6 +282,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Sirus, Maven, Cortex, Shaper and Uber Elder kills save the league flag for their Unleashed recipe.
   Entry also restores it from prior completions. Shaper and Uber Elder need matching kill evidence on their shared node.
   Eldritch and Memory bosses retain their existing quest unlocks.
+  Kirac keeps each ready invitation in its slot for crafting and activation across repeated visits.
   Completing a Maven invitation or carrying The Maven's Writ unlocks her boss encounter in the Map Device.
   Maven invitations stand the witnessed bosses' arena copies in waves (Atlas invitation run checked live); she heals
   and guards witnessed map bosses (party carrier, Elder guardian, multi-form: agent client runs only, not live).

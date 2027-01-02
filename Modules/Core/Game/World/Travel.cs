@@ -681,6 +681,18 @@ public static partial class Game
     public static (int X, int Y) GateArrival(AreaLayout layout, AreaTransitionObject transition)
     {
         if (transition.TeleportTo is not { } pair) throw new ArgumentException("The transition is not an intra-area gate.", nameof(transition));
+        // Abberath seals the door over the arrival pad on aggro, even after the teleport has been sent.
+        // Land inside the arena, towards its other pad, beyond the closed door's 34-cell footprint.
+        if (layout.Id == AbberathEncounter.Area && transition.TeleportNumber is 1 or 5)
+        {
+            foreach (var (_, exit) in layout.AreaTransitions)
+            {
+                if (exit.TeleportNumber != transition.TeleportNumber + 2) continue;
+                var inside = (X: pair.X + 40 * Math.Sign(exit.GridX - pair.X), pair.Y);
+                if (layout.WalkableFor(inside.X, inside.Y, 2)) return inside;
+                break;
+            }
+        }
         if (layout.Id == "2_7_12_2" && transition.SourceType == "Metadata/QuestObjects/BossArenaEntranceTransition"
             && layout.Level?.Records.SelectMany(r => r.Rooms).LastOrDefault(r =>
                 r.Room.Path.EndsWith("/boss.arm", StringComparison.OrdinalIgnoreCase)
