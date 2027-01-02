@@ -22,6 +22,7 @@ public static partial class Game
     {
         public readonly SortedDictionary<uint, SpawnedMonster> Atlas = [], Summons = [], EssenceCasters = [], Degen = [];
         readonly List<(uint Id, SpawnedMonster Monster, MonsterModSet Mods, bool Counted)> members = [];
+        public Dictionary<uint, SpawnedMonster>? Sanctuary;
         readonly HashSet<uint> retired = [];
         public List<(uint Id, SpawnedMonster Monster, MonsterModSet Mods, bool Counted)> Members
         {
@@ -58,6 +59,7 @@ public static partial class Game
                 if (dormant != area.DormantRoster.Version) SyncDormant(area);
                 return;
             }
+            Sanctuary?.Clear();
             Atlas.Clear();
             Summons.Clear();
             EssenceCasters.Clear();
@@ -86,6 +88,7 @@ public static partial class Game
                 if (!Counted.Contains(id) || area.Monsters.ContainsKey(id)) continue;
                 Changed.Remove(id);
                 Counted.Remove(id);
+                Sanctuary?.Remove(id);
                 Atlas.Remove(id);
                 Summons.Remove(id);
                 EssenceCasters.Remove(id);
@@ -140,6 +143,8 @@ public static partial class Game
             }
             Player.TrackMonsterLife(id, m, Changed);
             if (counted) Counted.Add(id);
+            if (m.Variety?.Row is SanctuaryMap.Lycia or SanctuaryMap.Beidat)
+                (Sanctuary ??= [])[id] = m;
             if (AtlasBosses.IsBoss(m.Variety)) Atlas[id] = m;
             if (MonsterSummonParents.TryGetValue(m, out _)) Summons[id] = m;
             if (!m.Dead) NextExpiry = Math.Min(NextExpiry, m.ExpiresAt);
@@ -1904,7 +1909,8 @@ public static partial class Game
             if (Rosters.TryGetValue(player.Area, out var roster)) roster.Admit(player.Area, id, made);
             TrackMapBossSpawn(player, id, made);
             if (!friendly) made.LifePhases ??= MalachaiEncounter.Phases(player.Layout.Id, variety.Id)
-                ?? SareshPhase.Phases(player.Layout.Id, variety);
+                ?? SareshPhase.Phases(player.Layout.Id, variety)
+                ?? SanctuaryMap.Phases(player.Layout.Id, made);
             SpawnedMonster? addedMonster = null;
             if (player.Area.Monsters.TryGetValue(id, out var added))
             {

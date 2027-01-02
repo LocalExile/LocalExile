@@ -535,6 +535,7 @@ public sealed class GameModule : IModule, IDisposable
         GameEvents.MonsterHitTaken.Add(id, global::Game.MapRandomCurseOnHit);
         GameEvents.Kill.Add(id, global::Game.MapSynthesisKill);
         GameEvents.AreaTick.Add(id, GameEvents.InArea(global::SareshPhase.Area, global::SareshPhase.Tick));
+        GameEvents.AreaTick.Add(id, GameEvents.InArea(SanctuaryMap.Area, SanctuaryMap.Tick));
         GameEvents.Kill.Add(id, global::SareshAltar.Killed);
         GameEvents.PlayerEntered.Add(id, global::SareshAltar.OnPlayerEntered);
         GameEvents.ObjectUse.Add(id, global::SareshAltar.Use);
@@ -950,6 +951,8 @@ public sealed class GameLogic : IGameLogic, IWorldAdmissionRules
         Rules.ClearTimedBuffsOnDeath(player);
         Rules.ForgetGrants(player);
         // The instance keeps its monsters as they are now, for the next connection (#12); the player's minions go with him.
+        if (area is not null && player.MonstersPlaced && player.Layout.Id == SanctuaryMap.Area)
+            SanctuaryMap.BeforeSave(area);
         Rules.KeepInstanceMonsters(player);
     }
 

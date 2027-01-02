@@ -214,6 +214,9 @@ public static partial class Game
             {
                 struck.Add(pending);
                 var going = pending.Marker;
+                if (going.Effect == SanctuaryMap.Blast && going.Monster.Variety?.Row == SanctuaryMap.Lycia
+                    && player.Layout.Id == SanctuaryMap.Area)
+                    CascadeLyciaBlast(player, going, placed, bytes, now);
                 if (going.Effect == MercenaryPhysicalBeaconEffect && going.Payload.Ground is { } ground)
                 {
                     var patch = CreateMonsterConsecrationLocked(area, [player], going.At, now, ground.Radius, ground.Seconds);
@@ -249,6 +252,35 @@ public static partial class Game
             await Task.WhenAll(peers.Select(peer => StrikeMarker(peer, area, pending)));
                 if (marker.Effect != MercenaryPhysicalBeaconEffect && ReferenceEquals(player.Area, area) && MarkerOwnerPresent(area, marker))
                 await LeaveSkillGround(player, marker.Owner, marker.Payload, marker.At);
+        }
+    }
+
+    // GTLycia2MultiDelayedBlast. Commit the four smaller strikes once in the centre marker's world batch,
+    // before dispatching damage to individual viewers. The child has its own damage, radius and delay.
+    static void CascadeLyciaBlast(Player player, MonsterPlacedObjects.Marker centre, AreaMarkers placed,
+        WorldRecordBuilder bytes, double now)
+    {
+        var child = centre.Monster.Kit.FirstOrDefault(skill => skill.Effect == SanctuaryMap.SmallBlast);
+        if (child?.Attack.Strike is not { } strike) return;
+        const string art = "Metadata/Effects/Spells/monsters_effects/League_Sanctum/LyciaBoss/ao/"
+            + "delayed_blast/delayed_blast.ao";
+        var payload = MonsterFrenzyAttackDamage(centre.Monster, child.Attack) with { Strike = null };
+        strike = strike with { MarkerArt = art };
+        var spots = BossMoves.RingSpots(centre.At, [(centre.Payload.AreaRadius, 4)], player.Layout, player.Barrier);
+        foreach (var at in spots)
+        {
+            uint id = player.TakeObjectId();
+            var marker = new MonsterPlacedObjects.Marker(id, centre.Owner, centre.Monster, child.Effect,
+                payload, strike, at, now + strike.Seconds);
+            placed.Markers[id] = new(marker, null, null);
+            var effect = new EffectObject(at.X, at.Y, art)
+            {
+                Flags0 = EffectObject.FixedRotation,
+                Scale = AreaArtScale(payload.AreaRadius, art),
+            };
+            bytes.Create(id, InstanceEntities.CreateObject(id,
+                InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob()));
+            bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
         }
     }
 

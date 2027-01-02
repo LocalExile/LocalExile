@@ -346,6 +346,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Wb characters place a Rejuvenation Totem that heals monsters on its side near it, no longer the caster from
   spawn. On 3.29.3d the totem stood by the monsters with its own bar; the life regained was seen in the log only.
 - Monster hits respect the player's immunity to Life leech ([20](../docs/protocol/20-damage.md) §5b).
+- In Sanctuary Map, Nightmare of Lycia summons Nightmare of Beidat at half life and resumes when he dies.
+  The delayed blast triggers four smaller blasts on open ground. The life threshold and spacing approximate the fight.
 - Map boss scaling covers multi-phase and barless bosses without double-dipping, plus T17 and Uber tier curves.
   Hostile monsters apply Monster.ot ailment penalties, 75% PDR cap, 2000%/min ES recharge, and phys-to-ele scaling.
   Minion attacks always hit, use ailment thresholds, keep +30% crit DoT multi, and carry across combat areas.

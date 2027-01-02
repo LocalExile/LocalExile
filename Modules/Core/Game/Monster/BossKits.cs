@@ -1205,6 +1205,8 @@ public static class BossKits
             {
                 TriggerThreshold = trigger, IsTeleport = isTeleport, IsBarrage = isBarrage,
                 MinRange = minRange, CooldownGroup = cdGroup,
+                ContinuationOnly = effect == SanctuaryMap.SmallBlast && variety.Row == SanctuaryMap.Lycia
+                    && player.Layout.Id == SanctuaryMap.Area && effects.Contains(SanctuaryMap.Blast),
             });
 
             MonsterAttack ScaleNewNativeAction(MonsterAttack action) =>
