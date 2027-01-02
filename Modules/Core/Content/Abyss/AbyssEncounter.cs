@@ -53,6 +53,8 @@ public sealed partial class AbyssEncounter
         public List<Piece> Pieces = [];
         public double? StartedAt;
         public Soul? HostSoul;
+        /// <summary>The arm's batch has had the per-soul increase (<see cref="State.SoulIncrease"/>).</summary>
+        public bool SoulsScaled;
         /// <summary>When the pit-side piece starts closing: the pit opening + 1 frame [capture 5/5].</summary>
         public double? AdjacentAt;
     }
@@ -692,6 +694,11 @@ public sealed partial class AbyssEncounter
         state.Arms[armIndex].StartedAt ??= state.Now;
         state.Arms[armIndex].HostSoul ??= host.Soul;
         state.Souls++;
+        // [ESTIMATE] "increased Monsters per fed Soul" (Multitudes) is read as each soul's own yield. An arm brings one
+        // batch here however many souls it takes, so the increase is paid on that batch once: paid again by every kill
+        // beside the arm, the monsters had no upper bound.
+        if (state.Arms[armIndex].SoulsScaled) return;
+        state.Arms[armIndex].SoulsScaled = true;
         int percent = Math.Max(0, state.SoulIncrease);
         if (percent == 0) return;
         int extra = percent / 100;

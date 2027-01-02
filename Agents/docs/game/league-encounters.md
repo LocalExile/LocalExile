@@ -579,6 +579,8 @@ non-Lich Depths areas cannot generate in this client. The new inputs reuse the c
 An area's Abyss also takes the pit stats of the Atlas passives and Eagon's mission map (`AbyssEncounter.AdditionalPits`):
 fixed extra pits, the 15% Surpassing chance per Additional Pit Chance node, the 2- and 3-pit chances (Sustained Horde)
 and Trail of Destruction's lucky roll. Another Abyss in an area that has one adds two pits instead (poewiki "Abyss").
+Abyss Scarab of Multitudes ("increased Monsters per fed Soul") raises an arm's one batch once, on its first soul (200%
+with two scarabs: three times the batch), not again per kill; the client gives no souls-per-chasm count (ESTIMATE).
 Extra-pit placement, rare-monster distribution and crystal reward count are local models; the base encounter's
 recorded capture evidence does not establish retail parity for them.
 
