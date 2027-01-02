@@ -1133,19 +1133,23 @@ public static partial class Game
             double more = CurseSupportEffect(curse)
                 * (stats.GetValueOrDefault(Stat.KeystoneHexMaster) + curse.GetValueOrDefault(Stat.KeystoneHexMaster) != 0 ? .8 : 1);
             double factor = PlayerHexMultiplier(effect, curse, stats, increased, more);
-            SelfCurseAura? held = null;
+            bool matched = false;
             lock (set)
             {
                 for (int i = 0; i < set.Active.Count; i++)
                     if (set.Active[i].Holder is SelfCurseAura existing && existing.Skill == skill)
-                    { held = existing; break; }
+                    {
+                        matched = existing.Multiplier == factor && ReferenceEquals(existing.Source, curse);
+                        break;
+                    }
             }
-            if (held is not null && held.Multiplier == factor && ReferenceEquals(held.Source, curse)) return;
+            if (matched) return;
             var values = PlayerHexStats(effect, curse, factor);
+            ushort instance = player.NextBuff++;
             lock (set)
             {
                 int oldIndex = -1;
-                held = null;
+                SelfCurseAura? held = null;
                 for (int i = 0; i < set.Active.Count; i++)
                     if (set.Active[i].Holder is SelfCurseAura existing && existing.Skill == skill)
                     { oldIndex = i; held = existing; break; }
@@ -1157,7 +1161,7 @@ public static partial class Game
                     return;
                 }
                 if (oldIndex >= 0) set.Active.RemoveAt(oldIndex);
-                set.Active.Add(new(player.NextBuff++, definition.Buff, player.Id, values, double.PositiveInfinity,
+                set.Active.Add(new(instance, definition.Buff, player.Id, values, double.PositiveInfinity,
                     new SelfCurseAura(skill, curse, factor)) { EndsOnDeath = true });
                 changed = true;
             }

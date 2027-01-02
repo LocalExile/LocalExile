@@ -86,25 +86,38 @@ public static partial class Game
 
     static void PresentPlayerBlight(Player player, PlayerDebuffSet set, double now)
     {
-        int count = 0;
-        uint caster = 0;
-        foreach (var layer in set.Active)
-            if (layer.Row == BlightBuffRow && layer.Until > now)
+        lock (set.BuffCommitGate)
+        {
+            GameArea? area;
+            uint? clearPrevious = null;
+            uint keepCaster = 0;
+            int count = 0;
+            lock (set)
             {
-                if (count == 0) caster = layer.Caster;
-                count++;
+                area = set.GameArea;
+                if (area is null || !ReferenceEquals(area, player.Area)) return;
+                foreach (var layer in set.Active)
+                    if (layer.Row == BlightBuffRow && layer.Until > now)
+                    {
+                        if (count == 0) keepCaster = layer.Caster;
+                        count++;
+                    }
+                if (count > 0)
+                {
+                    if (set.BlightShownSource is uint previous && previous != keepCaster)
+                        clearPrevious = previous;
+                    set.BlightShownSource = keepCaster;
+                }
+                else if (set.BlightShownSource is uint previous)
+                {
+                    clearPrevious = previous;
+                    set.BlightShownSource = null;
+                }
             }
-        if (count > 0)
-        {
-            if (set.BlightShownSource is uint previous && previous != caster)
-                player.Area.Buffs.Clear(player.Id, BlightBuffRow, previous);
-            set.BlightShownSource = caster;
-            player.Area.Buffs.Keep(player.Id, new(BlightBuffRow, caster, Stacks: (ushort)count));
-        }
-        else if (set.BlightShownSource is uint previous)
-        {
-            player.Area.Buffs.Clear(player.Id, BlightBuffRow, previous);
-            set.BlightShownSource = null;
+            if (clearPrevious is uint oldCaster)
+                area.Buffs.Clear(player.Id, BlightBuffRow, oldCaster);
+            if (count > 0)
+                area.Buffs.Keep(player.Id, new(BlightBuffRow, keepCaster, Stacks: (ushort)count));
         }
     }
 

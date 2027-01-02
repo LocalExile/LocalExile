@@ -65,6 +65,7 @@ public static partial class Game
 
     sealed class PlayerDebuffSet
     {
+        public readonly Lock BuffCommitGate = new();
         public readonly List<PlayerDebuff> Active = [];
         public object? Area;
         public volatile GameArea? GameArea;
@@ -167,14 +168,24 @@ public static partial class Game
     public static async Task ReleasePlayerDebuff(Player player, object holder)
     {
         if (!DebuffsOf.TryGetValue(player, out var set)) return;
-        List<PlayerDebuff> gone;
-        lock (set)
+        bool removed = false;
+        lock (set.BuffCommitGate)
         {
-            gone = [.. set.Active.Where(d => ReferenceEquals(d.Holder, holder))];
-            if (gone.Count == 0) return;
-            set.Active.RemoveAll(d => ReferenceEquals(d.Holder, holder));
+            GameArea? area;
+            List<PlayerDebuff> gone;
+            lock (set)
+            {
+                area = set.GameArea;
+                gone = [.. set.Active.Where(d => ReferenceEquals(d.Holder, holder))];
+                if (gone.Count == 0) return;
+                set.Active.RemoveAll(d => ReferenceEquals(d.Holder, holder));
+            }
+            if (!player.Closed && area is not null)
+                for (int i = 0; i < gone.Count; i++)
+                    ClearPlayerDebuff(area, player, gone[i]);
+            removed = true;
         }
-        await EndPlayerDebuffs(player, set, gone);
+        if (removed) await RefreshDebuffedPlayer(player);
     }
 
     /// <summary>Release a content module's held debuff in the owning frame, without retaining its code.</summary>
@@ -184,23 +195,30 @@ public static partial class Game
         {
             if (!DebuffsOf.TryGetValue(player, out var set)) return;
             List<PlayerDebuff>? removed = null;
-            lock (set)
+            GameArea? capturedArea;
+            lock (set.BuffCommitGate)
             {
-                for (int i = set.Active.Count - 1; i >= 0; i--)
+                lock (set)
                 {
-                    var debuff = set.Active[i];
-                    if (!ReferenceEquals(debuff.Holder, holder)) continue;
-                    set.Active.RemoveAt(i);
-                    (removed ??= []).Add(debuff);
+                    capturedArea = set.GameArea;
+                    for (int i = set.Active.Count - 1; i >= 0; i--)
+                    {
+                        var debuff = set.Active[i];
+                        if (!ReferenceEquals(debuff.Holder, holder)) continue;
+                        set.Active.RemoveAt(i);
+                        (removed ??= []).Add(debuff);
+                    }
+                }
+                if (removed is not null && !player.Closed && capturedArea is not null
+                    && ReferenceEquals(capturedArea, area))
+                {
+                    foreach (var debuff in removed) ClearPlayerDebuff(capturedArea, player, debuff);
                 }
             }
             if (removed is not null)
             {
                 if (!player.Closed && ReferenceEquals(area, player.Area))
-                {
-                    foreach (var debuff in removed) ClearPlayerDebuff(player, debuff);
                     MarkPlayerStats(player, PlayerStatStep.Sources);
-                }
                 double now = AreaTime(player);
                 if (!player.Closed && ReferenceEquals(area, player.Area))
                 {
@@ -219,23 +237,26 @@ public static partial class Game
     internal static void ClearHeldPlayerDebuffOnUnload(Player player, object holder)
     {
         if (player.Closed || !DebuffsOf.TryGetValue(player, out var set)) return;
-        GameArea? area = null;
-        List<PlayerDebuff>? toClear = null;
-        lock (set)
+        lock (set.BuffCommitGate)
         {
-            area = set.GameArea;
-            if (!ReferenceEquals(area, player.Area)) return;
-            var active = set.Active;
-            for (int i = 0; i < active.Count; i++)
+            GameArea? area = null;
+            List<PlayerDebuff>? toClear = null;
+            lock (set)
             {
-                var debuff = active[i];
-                if (ReferenceEquals(debuff.Holder, holder))
-                    (toClear ??= []).Add(debuff);
+                area = set.GameArea;
+                if (!ReferenceEquals(area, player.Area)) return;
+                var active = set.Active;
+                for (int i = 0; i < active.Count; i++)
+                {
+                    var debuff = active[i];
+                    if (ReferenceEquals(debuff.Holder, holder))
+                        (toClear ??= []).Add(debuff);
+                }
             }
+            if (toClear is null || area is null) return;
+            for (int i = 0; i < toClear.Count; i++)
+                ClearPlayerDebuff(area, player, toClear[i]);
         }
-        if (toClear is null || area is null) return;
-        for (int i = 0; i < toClear.Count; i++)
-            ClearPlayerDebuff(area, player, toClear[i]);
     }
 
     /// <summary>Clears all remaining hostile ground buffs and silent ground chill/shock synchronously during Game
@@ -246,40 +267,43 @@ public static partial class Game
         foreach (var (player, set) in DebuffsOf)
         {
             bool hadGroundAilment = false;
-            GameArea? area = null;
-            List<PlayerDebuff>? toClear = null;
-            if (!player.Closed)
+            lock (set.BuffCommitGate)
             {
-                lock (set)
+                GameArea? area = null;
+                List<PlayerDebuff>? toClear = null;
+                if (!player.Closed)
                 {
-                    var currentArea = set.GameArea;
-                    if (ReferenceEquals(currentArea, player.Area))
+                    lock (set)
                     {
-                        area = currentArea;
-                        var active = set.Active;
-                        for (int i = 0; i < active.Count; i++)
+                        var currentArea = set.GameArea;
+                        if (ReferenceEquals(currentArea, player.Area))
                         {
-                            var debuff = active[i];
-                            if (!IsHostileGroundRow(debuff.Row)) continue;
-                            (toClear ??= []).Add(debuff);
-                            if (debuff.Row is ChilledGroundBuff or ShockedGroundBuff) hadGroundAilment = true;
-                        }
-                        for (int r = 0; r < HostileGroundRows.Length; r++)
-                        {
-                            ushort row = HostileGroundRows[r];
-                            if (!set.ActiveGrounds.TryGetValue(row, out var ground)) continue;
-                            (toClear ??= []).Add(ground);
-                            if (row is ChilledGroundBuff or ShockedGroundBuff) hadGroundAilment = true;
+                            area = currentArea;
+                            var active = set.Active;
+                            for (int i = 0; i < active.Count; i++)
+                            {
+                                var debuff = active[i];
+                                if (!IsHostileGroundRow(debuff.Row)) continue;
+                                (toClear ??= []).Add(debuff);
+                                if (debuff.Row is ChilledGroundBuff or ShockedGroundBuff) hadGroundAilment = true;
+                            }
+                            for (int r = 0; r < HostileGroundRows.Length; r++)
+                            {
+                                ushort row = HostileGroundRows[r];
+                                if (!set.ActiveGrounds.TryGetValue(row, out var ground)) continue;
+                                (toClear ??= []).Add(ground);
+                                if (row is ChilledGroundBuff or ShockedGroundBuff) hadGroundAilment = true;
+                            }
                         }
                     }
                 }
+                if (toClear is not null && area is not null)
+                    for (int i = 0; i < toClear.Count; i++)
+                    {
+                        var debuff = toClear[i];
+                        area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
+                    }
             }
-            if (toClear is not null && area is not null)
-                for (int i = 0; i < toClear.Count; i++)
-                {
-                    var debuff = toClear[i];
-                    area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
-                }
             if (hadGroundAilment
                 || player.ElementalAilments.GroundChillPct != 0
                 || player.ElementalAilments.GroundShockPct != 0)
@@ -291,20 +315,31 @@ public static partial class Game
     public static Task RemoveTimedPlayerDebuff(Player player, ushort row)
     {
         if (!DebuffsOf.TryGetValue(player, out var set)) return Task.CompletedTask;
-        PlayerDebuff? removed = null;
-        lock (set)
+        bool removedAny = false;
+        lock (set.BuffCommitGate)
         {
-            if (!ReferenceEquals(set.GameArea, player.Area)) return Task.CompletedTask;
-            for (int i = 0; i < set.Active.Count; i++)
+            GameArea? area;
+            PlayerDebuff? removed = null;
+            lock (set)
             {
-                var debuff = set.Active[i];
-                if (debuff.Row != row || debuff.Holder is not null) continue;
-                set.Active.RemoveAt(i);
-                removed = debuff;
-                break;
+                area = set.GameArea;
+                if (!ReferenceEquals(area, player.Area)) return Task.CompletedTask;
+                for (int i = 0; i < set.Active.Count; i++)
+                {
+                    var debuff = set.Active[i];
+                    if (debuff.Row != row || debuff.Holder is not null) continue;
+                    set.Active.RemoveAt(i);
+                    removed = debuff;
+                    break;
+                }
+            }
+            if (removed is not null)
+            {
+                if (!player.Closed && area is not null) ClearPlayerDebuff(area, player, removed);
+                removedAny = true;
             }
         }
-        return removed is null ? Task.CompletedTask : EndPlayerDebuffs(player, set, [removed]);
+        return removedAny ? RefreshDebuffedPlayer(player) : Task.CompletedTask;
     }
 
     /// <summary>Whether a debuff of this row is on the player now.</summary>
@@ -400,25 +435,33 @@ public static partial class Game
     public static void RemovePlayerCurses(Player player)
     {
         if (!DebuffsOf.TryGetValue(player, out var set)) return;
-        List<PlayerDebuff>? removed = null;
         bool lostTemporalChains = false;
-        lock (set)
+        bool any = false;
+        lock (set.BuffCommitGate)
         {
-            if (!ReferenceEquals(set.GameArea, player.Area)) return;
-            for (int i = set.Active.Count - 1; i >= 0; i--)
+            GameArea? area;
+            List<PlayerDebuff>? removed = null;
+            lock (set)
             {
-                var debuff = set.Active[i];
-                if (debuff.Holder is not null || !IsPlayerCurseRow(debuff.Row)) continue;
-                (removed ??= []).Add(debuff);
-                set.Active.RemoveAt(i);
-                set.ActiveCurses.Remove(debuff.Row);
-                if (debuff.Row == TemporalChainsPlayerBuffRow) lostTemporalChains = true;
+                area = set.GameArea;
+                if (area is null || !ReferenceEquals(area, player.Area)) return;
+                for (int i = set.Active.Count - 1; i >= 0; i--)
+                {
+                    var debuff = set.Active[i];
+                    if (debuff.Holder is not null || !IsPlayerCurseRow(debuff.Row)) continue;
+                    (removed ??= []).Add(debuff);
+                    set.Active.RemoveAt(i);
+                    set.ActiveCurses.Remove(debuff.Row);
+                    if (debuff.Row == TemporalChainsPlayerBuffRow) lostTemporalChains = true;
+                }
             }
+            if (removed is null) return;
+            foreach (var debuff in removed)
+                area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster);
+            any = true;
         }
-        if (removed is null) return;
+        if (!any) return;
         if (lostTemporalChains) LostTemporalChains(player, AreaTime(player));
-        foreach (var debuff in removed)
-            player.Area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster);
         MarkPlayerStats(player, PlayerStatStep.Sources);
     }
 
@@ -541,19 +584,28 @@ public static partial class Game
 
     static bool StepScaledPlayerCurses(Player player, PlayerDebuffSet set)
     {
-        PlayerDebuff[] snapshot;
+        (PlayerDebuff Debuff, IReadOnlyDictionary<uint, int> Raw, int AppliedSelf, int AppliedFinal)[] snapshot;
+        int count = 0;
+        GameArea? area;
         lock (set)
         {
-            if (set.Active.Count == 0) return false;
-            snapshot = [.. set.Active];
+            area = set.GameArea;
+            if (area is null || set.Active.Count == 0) return false;
+            snapshot = new (PlayerDebuff, IReadOnlyDictionary<uint, int>, int, int)[set.Active.Count];
+            for (int i = 0; i < set.Active.Count; i++)
+            {
+                var debuff = set.Active[i];
+                if (debuff.RawCurseStats is { } raw)
+                    snapshot[count++] = (debuff, raw, debuff.AppliedSelfEffect, debuff.AppliedSelfFinalEffect);
+            }
         }
+        if (count == 0) return false;
         IReadOnlyDictionary<uint, int>? stats = null;
         int selfEffect = 0, selfFinalEffect = 0, temporalSelfEffect = 0;
         bool changed = false;
-        for (int i = 0; i < snapshot.Length; i++)
+        for (int i = 0; i < count; i++)
         {
-            var debuff = snapshot[i];
-            if (debuff.RawCurseStats is not { } raw) continue;
+            var (debuff, raw, appliedSelf, appliedFinal) = snapshot[i];
             if (stats is null)
             {
                 stats = PlayerStatValues(player);
@@ -562,17 +614,25 @@ public static partial class Game
                 temporalSelfEffect = stats.GetValueOrDefault(Stat.TemporalChainsEffecivenessPlusPct);
             }
             int effectiveSelf = selfEffect + (debuff.Row == TemporalChainsPlayerBuffRow ? temporalSelfEffect : 0);
-            if (debuff.AppliedSelfEffect == effectiveSelf && debuff.AppliedSelfFinalEffect == selfFinalEffect) continue;
-            var rescaled = ScalePlayerCurseStats(raw, effectiveSelf, selfFinalEffect, debuff.CurseCasterIncreased, debuff.CurseCasterMore);
+            if (appliedSelf == effectiveSelf && appliedFinal == selfFinalEffect) continue;
+            var rescaled = ScalePlayerCurseStats(raw, effectiveSelf, selfFinalEffect,
+                debuff.CurseCasterIncreased, debuff.CurseCasterMore);
             if (SameStats(debuff.Stats, rescaled))
             {
-                debuff.AppliedSelfEffect = effectiveSelf;
-                debuff.AppliedSelfFinalEffect = selfFinalEffect;
+                lock (set)
+                {
+                    if (FindActiveDebuff(set, debuff, i) >= 0)
+                    {
+                        debuff.AppliedSelfEffect = effectiveSelf;
+                        debuff.AppliedSelfFinalEffect = selfFinalEffect;
+                    }
+                }
                 continue;
             }
+            ushort instance = area.Buffs.Next++;
             var nextCurse = debuff with
             {
-                Instance = player.NextBuff++,
+                Instance = instance,
                 Stats = rescaled,
                 AppliedSelfEffect = effectiveSelf,
                 AppliedSelfFinalEffect = selfFinalEffect,
@@ -642,10 +702,10 @@ public static partial class Game
         {
             var reflected = new Dictionary<uint, int>(stats);
             reflected.TryAdd(Stat.BaseSkillEffectDuration, Math.Max(1000, (int)Math.Round(seconds * 1000)));
-            var layout = player.Layout;
+            var reflectLayout = player.Layout;
             void Reflect(GameArea area)
             {
-                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, layout)) return;
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Layout, reflectLayout)) return;
                 if (area.Monsters.TryGetValue(caster, out var casterMonster)
                     && casterMonster is { Dead: false, Life: > 0, Hostile: true })
                     ApplyCurseDataLocked(player, casterMonster, 0, definition.Key, reflected, AreaTime(player), false,
@@ -694,181 +754,249 @@ public static partial class Game
         }
         var set = DebuffsOf.GetValue(player, _ => new());
         var info = BuffRows.Of(row);
+        var area = player.Area;
+        var layout = player.Layout;
+        bool blockNonDamagingAilment = row is ChilledGroundBuff or ShockedGroundBuff
+            && PlayerStat(player, Stat.CannotHaveMoreThan1NonDamagingAilment) != 0
+            && MasteryMechanics.HasActiveNonDamagingAilment(player, now,
+                row == ChilledGroundBuff ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock);
+        int maxToAdd = row != 0 && rayStages == 0 && (stackLimit > 0 || info is { Stacks: true })
+            ? holder is null
+                ? Math.Max(1, (stackLimit > 0 ? stackLimit : info!.Limit) is var lim and > 0
+                    ? Math.Min(stackCount, lim) : stackCount)
+                : 1
+            : 1;
         List<PlayerDebuff> replaced = [];
+        List<PlayerDebuff>? addedDebuffs = null;
         ushort? stacks = null;
         ushort? reusedRayInstance = null;
-        ushort instance;
         bool unchangedHeld = false;
-        lock (set)
+        bool dominatedExposure = false;
+        bool blockedByAilmentCap = false;
+        bool areaChanged = false;
+        int toAdd = 1;
+        double until = now + seconds; // infinite for a held one, unless its source gives it a time too (a spider's web)
+        bool cancelOnDeath = endsOnDeath || info?.CancelOnDeath == true;
+        bool sendBuff = row is not (0 or BlightBuffRow) && !isCurse && !exposure && !IsHostileGroundRow(row);
+        lock (set.BuffCommitGate)
         {
-            if (!ReferenceEquals(set.GameArea, player.Area))
+            if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, area)) return false;
+            // Allocate buff instance ids outside lock (set) so AreaBuffs.gate never nests inside lock (set).
+            ushort firstInstance = 0;
+            ushort[]? extraInstances = null;
+            if (maxToAdd == 1)
+                firstInstance = area.Buffs.Next++;
+            else
             {
-                set.Active.Clear();
-                set.ActiveCurses.Clear();
-                set.ActiveExposures.Clear();
-                set.ActiveGrounds.Clear();
-                set.BlightShownSource = null;
-                set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
-                set.SiphonUntil = double.NegativeInfinity;
-                set.Area = player.Layout;
-                set.GameArea = player.Area;
+                extraInstances = new ushort[maxToAdd];
+                for (int i = 0; i < maxToAdd; i++)
+                    extraInstances[i] = area.Buffs.Next++;
             }
-            else if (!ReferenceEquals(set.Area, player.Layout))
-                set.Area = player.Layout;
-            if (holder is not null
-                && set.Active.FirstOrDefault(d => ReferenceEquals(d.Holder, holder) && d.Row == row) is { } held)
+            lock (set)
             {
-                var existing = held.RawHinderStats ?? held.Stats;
-                if (ReferenceEquals(existing, stats) || SameStats(existing, stats))
+                if (!ReferenceEquals(player.Area, area))
                 {
-                    if (rawCurseStats is not null)
-                    {
-                        held.RawCurseStats = rawCurseStats;
-                        held.AppliedSelfEffect = appliedSelfEffect;
-                        held.AppliedSelfFinalEffect = appliedSelfFinalEffect;
-                    }
-                    unchangedHeld = true;
+                    areaChanged = true;
                 }
                 else
                 {
-                    replaced.Add(held);
-                    set.Active.Remove(held);
+                    if (!ReferenceEquals(set.GameArea, area))
+                    {
+                        set.Active.Clear();
+                        set.ActiveCurses.Clear();
+                        set.ActiveExposures.Clear();
+                        set.ActiveGrounds.Clear();
+                        set.BlightShownSource = null;
+                        set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
+                        set.SiphonUntil = double.NegativeInfinity;
+                        set.Area = layout;
+                        set.GameArea = area;
+                    }
+                    else if (!ReferenceEquals(set.Area, layout))
+                        set.Area = layout;
+                    if (holder is not null
+                        && set.Active.FirstOrDefault(
+                            d => ReferenceEquals(d.Holder, holder) && d.Row == row) is { } held)
+                    {
+                        var existing = held.RawHinderStats ?? held.Stats;
+                        if (ReferenceEquals(existing, stats) || SameStats(existing, stats))
+                        {
+                            if (rawCurseStats is not null)
+                            {
+                                held.RawCurseStats = rawCurseStats;
+                                held.AppliedSelfEffect = appliedSelfEffect;
+                                held.AppliedSelfFinalEffect = appliedSelfFinalEffect;
+                            }
+                            unchangedHeld = true;
+                        }
+                        else
+                        {
+                            replaced.Add(held);
+                            set.Active.Remove(held);
+                        }
+                    }
+                    if (!unchangedHeld)
+                    {
+                        if (replaced.Count == 0 && blockNonDamagingAilment)
+                        {
+                            blockedByAilmentCap = true;
+                        }
+                        else
+                        {
+                            foreach (var expired in set.Active.Where(d => d.Until <= now).ToArray())
+                            {
+                                replaced.Add(expired);
+                                set.Active.Remove(expired);
+                            }
+                            if (row != 0 && rayStages == 0 && (stackLimit > 0 || info is { Stacks: true }))
+                            {
+                                int limit = stackLimit > 0 ? stackLimit : info!.Limit;
+                                toAdd = holder is null
+                                    ? Math.Max(1, limit > 0 ? Math.Min(stackCount, limit) : stackCount) : 1;
+                                var same = set.Active.Where(d => d.Row == row && d.Holder is null).ToList();
+                                if (holder is null && limit > 0 && same.Count + toAdd > limit)
+                                {
+                                    int evict = same.Count + toAdd - limit;
+                                    foreach (var oldest in same.OrderBy(d => d.Until).Take(evict))
+                                    {
+                                        replaced.Add(oldest);
+                                        set.Active.Remove(oldest);
+                                    }
+                                }
+                            }
+                            else if (row != 0 && holder is null)
+                            {
+                                if (exposure)
+                                {
+                                    // Keep the strongest Exposure per element: never overwrite a stronger active
+                                    // exposure with a weaker one. Retain non-dominated exposures (e.g. a weaker
+                                    // exposure with longer remaining duration) so they can take over if the
+                                    // stronger exposure expires first.
+                                    double newUntil = now + seconds;
+                                    long newStrength = ExposureStatsStrength(stats);
+                                    for (int i = 0; i < set.Active.Count; i++)
+                                    {
+                                        var existing = set.Active[i];
+                                        if (existing.Row != row || existing.Holder is not null
+                                            || existing.Until <= now) continue;
+                                        if (ExposureStrength(existing) >= newStrength && existing.Until >= newUntil)
+                                        {
+                                            dominatedExposure = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!dominatedExposure)
+                                        for (int i = set.Active.Count - 1; i >= 0; i--)
+                                        {
+                                            var existing = set.Active[i];
+                                            if (existing.Row != row || existing.Holder is not null) continue;
+                                            if (ExposureStrength(existing) <= newStrength && existing.Until <= newUntil)
+                                            {
+                                                replaced.Add(existing);
+                                                set.Active.RemoveAt(i);
+                                            }
+                                        }
+                                }
+                                else
+                                {
+                                    // Omnitect's Thruster refreshes one visible count. Its bonus belongs to this
+                                    // target and affects only subsequent thruster hits while the count is live.
+                                    const uint key = Stat.SkillGrantedOmnitectThrusterDamagePlusPctFinal;
+                                    if (row == BossKits.ThrusterDebuff && info is { MergeMode: 2, Limit: > 0 }
+                                        && stats.GetValueOrDefault(key) is > 0 and int step)
+                                    {
+                                        int prevBonus = 0;
+                                        for (int i = 0; i < set.Active.Count; i++)
+                                        {
+                                            var debuff = set.Active[i];
+                                            if (debuff.Row == BossKits.ThrusterDebuff && debuff.Until > now)
+                                            {
+                                                prevBonus = debuff.Stats.GetValueOrDefault(key);
+                                                break;
+                                            }
+                                        }
+                                        int previous = prevBonus / step;
+                                        stacks = (ushort)Math.Clamp(1L + previous, 1,
+                                            Math.Min(ushort.MaxValue, info.Limit));
+                                        stats = new Dictionary<uint, int>(stats)
+                                        {
+                                            [key] = ActorScale.Saturate((long)step * stacks.Value),
+                                        };
+                                    }
+                                    foreach (var same in set.Active.Where(d => d.Row == row && d.Holder is null
+                                        && ((!isCurse && rayStages == 0)
+                                            || caster != 0 && d.Caster == caster)).ToArray())
+                                    {
+                                        set.Active.Remove(same);
+                                        // Scorching Ray keeps one layer per caster: update that layer in place
+                                        // instead of removing and re-adding a new instance (client icon flicker).
+                                        if (rayStages > 0 && reusedRayInstance is null)
+                                            reusedRayInstance = same.Instance;
+                                        else replaced.Add(same);
+                                    }
+                                }
+                            }
+                            if (!dominatedExposure)
+                            {
+                                for (int i = 0; i < toAdd; i++)
+                                {
+                                    ushort instance = reusedRayInstance
+                                        ?? (extraInstances is not null ? extraInstances[i] : firstInstance);
+                                    var added = new PlayerDebuff(instance, row, caster, stats, until, holder)
+                                    {
+                                        EndsOnDeath = cancelOnDeath,
+                                        ExpiryRate = expiryRate,
+                                        Count = displayStacks ?? stacks ?? 1,
+                                        RawCurseStats = rawCurseStats,
+                                        Siphon = siphon, RayStages = rayStages,
+                                        RawHinderStats = row == HinderedBuffRow ? stats : null,
+                                        CurseCasterIncreased = casterIncreased,
+                                        CurseCasterMore = casterMore,
+                                        AppliedSelfEffect = appliedSelfEffect,
+                                        AppliedSelfFinalEffect = appliedSelfFinalEffect,
+                                    };
+                                    set.Active.Add(added);
+                                    if (sendBuff)
+                                        (addedDebuffs ??= []).Add(added);
+                                }
+                            }
+                        }
+                    }
                 }
             }
+            if (!areaChanged && !unchangedHeld && !blockedByAilmentCap)
+            {
+                for (int i = 0; i < replaced.Count; i++)
+                    ClearPlayerDebuff(area, player, replaced[i]);
+                // Each debuff is a buff of its own (its instance number is its tag: a row that stacks has several
+                // from one caster). Curses, exposures, and hostile ground buffs never stack across sources:
+                // RefreshDebuffedPlayer presents only the strongest active instance per row.
+                if (addedDebuffs is not null)
+                    for (int i = 0; i < addedDebuffs.Count; i++)
+                    {
+                        var added = addedDebuffs[i];
+                        var buff = BuffRows.Spec(row, caster, stats,
+                            double.IsFinite(seconds) ? seconds : null, added.Instance);
+                        if ((rayStages > 0 ? rayStages : displayStacks ?? stacks) is { } count)
+                            buff = buff with { Stacks = (ushort)count };
+                        if (reusedRayInstance is not null && rayStages > 0)
+                            buff = buff with { KeepInstance = true };
+                        area.Buffs.Set(player.Id, buff);
+                    }
+            }
         }
+        if (areaChanged) return false;
         if (unchangedHeld)
         {
             if (row is ChilledGroundBuff or ShockedGroundBuff)
                 SyncGroundAilmentPcts(player, set, now);
             return false;
         }
-        if (replaced.Count == 0 && row is ChilledGroundBuff or ShockedGroundBuff
-            && PlayerStat(player, Stat.CannotHaveMoreThan1NonDamagingAilment) != 0
-            && MasteryMechanics.HasActiveNonDamagingAilment(player, now,
-                row == ChilledGroundBuff ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock))
-            return false;
-        int toAdd = 1;
-        bool dominatedExposure = false;
-        lock (set)
-        {
-            foreach (var expired in set.Active.Where(d => d.Until <= now).ToArray())
-            {
-                replaced.Add(expired);
-                set.Active.Remove(expired);
-            }
-            if (row != 0 && rayStages == 0 && (stackLimit > 0 || info is { Stacks: true }))
-            {
-                int limit = stackLimit > 0 ? stackLimit : info!.Limit;
-                toAdd = holder is null ? Math.Max(1, limit > 0 ? Math.Min(stackCount, limit) : stackCount) : 1;
-                var same = set.Active.Where(d => d.Row == row && d.Holder is null).ToList();
-                if (holder is null && limit > 0 && same.Count + toAdd > limit)
-                {
-                    int evict = same.Count + toAdd - limit;
-                    foreach (var oldest in same.OrderBy(d => d.Until).Take(evict))
-                    {
-                        replaced.Add(oldest);
-                        set.Active.Remove(oldest);
-                    }
-                }
-            }
-            else if (row != 0 && holder is null)
-            {
-                if (exposure)
-                {
-                    // Keep the strongest Exposure per element: never overwrite a stronger active exposure with a
-                    // weaker one. Retain non-dominated exposures (e.g. a weaker exposure with longer remaining
-                    // duration) so they can take over if the stronger exposure expires first.
-                    double newUntil = now + seconds;
-                    long newStrength = ExposureStatsStrength(stats);
-                    for (int i = 0; i < set.Active.Count; i++)
-                    {
-                        var existing = set.Active[i];
-                        if (existing.Row != row || existing.Holder is not null || existing.Until <= now) continue;
-                        if (ExposureStrength(existing) >= newStrength && existing.Until >= newUntil)
-                        {
-                            dominatedExposure = true;
-                            break;
-                        }
-                    }
-                    if (!dominatedExposure)
-                        for (int i = set.Active.Count - 1; i >= 0; i--)
-                        {
-                            var existing = set.Active[i];
-                            if (existing.Row != row || existing.Holder is not null) continue;
-                            if (ExposureStrength(existing) <= newStrength && existing.Until <= newUntil)
-                            {
-                                replaced.Add(existing);
-                                set.Active.RemoveAt(i);
-                            }
-                        }
-                }
-                else
-                {
-                    // Omnitect's Thruster refreshes one visible count. Its bonus belongs to this
-                    // target and affects only subsequent thruster hits while the count is live.
-                    const uint key = Stat.SkillGrantedOmnitectThrusterDamagePlusPctFinal;
-                    if (row == BossKits.ThrusterDebuff && info is { MergeMode: 2, Limit: > 0 }
-                        && stats.GetValueOrDefault(key) is > 0 and int step)
-                    {
-                        int previous = ThrusterBonus(player, now) / step;
-                        stacks = (ushort)Math.Clamp(1L + previous, 1, Math.Min(ushort.MaxValue, info.Limit));
-                        stats = new Dictionary<uint, int>(stats)
-                        {
-                            [key] = ActorScale.Saturate((long)step * stacks.Value),
-                        };
-                    }
-                    foreach (var same in set.Active.Where(d => d.Row == row && d.Holder is null
-                        && ((!isCurse && rayStages == 0) || caster != 0 && d.Caster == caster)).ToArray())
-                    {
-                        set.Active.Remove(same);
-                        // Scorching Ray keeps one layer per caster: update that layer in place instead of removing
-                        // and re-adding a new instance (client icon flicker/churn every pulse).
-                        if (rayStages > 0 && reusedRayInstance is null) reusedRayInstance = same.Instance;
-                        else replaced.Add(same);
-                    }
-                }
-            }
-        }
+        if (blockedByAilmentCap) return false;
         if (dominatedExposure)
         {
-            if (replaced.Count > 0)
-            {
-                foreach (var old in replaced) ClearPlayerDebuff(player, old);
-                await RefreshDebuffedPlayer(player);
-            }
+            if (replaced.Count > 0) await RefreshDebuffedPlayer(player);
             return false;
-        }
-        foreach (var old in replaced) ClearPlayerDebuff(player, old);
-        double until = now + seconds; // infinite for a held one, unless its source gives it a time too (a spider's web)
-        bool cancelOnDeath = endsOnDeath || info?.CancelOnDeath == true;
-        for (int i = 0; i < toAdd; i++)
-        {
-            instance = reusedRayInstance ?? player.NextBuff++;
-            var added = new PlayerDebuff(instance, row, caster, stats, until, holder)
-            {
-                EndsOnDeath = cancelOnDeath,
-                ExpiryRate = expiryRate,
-                Count = displayStacks ?? stacks ?? 1,
-                RawCurseStats = rawCurseStats,
-                Siphon = siphon, RayStages = rayStages,
-                RawHinderStats = row == HinderedBuffRow ? stats : null,
-                CurseCasterIncreased = casterIncreased,
-                CurseCasterMore = casterMore,
-                AppliedSelfEffect = appliedSelfEffect,
-                AppliedSelfFinalEffect = appliedSelfFinalEffect,
-            };
-            lock (set) set.Active.Add(added);
-            // Each debuff is a buff of its own (its instance number is its tag: a row that stacks has several from one caster).
-            // Curses, exposures, and hostile ground buffs never stack across sources: RefreshDebuffedPlayer presents
-            // only the strongest active instance per row.
-            if (row is not (0 or BlightBuffRow) && !isCurse && !exposure && !IsHostileGroundRow(row))
-            {
-                var buff = BuffRows.Spec(row, caster, stats, double.IsFinite(seconds) ? seconds : null, instance);
-                if ((rayStages > 0 ? rayStages : displayStacks ?? stacks) is { } count)
-                    buff = buff with { Stacks = (ushort)count };
-                if (reusedRayInstance is not null && rayStages > 0) buff = buff with { KeepInstance = true };
-                player.Area.Buffs.Set(player.Id, buff);
-            }
         }
         if (row != 0)
             Console.WriteLine($"[gateway] the player gets {(toAdd > 1 ? $"{toAdd}x " : "")}" +
@@ -942,23 +1070,27 @@ public static partial class Game
                 : ordinary ??= RecipientEffectTime.Rate(2, PlayerStatValues(player).GetValueOrDefault);
             if (rate == d.ExpiryRate) continue;
             double until = RecipientEffectTime.RetimedDeadline(d.Until, now, d.ExpiryRate, rate);
-            GameArea? area = null;
-            bool updated = false;
-            lock (set)
+            lock (set.BuffCommitGate)
             {
-                int idx = FindActiveDebuff(set, d, i);
-                if (idx >= 0)
+                GameArea? area = null;
+                bool updated = false;
+                lock (set)
                 {
-                    set.Active[idx] = d with { Until = until, ExpiryRate = rate };
-                    area = set.GameArea;
-                    updated = true;
+                    if (!ReferenceEquals(set.GameArea, player.Area)) return;
+                    int idx = FindActiveDebuff(set, d, i);
+                    if (idx >= 0)
+                    {
+                        set.Active[idx] = d with { Until = until, ExpiryRate = rate };
+                        area = set.GameArea;
+                        updated = true;
+                    }
                 }
+                if (!updated) continue;
+                if (IsPlayerCurseRow(d.Row) || IsPlayerExposureRow(d.Row)) reconcile = true;
+                else if (d.Row != 0 && area is not null
+                    && area.Buffs.Get(player.Id, d.Row, d.Caster, tag: d.Instance) is { } buff)
+                    area.Buffs.Set(player.Id, buff with { U68 = Buff.Seconds(until - now) });
             }
-            if (!updated) continue;
-            if (IsPlayerCurseRow(d.Row) || IsPlayerExposureRow(d.Row)) reconcile = true;
-            else if (d.Row != 0 && area is not null
-                && area.Buffs.Get(player.Id, d.Row, d.Caster, tag: d.Instance) is { } buff)
-                area.Buffs.Set(player.Id, buff with { U68 = Buff.Seconds(until - now) });
         }
         if (!reconcile) return;
         ReconcileActivePlayerCurses(player, set, now);
@@ -986,48 +1118,56 @@ public static partial class Game
         List<PlayerDebuff>? gone = null;
         bool areaChanged;
         bool dead = player.PlayerLife == 0;
-        lock (set)
+        GameArea? capturedArea;
+        lock (set.BuffCommitGate)
         {
-            areaChanged = !ReferenceEquals(set.GameArea, player.Area);
-            for (int i = set.Active.Count - 1; i >= 0; i--)
+            lock (set)
             {
-                var d = set.Active[i];
-                if (!areaChanged && d.Until > now && (!dead || !d.EndsOnDeath)
-                    && (!gluttonyImmune || !PlayerCurseRows.ContainsKey(d.Row))) continue;
-                if (!areaChanged) (gone ??= []).Add(d);
-                set.Active.RemoveAt(i);
-            }
-            if (areaChanged)
-            {
-                set.ActiveCurses.Clear();
-                set.ActiveExposures.Clear();
-                set.ActiveGrounds.Clear();
-                set.BlightShownSource = null;
-                set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
-                set.SiphonUntil = double.NegativeInfinity;
-                set.Area = player.Layout;
-                set.GameArea = player.Area;
-            }
-            else
-            {
-                if (!ReferenceEquals(set.Area, player.Layout)) set.Area = player.Layout;
-                if (removeCurses > 0)
+                capturedArea = set.GameArea;
+                areaChanged = !ReferenceEquals(capturedArea, player.Area);
+                for (int i = set.Active.Count - 1; i >= 0; i--)
                 {
-                    // Persistent sources keep their own conditions; this dispels applied, timed curses.
-                    for (int i = 0; i < set.Active.Count && removeCurses > 0;)
+                    var d = set.Active[i];
+                    if (!areaChanged && d.Until > now && (!dead || !d.EndsOnDeath)
+                        && (!gluttonyImmune || !PlayerCurseRows.ContainsKey(d.Row))) continue;
+                    if (!areaChanged) (gone ??= []).Add(d);
+                    set.Active.RemoveAt(i);
+                }
+                if (areaChanged)
+                {
+                    set.ActiveCurses.Clear();
+                    set.ActiveExposures.Clear();
+                    set.ActiveGrounds.Clear();
+                    set.BlightShownSource = null;
+                    set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
+                    set.SiphonUntil = double.NegativeInfinity;
+                    set.Area = player.Layout;
+                    set.GameArea = player.Area;
+                }
+                else
+                {
+                    if (!ReferenceEquals(set.Area, player.Layout)) set.Area = player.Layout;
+                    if (removeCurses > 0)
                     {
-                        var debuff = set.Active[i];
-                        if (debuff.Holder is null && IsPlayerCurseRow(debuff.Row))
+                        // Persistent sources keep their own conditions; this dispels applied, timed curses.
+                        for (int i = 0; i < set.Active.Count && removeCurses > 0;)
                         {
-                            set.Active.RemoveAt(i);
-                            (gone ??= []).Add(debuff);
-                            removeCurses--;
-                            continue;
+                            var debuff = set.Active[i];
+                            if (debuff.Holder is null && IsPlayerCurseRow(debuff.Row))
+                            {
+                                set.Active.RemoveAt(i);
+                                (gone ??= []).Add(debuff);
+                                removeCurses--;
+                                continue;
+                            }
+                            i++;
                         }
-                        i++;
                     }
                 }
             }
+            if (!areaChanged && gone is not null && !player.Closed && capturedArea is not null)
+                for (int i = 0; i < gone.Count; i++)
+                    ClearPlayerDebuff(capturedArea, player, gone[i]);
         }
         if (!areaChanged) RetimePlayerDebuffs(player, set, now);
         bool selfCursesChanged = StepSelfCurseAuras(player, set, now, selfCurseAura && !gluttonyImmune);
@@ -1035,63 +1175,86 @@ public static partial class Game
         // The resistances the degeneration is less of can change with anything else the player has.
         RefreshDebuffDegenerationLocked(player, set);
         if (gone is null && !areaChanged && !selfCursesChanged && !scaledCursesChanged) return;
-        await EndPlayerDebuffs(player, set, gone ?? (IReadOnlyList<PlayerDebuff>)[]);
+        await RefreshDebuffedPlayer(player);
     }
 
     static bool IsGluttonyOfElementsActive(Player player) => HasGluttonyAura(player);
 
-    static bool FlaskMovementImmune(Player player, ushort row, double now) =>
-        (row is MaimedBuffRow or HinderedBuffRow) && DebuffsOf.TryGetValue(player, out var set)
-            && ReferenceEquals(set.GameArea, player.Area)
-            && now < (row == MaimedBuffRow ? set.MaimImmuneUntil : set.HinderImmuneUntil);
+    static bool FlaskMovementImmune(Player player, ushort row, double now)
+    {
+        if (row is not (MaimedBuffRow or HinderedBuffRow) || !DebuffsOf.TryGetValue(player, out var set))
+            return false;
+        lock (set)
+            return ReferenceEquals(set.GameArea, player.Area)
+                && now < (row == MaimedBuffRow ? set.MaimImmuneUntil : set.HinderImmuneUntil);
+    }
 
     static void ClearFlaskMovementImmunity(Player player)
     {
-        if (DebuffsOf.TryGetValue(player, out var set))
+        if (!DebuffsOf.TryGetValue(player, out var set)) return;
+        lock (set)
             set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
     }
 
     static void ProtectFlaskMovementDebuffsLocked(Player player, IReadOnlyDictionary<uint, int> local, double now)
     {
-        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.GameArea, player.Area)) return;
+        if (!DebuffsOf.TryGetValue(player, out var set)) return;
         int maim = local.GetValueOrDefault(Stat.LocalFlaskImmuneToMaimForXSecondsIfMaimed);
         int hinder = local.GetValueOrDefault(Stat.LocalFlaskImmuneToHinderForXSecondsIfHindered);
-        bool removeMaim = maim > 0 && HasPlayerDebuff(player, MaimedBuffRow);
-        bool removeHinder = hinder > 0 && HasPlayerDebuff(player, HinderedBuffRow);
-        if (removeMaim) set.MaimImmuneUntil = Math.Max(set.MaimImmuneUntil, now + maim);
-        if (removeHinder) set.HinderImmuneUntil = Math.Max(set.HinderImmuneUntil, now + hinder);
+        bool removeMaim = false, removeHinder = false;
+        lock (set)
+        {
+            if (!ReferenceEquals(set.GameArea, player.Area)) return;
+            if (maim > 0)
+                for (int i = 0; i < set.Active.Count; i++)
+                    if (set.Active[i].Row == MaimedBuffRow && set.Active[i].Until > now)
+                    { removeMaim = true; break; }
+            if (hinder > 0)
+                for (int i = 0; i < set.Active.Count; i++)
+                    if (set.Active[i].Row == HinderedBuffRow && set.Active[i].Until > now)
+                    { removeHinder = true; break; }
+            if (removeMaim) set.MaimImmuneUntil = Math.Max(set.MaimImmuneUntil, now + maim);
+            if (removeHinder) set.HinderImmuneUntil = Math.Max(set.HinderImmuneUntil, now + hinder);
+        }
         if (removeMaim || removeHinder) RemoveMovementDebuffsLocked(player, set, removeMaim, removeHinder);
     }
 
     static void RemoveFlaskMovementDebuffsLocked(Player player, int removesMovementDebuffs)
     {
-        if (removesMovementDebuffs != 0 && DebuffsOf.TryGetValue(player, out var set)
-            && ReferenceEquals(set.GameArea, player.Area))
+        if (removesMovementDebuffs == 0 || !DebuffsOf.TryGetValue(player, out var set)) return;
+        bool sameArea;
+        lock (set) sameArea = ReferenceEquals(set.GameArea, player.Area);
+        if (sameArea)
             RemoveMovementDebuffsLocked(player, set, removeMaim: true, removeHinder: true);
     }
 
     static void RemoveMovementDebuffsLocked(Player player, PlayerDebuffSet set, bool removeMaim, bool removeHinder)
     {
         List<PlayerDebuff>? removed = null;
-        lock (set)
+        lock (set.BuffCommitGate)
         {
-            for (int i = set.Active.Count - 1; i >= 0; i--)
+            GameArea? area;
+            lock (set)
             {
-                var debuff = set.Active[i];
-                if (!(removeMaim && debuff.Row == MaimedBuffRow)
-                    && !(removeHinder && debuff.Row == HinderedBuffRow)) continue;
-                set.Active.RemoveAt(i);
-                (removed ??= []).Add(debuff);
+                area = set.GameArea;
+                for (int i = set.Active.Count - 1; i >= 0; i--)
+                {
+                    var debuff = set.Active[i];
+                    if (!(removeMaim && debuff.Row == MaimedBuffRow)
+                        && !(removeHinder && debuff.Row == HinderedBuffRow)) continue;
+                    set.Active.RemoveAt(i);
+                    (removed ??= []).Add(debuff);
+                }
             }
+            if (removed is null) return;
+            if (area is not null)
+                foreach (var debuff in removed)
+                    ClearPlayerDebuff(area, player, debuff);
         }
-        if (removed is null) return;
         foreach (var debuff in removed)
-        {
-            ClearPlayerDebuff(player, debuff);
             if (debuff.Row == HinderedBuffRow && PlayerMonsterAuraExposures.TryGetValue(player, out var exposure)
                 && ReferenceEquals(debuff.Holder, exposure.HinderHolder))
                 exposure.HinderPct = 0;
-        }
         MarkPlayerStats(player, PlayerStatStep.Sources);
         Automation(player).StatRevision++;
     }
@@ -1106,13 +1269,6 @@ public static partial class Game
             area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
     }
 
-    static async Task EndPlayerDebuffs(Player player, PlayerDebuffSet set, IReadOnlyList<PlayerDebuff> debuffs)
-    {
-        if (!player.Closed)
-            foreach (var debuff in debuffs) ClearPlayerDebuff(player, debuff);
-        await RefreshDebuffedPlayer(player);
-    }
-
     internal static bool HasRemovablePlayerCurse(Player player)
     {
         if (!DebuffsOf.TryGetValue(player, out var set)) return false;
@@ -1125,16 +1281,28 @@ public static partial class Game
     {
         if (DebuffsOf.TryGetValue(player, out var set))
         {
-            PlayerDebuff[] curses = [];
-            lock (set)
+            bool any = false;
+            lock (set.BuffCommitGate)
             {
-                if (ReferenceEquals(set.GameArea, player.Area))
+                GameArea? area;
+                PlayerDebuff[] curses = [];
+                lock (set)
                 {
-                    curses = [.. set.Active.Where(debuff => debuff.Holder is null && IsPlayerCurseRow(debuff.Row))];
-                    foreach (var curse in curses) set.Active.Remove(curse);
+                    area = set.GameArea;
+                    if (ReferenceEquals(area, player.Area))
+                    {
+                        curses = [.. set.Active.Where(debuff => debuff.Holder is null && IsPlayerCurseRow(debuff.Row))];
+                        foreach (var curse in curses) set.Active.Remove(curse);
+                    }
+                }
+                if (curses.Length > 0)
+                {
+                    if (!player.Closed && area is not null)
+                        foreach (var curse in curses) ClearPlayerDebuff(area, player, curse);
+                    any = true;
                 }
             }
-            if (curses.Length > 0) await EndPlayerDebuffs(player, set, curses);
+            if (any) await RefreshDebuffedPlayer(player);
         }
         await MapHarbinger.ClearHarbingerPlayerCursesAsync(player);
     }
@@ -1142,15 +1310,24 @@ public static partial class Game
     static async Task ClearDeathDebuffs(Player player)
     {
         if (!DebuffsOf.TryGetValue(player, out var set)) return;
-        PlayerDebuff[] ended;
-        lock (set)
+        bool any = false;
+        lock (set.BuffCommitGate)
         {
-            if (!ReferenceEquals(set.GameArea, player.Area)) return;
-            ended = set.Active.Where(debuff => debuff.EndsOnDeath).ToArray();
-            if (ended.Length == 0) return;
-            set.Active.RemoveAll(debuff => debuff.EndsOnDeath);
+            GameArea? area;
+            PlayerDebuff[] ended;
+            lock (set)
+            {
+                area = set.GameArea;
+                if (!ReferenceEquals(area, player.Area)) return;
+                ended = set.Active.Where(debuff => debuff.EndsOnDeath).ToArray();
+                if (ended.Length == 0) return;
+                set.Active.RemoveAll(debuff => debuff.EndsOnDeath);
+            }
+            if (!player.Closed && area is not null)
+                foreach (var debuff in ended) ClearPlayerDebuff(area, player, debuff);
+            any = true;
         }
-        await EndPlayerDebuffs(player, set, ended);
+        if (any) await RefreshDebuffedPlayer(player);
     }
 
     /// <summary>The player's pools, movement and degeneration after the debuffs changed, and the stats the client shows.</summary>
@@ -1186,23 +1363,26 @@ public static partial class Game
         for (int r = 0; r < HostileGroundRows.Length; r++)
         {
             ushort row = HostileGroundRows[r];
-            GameArea? area;
-            PlayerDebuff? winner, previous;
-            lock (set)
+            lock (set.BuffCommitGate)
             {
-                area = set.GameArea;
-                if (area is null || !ReferenceEquals(area, player.Area)) return;
-                winner = StrongestHostileGround(set, row, now);
-                set.ActiveGrounds.TryGetValue(row, out previous);
-                if (ReferenceEquals(winner, previous)) continue;
-                if (winner is null) set.ActiveGrounds.Remove(row);
-                else set.ActiveGrounds[row] = winner;
+                GameArea? area;
+                PlayerDebuff? winner, previous;
+                lock (set)
+                {
+                    area = set.GameArea;
+                    if (area is null || !ReferenceEquals(area, player.Area)) return;
+                    winner = StrongestHostileGround(set, row, now);
+                    set.ActiveGrounds.TryGetValue(row, out previous);
+                    if (ReferenceEquals(winner, previous)) continue;
+                    if (winner is null) set.ActiveGrounds.Remove(row);
+                    else set.ActiveGrounds[row] = winner;
+                }
+                if (previous is not null)
+                    area.Buffs.Clear(player.Id, previous.Row, previous.Caster, tag: previous.Instance);
+                if (winner is not null)
+                    area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
+                        double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
             }
-            if (previous is not null)
-                area.Buffs.Clear(player.Id, previous.Row, previous.Caster, tag: previous.Instance);
-            if (winner is not null)
-                area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
-                    double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
         }
     }
 
@@ -1282,21 +1462,25 @@ public static partial class Game
                 : raw.Where(s => s.Key != Stat.BaseMovementVelocityPlusPct).ToDictionary();
             if (SameStats(debuff.Stats, stats)) continue;
             var next = debuff with { Stats = stats, RawHinderStats = raw };
-            GameArea? area = null;
-            bool updated = false;
-            lock (set)
+            lock (set.BuffCommitGate)
             {
-                int idx = FindActiveDebuff(set, debuff, i);
-                if (idx >= 0)
+                GameArea? area = null;
+                bool updated = false;
+                lock (set)
                 {
-                    set.Active[idx] = next;
-                    area = set.GameArea;
-                    updated = true;
+                    if (!ReferenceEquals(set.GameArea, player.Area)) return;
+                    int idx = FindActiveDebuff(set, debuff, i);
+                    if (idx >= 0)
+                    {
+                        set.Active[idx] = next;
+                        area = set.GameArea;
+                        updated = true;
+                    }
                 }
+                if (!updated || area is null) continue;
+                area.Buffs.Set(player.Id, BuffRows.Spec(next.Row, next.Caster, stats,
+                    double.IsFinite(next.Until) ? next.Until - now : null, next.Instance));
             }
-            if (!updated || area is null) continue;
-            area.Buffs.Set(player.Id, BuffRows.Spec(next.Row, next.Caster, stats,
-                double.IsFinite(next.Until) ? next.Until - now : null, next.Instance));
         }
     }
 
@@ -1312,27 +1496,30 @@ public static partial class Game
         if (rows is null) return;
         foreach (ushort row in rows)
         {
-            GameArea? area;
-            PlayerDebuff? winner, previous;
-            lock (set)
+            bool lostTemporalChains = false;
+            lock (set.BuffCommitGate)
             {
-                area = set.GameArea;
-                if (area is null || !ReferenceEquals(area, player.Area)) return;
-                winner = StrongestPlayerCurse(set, row, now);
-                set.ActiveCurses.TryGetValue(row, out previous);
-                if (ReferenceEquals(winner, previous)) continue;
-                if (winner is null) set.ActiveCurses.Remove(row);
-                else set.ActiveCurses[row] = winner;
+                GameArea? area;
+                PlayerDebuff? winner, previous;
+                lock (set)
+                {
+                    area = set.GameArea;
+                    if (area is null || !ReferenceEquals(area, player.Area)) return;
+                    winner = StrongestPlayerCurse(set, row, now);
+                    set.ActiveCurses.TryGetValue(row, out previous);
+                    if (ReferenceEquals(winner, previous)) continue;
+                    if (winner is null) set.ActiveCurses.Remove(row);
+                    else set.ActiveCurses[row] = winner;
+                }
+                if (previous is not null)
+                    area.Buffs.Clear(player.Id, previous.Row, previous.Caster, tag: previous.Instance);
+                if (winner is null)
+                    lostTemporalChains = row == TemporalChainsPlayerBuffRow && previous is not null;
+                else
+                    area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
+                        double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
             }
-            if (previous is not null)
-                area.Buffs.Clear(player.Id, previous.Row, previous.Caster, tag: previous.Instance);
-            if (winner is null)
-            {
-                if (row == TemporalChainsPlayerBuffRow && previous is not null) LostTemporalChains(player, now);
-                continue;
-            }
-            area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
-                double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
+            if (lostTemporalChains) LostTemporalChains(player, now);
         }
     }
 
@@ -1382,23 +1569,26 @@ public static partial class Game
         if (rows is null) return;
         foreach (ushort row in rows)
         {
-            GameArea? area;
-            PlayerDebuff? winner, previous;
-            lock (set)
+            lock (set.BuffCommitGate)
             {
-                area = set.GameArea;
-                if (area is null || !ReferenceEquals(area, player.Area)) return;
-                winner = StrongestPlayerExposure(set, row, now);
-                set.ActiveExposures.TryGetValue(row, out previous);
-                if (ReferenceEquals(winner, previous)) continue;
-                if (winner is null) set.ActiveExposures.Remove(row);
-                else set.ActiveExposures[row] = winner;
+                GameArea? area;
+                PlayerDebuff? winner, previous;
+                lock (set)
+                {
+                    area = set.GameArea;
+                    if (area is null || !ReferenceEquals(area, player.Area)) return;
+                    winner = StrongestPlayerExposure(set, row, now);
+                    set.ActiveExposures.TryGetValue(row, out previous);
+                    if (ReferenceEquals(winner, previous)) continue;
+                    if (winner is null) set.ActiveExposures.Remove(row);
+                    else set.ActiveExposures[row] = winner;
+                }
+                if (previous is not null)
+                    area.Buffs.Clear(player.Id, previous.Row, previous.Caster, tag: previous.Instance);
+                if (winner is null) continue;
+                area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
+                    double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
             }
-            if (previous is not null)
-                area.Buffs.Clear(player.Id, previous.Row, previous.Caster, tag: previous.Instance);
-            if (winner is null) continue;
-            area.Buffs.Set(player.Id, BuffRows.Spec(winner.Row, winner.Caster, winner.Stats,
-                double.IsFinite(winner.Until) ? winner.Until - now : null, winner.Instance));
         }
     }
 
@@ -1443,9 +1633,12 @@ public static partial class Game
 
     internal static IReadOnlyDictionary<uint, int>? ActivePlayerCurseStats(Player player, ushort buffRow)
     {
-        if (!DebuffsOf.TryGetValue(player, out var set) || !ReferenceEquals(set.GameArea, player.Area)) return null;
-        return set.ActiveCurses.TryGetValue(buffRow, out var active) && active.Until > AreaTime(player)
-            ? active.Stats : null;
+        if (!DebuffsOf.TryGetValue(player, out var set)) return null;
+        lock (set)
+            return ReferenceEquals(set.GameArea, player.Area)
+                && set.ActiveCurses.TryGetValue(buffRow, out var active)
+                && active.Until > AreaTime(player)
+                ? active.Stats : null;
     }
 
     static readonly (DamageType Type, uint Stat)[] DebuffDegenStats =
@@ -1462,79 +1655,101 @@ public static partial class Game
     static void RefreshDebuffDegenerationLocked(Player player, PlayerDebuffSet set)
     {
         double now = AreaTime(player);
-        List<PlayerDebuff>? live = null;
-        lock (set)
+        lock (set.BuffCommitGate)
         {
-            if (!ReferenceEquals(set.GameArea, player.Area))
+            GameArea? area;
+            List<PlayerDebuff>? live = null;
+            lock (set)
             {
-                player.Degens[set] = 0;
-                set.SiphonUntil = double.NegativeInfinity;
+                area = set.GameArea;
+                if (area is null || !ReferenceEquals(area, player.Area))
+                {
+                    player.Degens[set] = 0;
+                    set.SiphonUntil = double.NegativeInfinity;
+                    return;
+                }
+                for (int i = 0; i < set.Active.Count; i++)
+                {
+                    var active = set.Active[i];
+                    if (active.Until <= now) continue;
+                    if (IsHostileGroundRow(active.Row))
+                    {
+                        set.ActiveGrounds.TryGetValue(active.Row, out var winner);
+                        if (winner is null || winner.Until <= now)
+                            winner = StrongestHostileGround(set, active.Row, now);
+                        if (!ReferenceEquals(active, winner)) continue;
+                    }
+                    (live ??= []).Add(active);
+                }
+            }
+            double siphonUntil = double.NegativeInfinity;
+            var damage = DamagePacket.Empty;
+            if (live is not null)
+                for (int s = 0; s < DebuffDegenStats.Length; s++)
+                {
+                    var (type, stat) = DebuffDegenStats[s];
+                    double perMinute = 0;
+                    for (int i = 0; i < live.Count; i++)
+                    {
+                        var active = live[i];
+                        if (active.Siphon is not null)
+                        {
+                            if (s == 0 && active.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute) > 0)
+                                siphonUntil = Math.Max(siphonUntil, active.Until);
+                            continue;
+                        }
+                        var values = active.Stats;
+                        if (active.RayStages > 0)
+                            // A separate Scorching Ray layer per caster: every caster's burn contributes.
+                            perMinute += values.GetValueOrDefault(stat);
+                        else
+                            perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
+                                type, player.PlayerMaxLife, player.EnergyShield.Maximum);
+                    }
+                    if (perMinute <= 0) continue;
+                    double rate = perMinute / 60;
+                    damage = damage.Add(type, new(rate, rate));
+                }
+            if (damage.IsZero)
+            {
+                lock (set)
+                {
+                    if (!ReferenceEquals(set.GameArea, area) || !ReferenceEquals(area, player.Area)) return;
+                    set.SiphonUntil = siphonUntil;
+                    player.Degens[set] = 0;
+                }
                 return;
             }
-            for (int i = 0; i < set.Active.Count; i++)
-            {
-                var active = set.Active[i];
-                if (active.Until <= now) continue;
-                if (IsHostileGroundRow(active.Row))
-                {
-                    set.ActiveGrounds.TryGetValue(active.Row, out var winner);
-                    if (winner is null || winner.Until <= now) winner = StrongestHostileGround(set, active.Row, now);
-                    if (!ReferenceEquals(active, winner)) continue;
-                }
-                (live ??= []).Add(active);
-            }
-        }
-        double siphonUntil = double.NegativeInfinity;
-        var damage = DamagePacket.Empty;
-        if (live is not null)
-            for (int s = 0; s < DebuffDegenStats.Length; s++)
-            {
-                var (type, stat) = DebuffDegenStats[s];
-                double perMinute = 0;
-                for (int i = 0; i < live.Count; i++)
-                {
-                    var active = live[i];
-                    if (active.Siphon is not null)
-                    {
-                        if (s == 0 && active.Stats.GetValueOrDefault(Stat.BaseChaosDamageTakenPerMinute) > 0)
-                            siphonUntil = Math.Max(siphonUntil, active.Until);
-                        continue;
-                    }
-                    var values = active.Stats;
-                    if (active.RayStages > 0)
-                        // A separate Scorching Ray layer per caster: every caster's burn contributes.
-                        perMinute += values.GetValueOrDefault(stat);
-                    else
-                        perMinute += values.GetValueOrDefault(stat) + PercentageDegenerationPerMinute(values,
-                            type, player.PlayerMaxLife, player.EnergyShield.Maximum);
-                }
-                if (perMinute <= 0) continue;
-                double rate = perMinute / 60;
-                damage = damage.Add(type, new(rate, rate));
-            }
-        set.SiphonUntil = siphonUntil;
-        if (damage.IsZero) { player.Degens[set] = 0; return; }
 
-        // The recovery loop receives mitigated rates. Shift while the original damage types and rates are still available.
-        var stats = CharacterPlayerStats(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        var shifted = PlayerDamageTaken.ShiftOverTime(damage, Get);
-        var immune = PlayerImmunities(player, stats);
-        Span<double> rates = stackalloc double[5];
-        rates.Clear();
-        foreach (var (type, range) in shifted.Components)
-        {
-            if (immune.Contains(type)) continue;
-            double rate = range.Min;
-            if (type != DamageType.Physical)
+            // The recovery loop receives mitigated rates. Shift while the original damage types and rates are still
+            // available.
+            var stats = CharacterPlayerStats(player);
+            int Get(uint key) => stats.GetValueOrDefault(key);
+            var shifted = PlayerDamageTaken.ShiftOverTime(damage, Get);
+            var immune = PlayerImmunities(player, stats);
+            Span<double> rates = stackalloc double[5];
+            rates.Clear();
+            foreach (var (type, range) in shifted.Components)
             {
-                int extraRes = type == DamageType.Chaos ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
-                rate = DamageModel.Mitigate(rate, DamageTakenResistance(player, type) + extraRes, MaxResistance(player, type));
+                if (immune.Contains(type)) continue;
+                double rate = range.Min;
+                if (type != DamageType.Physical)
+                {
+                    int extraRes = type == DamageType.Chaos
+                        ? Get(Stat.AdditionalChaosResistanceAgainstDamageOverTimePct) : 0;
+                    rate = DamageModel.Mitigate(rate, DamageTakenResistance(player, type) + extraRes,
+                        MaxResistance(player, type));
+                }
+                rates[(int)type] = rate;
             }
-            rates[(int)type] = rate;
+            lock (set)
+            {
+                if (!ReferenceEquals(set.GameArea, area) || !ReferenceEquals(area, player.Area)) return;
+                set.SiphonUntil = siphonUntil;
+                player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire],
+                    rates[(int)DamageType.Cold], rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
+            }
         }
-        player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire], rates[(int)DamageType.Cold],
-            rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
     }
 
     /// <summary>GameEvents.PlayerStatSources: the debuffs on the player add their stats.</summary>
