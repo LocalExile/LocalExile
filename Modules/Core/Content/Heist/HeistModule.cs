@@ -286,6 +286,12 @@ public sealed partial class HeistModule : IModule
                 await HeistProgress.SendState(player, reason: "entered Rogue Harbour");
                 await PlayerOf(player).Send(InstanceHeist.HubVisitors(HubRules, Visitors(player.Seed)), "Heist Harbour visitors");
             }
+            else if (WaypointCatalog.Areas.IsTown(player.Layout.Hash)
+                || HideoutCatalog.ByArea(player.Layout.Hash) is not null)
+            {
+                try { await HeistProgress.SendState(player, reason: "entered town or hideout"); }
+                catch (Exception ex) when (IsOutputFailure(player, ex)) { }
+            }
         });
 
         HeistQuest.Register(module, _missions);
@@ -368,6 +374,10 @@ public sealed partial class HeistModule : IModule
         GameEvents.Packet(InstanceHeist.SetBlueprintCrewId).Add(id, (player, bytes) =>
             HeistPlanning.HandleSetBlueprintCrew(module, player, bytes));
     }
+
+    static bool IsOutputFailure(Player player, Exception ex) =>
+        ex is OutputWriteFailedException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || Program.OutputEnded(player) && ex is OperationCanceledException or InvalidOperationException;
 
     static uint Argument(Group g) => g.Success && int.TryParse(g.Value, out int v) ? unchecked((uint)v) : 0;
 

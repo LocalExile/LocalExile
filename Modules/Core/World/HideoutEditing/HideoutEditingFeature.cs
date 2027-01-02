@@ -179,7 +179,7 @@ static partial class HideoutEditingFeature
             if (inUseHashes.Count > 0)
                 await SendInUseDecorations(player, inUse: true, inUseHashes);
         }
-        await SyncHideoutRulesBinding(player);
+        await SyncHideoutRulesBinding(player, clearIfNone: true);
         await SyncHideoutMusic(player);
     }
 
@@ -307,6 +307,10 @@ static partial class HideoutEditingFeature
         return false;
     }
 
+    static bool IsOutputFailure(Player player, Exception ex) =>
+        ex is OutputWriteFailedException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || Program.OutputEnded(player) && ex is OperationCanceledException or InvalidOperationException;
+
     static async Task SyncHideoutRulesBinding(Player player, bool clearIfNone = false)
     {
         if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
@@ -321,19 +325,25 @@ static partial class HideoutEditingFeature
                     break;
                 }
         int? row = device is not null ? HideoutCatalog.DoodadRow(device.Hash) : null;
-        if (deviceId != 0 && device is not null && row is int validRow && validRow is >= 0 and <= ushort.MaxValue
-            && IsLeaderboardMapDevice(validRow, device))
+        try
         {
-            await Send(player, InstanceRulesets.HideoutRules((ushort)validRow, deviceId),
-                $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: doodad row {validRow}, entity 0x{deviceId:x}");
-            return;
+            if (deviceId != 0 && device is not null && row is int validRow && validRow is >= 0 and <= ushort.MaxValue
+                && IsLeaderboardMapDevice(validRow, device))
+            {
+                await Send(player, InstanceRulesets.HideoutRules((ushort)validRow, deviceId),
+                    $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: "
+                    + $"doodad row {validRow}, entity 0x{deviceId:x}");
+                return;
+            }
+            if (clearIfNone)
+            {
+                ushort fallbackRow = row is int r and >= 0 and <= ushort.MaxValue ? (ushort)r : (ushort)0;
+                await Send(player, InstanceRulesets.HideoutRules(fallbackRow, 0),
+                    $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: "
+                    + "clear leaderboard device binding");
+            }
         }
-        if (clearIfNone)
-        {
-            ushort fallbackRow = row is int r and >= 0 and <= ushort.MaxValue ? (ushort)r : (ushort)0;
-            await Send(player, InstanceRulesets.HideoutRules(fallbackRow, 0),
-                $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: clear leaderboard device binding");
-        }
+        catch (Exception ex) when (IsOutputFailure(player, ex)) { }
     }
 
     /// <summary>Spawns saved custom hideout decorations (placed via C→S 0x59/0x5a) when entering a hideout.</summary>
