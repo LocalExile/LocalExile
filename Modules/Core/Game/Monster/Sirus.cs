@@ -294,11 +294,11 @@ static partial class Sirus
             if (!players.Contains(c))
             {
                 players.Add(c);
-                if (throne != 0) await SendRuleset(c, throne);
                 foreach (var fx in visuals) await CreateFx(c, fx);
                 if (stage == 1) await EnsureIntroEscapeNpc(c);
                 if (c.Instance.HasState(Flag("ZanaPostFight"))) await EnsurePostFightZana(c);
             }
+            if (throne != 0 && !rulesetSent.Contains(c)) await SendRuleset(c, throne);
             if (body is null || bound.Contains(c) || !Awake(c, id) || SkillsFor(c, body.Variety!, body.Level) is not { } skills) return;
             var previous = Program.ViewOf.Value;
             Program.ViewOf.Value = c;
