@@ -78,7 +78,7 @@ public static class BestiaryItemise
         if (placed is not null)
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(placedRow),
                 items.NextRevision(placedRow), [], [placed]), $"Imprinted Bestiary Orb made (inventory row {placedRow})");
-        await Send(player, InstanceBestiary.RemoveBeasts([BestiaryCaptures.WireId(beast.Id)]), $"0x021c beast {beast.Id} itemised");
+        await BestiaryAltar.SendRemovedSynced(player, [beast.Id], $"0x021c beast {beast.Id} itemised");
         return null;
     }
 

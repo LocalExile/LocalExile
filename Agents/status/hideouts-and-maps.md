@@ -477,7 +477,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary, Betrayal and Incursion reuse the shared terrain reachability check for encounter sites.
   Bestiary captures and species persist per account and league; itemising a beast is free and restored orbs
-  record species; mission identities and claims survive module reload, and Einhar
+  record species; Bestiary zones push progress (`S→C 0x0220`) on entry and the first map capture pushes the prior
+  `S→C 0x021b` list before appending the new beast(s) (entry `0x0220` and capture `0x021b` verified live);
+  mission identities and claims survive
+  module reload, and Einhar
   missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, entry and capture count verified live).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
   together; the beast is removed 6.8 s after the net (official capture). The netted beast carries the trapped, captured
