@@ -557,7 +557,10 @@ public static partial class Game
             {
                 world.Monsters.Remove(id);
                 if (instanceWorld is not null && ReferenceEquals(instanceWorld.Frames.Area, world))
+                {
                     instanceWorld.MonsterOrigins.TryRemove(id, out _);
+                    foreach (var peer in instanceWorld.Frames.Players()) peer.ReleaseCorpseBody(id, m);
+                }
                 world.Delta.RemoveSharedObject(id, InstanceProtocol.RemoveObject(id));
             }
         });

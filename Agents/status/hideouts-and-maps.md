@@ -697,8 +697,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Its arenas use their encounter rules independently of the owner's Atlas preset.
   Scheduled bosses spawn before a scaled wave can award its rewards.
 - Shared area corpse cleanup (`CorpseCleanup.cs`) sweeps every running area every 0.5 s: unusable corpses after
-  2.5 s, usable corpses after 12 s or oldest-first above a 64 soft cap, and Simulacrum waves clear settled
-  unusable corpses at wave boundaries. Verified live on PoE 3.29.3d DX12.
+  2.5 s, usable (and unresolved-metadata) corpses after 12 s (with a 128 soft cap that never evicts mid-sink), and
+  Simulacrum waves clear settled unusable corpses at wave boundaries. The 12 s tier was verified live in `1_1_2` on
+  PoE 3.29.3d DX12; the 2.5 s tier, soft cap, and encounter guards are pending re-verification.
 - Simulacrum waves apply their rolled hit and defence modifiers.
   Wave mods act when a monster effect is behind them (ailments, penetration, area, sap); the rest stay out.
   See [map hits](../docs/game/maps.md#monster-hit-modifiers).

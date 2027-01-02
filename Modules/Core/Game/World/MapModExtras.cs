@@ -41,6 +41,8 @@ public static partial class Game
         public double NextValdoMeteor = -1;
         public MaddeningTentacles? Tentacles;
         public readonly List<PendingRevival> Rising = [];
+        // Corpse ids currently executing ReviveMonster after leaving Rising, under Rising's lock.
+        public readonly HashSet<uint> InFlightRevivals = [];
         public readonly HashSet<uint> Risen = [];
         // Fallen bodies a revival was queued for, under Risen's lock.
         public readonly HashSet<uint> Queued = [];
@@ -145,13 +147,24 @@ public static partial class Game
                 {
                     due = [.. state.Rising.Where(r => now >= r.At)];
                     state.Rising.RemoveAll(r => now >= r.At);
+                    foreach (var r in due)
+                        if (r.From != 0) state.InFlightRevivals.Add(r.From);
                 }
                 foreach (var r in due)
                 {
-                    uint revived = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
-                        r.Rewards ? null : (_, risen) => risen.NoRewards = true, r.Corpse, from: r.From);
-                    if (revived != 0 && r.Corpse is { } corpse)
-                        await CampaignBossHelpers.RetireMonsters(player, [corpse.ObjectId]);
+                    try
+                    {
+                        uint revived = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods,
+                            MonsterModSet.None, r.Rewards ? null : (_, risen) => risen.NoRewards = true,
+                            r.Corpse, from: r.From);
+                        if (revived != 0 && r.Corpse is { } corpse)
+                            await CampaignBossHelpers.RetireMonsters(player, [corpse.ObjectId]);
+                    }
+                    finally
+                    {
+                        if (r.From != 0)
+                            lock (state.Rising) state.InFlightRevivals.Remove(r.From);
+                    }
                 }
             }
             if (state.Allies.Count > 0)
@@ -284,6 +297,15 @@ public static partial class Game
     {
         if (!MapExtras.TryGetValue(area, out var state)) return false;
         lock (state.Risen) return state.Queued.Contains(id) || state.Risen.Contains(id);
+    }
+
+    /// <summary>Whether a map revival (Valdo reviving pack, Restless Dead, or ReviveOnce) is queued or in flight
+    /// for <paramref name="id"/>.</summary>
+    internal static bool HasPendingMapRevival(GameArea area, uint id)
+    {
+        if (!MapExtras.TryGetValue(area, out var state)) return false;
+        lock (state.Rising)
+            return state.InFlightRevivals.Contains(id) || state.Rising.Exists(r => r.From == id);
     }
 
     /// <summary><see cref="MapRevives"/> as the Synthesised ally and <see cref="ReviveOnce"/> ask it in the kill's own

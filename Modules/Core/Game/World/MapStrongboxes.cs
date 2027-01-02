@@ -90,6 +90,13 @@ public static partial class MapStrongboxes
         public readonly Dictionary<int, (int Cycle, CorpseExplosion Spell)> Explosions = [];
     }
     static readonly Store<InstanceState, Area> Areas = new();
+
+    /// <summary>True while any strongbox in the instance is active (Phase 1) or has pending corpse explosions, so
+    /// shared corpse cleanup leaves nearby bodies for Revive and StrongboxCorpseExplode.</summary>
+    internal static bool HasActiveEncounter(Player player) =>
+        player.Instance is { } instance
+        && Areas.TryGetValue(instance, out var area)
+        && (area.Explosions.Count > 0 || (area.Boxes is { } boxes && boxes.Any(b => b.Phase == 1)));
     static readonly Store<Player, HashSet<uint>> Presented = new();
 
     // Must be called while holding area.Gate: deserializes saved boxes and seeds Shown from live area objects so

@@ -76,6 +76,10 @@ static partial class HeistQuest
             HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash) ? BossActions(p, type, level) : null));
         var stopping = module.Lifetime.Stopping;
         module.Lifetime.Own(MonsterKitHooks.AddContactOwner((p, id, m, attack) => OwnContact(p, id, m, attack, stopping)));
+        module.Lifetime.Own(global::Game.AddCorpseCleanupGuard(p =>
+            HeistTables.IsMissionArea(p.Layout.Id, p.Layout.Hash)
+                ? static (_, m) => m.Variety?.Row is 8787 or 8788
+                : null));
         GameEvents.AreaTick.Add(module.Manifest.Id, start => HeistTables.IsMissionArea(start.Layout.Id, start.Layout.Hash)
             ? (p, _) => ArenaTick(p, stopping) : null);
     }

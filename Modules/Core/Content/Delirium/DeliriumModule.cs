@@ -365,8 +365,8 @@ public sealed partial class DeliriumModule : IModule
             if (cleared.Count > 0) Console.WriteLine($"[gateway] Simulacrum wave {run.Wave}: {cleared.Count} items on the ground destroyed");
             foreach (uint id in shown)
                 await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (Simulacrum wave {run.Wave} begins)");
-            foreach (uint id in strays)
-                await SendWorldRemoval(player, id, $"0x02bd remove monster 0x{id:x} (Simulacrum wave {run.Wave} begins)");
+            await RemoveAreaObjectsBatched(player, player.Instance, player.Area, strays,
+                $"Simulacrum wave {run.Wave} begins");
             await PublishTiles(player, run, force: true);
             await PublishStarter(player, run, recreate: false);
             if (SimulacrumEnvironmentRow(run) is { } envRow)
@@ -401,7 +401,8 @@ public sealed partial class DeliriumModule : IModule
         m.Dead && m.Life == 0 && !m.CorpseConsumed && !m.CreatedAsCorpse && m.OwnerId is null
         && m.DeathSkillsTriggered && !IsCorpseDeathUnseen(player, players, id)
         && m.Rarity != MonsterRarity.Unique && !m.Ailments.Shattered
-        && !IsSpectreCorpse(m) && !CorpseTypeAllowsUse(m)
+        && !IsSpectreCorpse(m) && IsKnownUnusableCorpse(m)
+        && !HasPendingMapRevival(player.Area, id)
         && m.Variety?.LifeData.PreventCorpseSinking != true
         && m.Effects[Stat.CorpseCannotBeDestroyed] == 0
         && m.Effects[Stat.MonsterRaisesAfterDeath] <= 0;
@@ -409,40 +410,47 @@ public sealed partial class DeliriumModule : IModule
     static List<uint> ClearMonsters(Player player, Run run)
     {
         var players = player.Frames.Players();
-        List<uint> cleared = [.. player.Area.Monsters
-            .Where(pair => pair.Value.OriginallyHostile
-                && ((!pair.Value.Dead && pair.Value.Life > 0)
-                    || IsUnusableWaveCorpse(pair.Value, player, players, pair.Key)))
-            .Select(pair => pair.Key)];
-        List<uint> dormant = [.. player.Area.DormantRoster
-            .Where(pair => pair.Value.OriginallyHostile && !pair.Value.Dead && pair.Value.Life > 0)
-            .Select(pair => pair.Key)];
-        foreach (uint id in cleared)
+        List<uint> cleared = [];
+        List<uint> dormant = [];
+        using (ProjectileMutation(player))
         {
-            if (player.Area.Monsters.Remove(id, out var m))
+            foreach (var (id, m) in player.Area.Monsters)
+                if (m.OriginallyHostile
+                    && ((!m.Dead && m.Life > 0) || IsUnusableWaveCorpse(m, player, players, id)))
+                    cleared.Add(id);
+            foreach (var (id, m) in player.Area.DormantRoster)
+                if (m.OriginallyHostile && !m.Dead && m.Life > 0)
+                    dormant.Add(id);
+            foreach (uint id in cleared)
             {
-                if (m.Dead)
+                if (player.Area.Monsters.Remove(id, out var m))
                 {
-                    m.CorpseConsumed = true;
-                    player.ReleaseCorpseBody(id, m);
-                    foreach (var peer in players) peer.ReleaseCorpseBody(id, m);
+                    if (m.Dead)
+                    {
+                        m.CorpseConsumed = true;
+                        player.ReleaseCorpseBody(id, m);
+                        foreach (var peer in players) peer.ReleaseCorpseBody(id, m);
+                    }
+                    else
+                    {
+                        m.Dead = true; m.Life = 0; m.ActionGeneration++;
+                    }
                 }
-                else
+                player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+                run.Monsters.Remove(id); run.Bodies.Remove(id); run.MonsterPoints.Remove(id);
+            }
+            foreach (uint id in dormant)
+            {
+                if (player.Area.DormantRoster.Remove(id, out var m))
                 {
                     m.Dead = true; m.Life = 0; m.ActionGeneration++;
                 }
+                player.Instance.World.MonsterOrigins.TryRemove(id, out _);
+                run.Monsters.Remove(id); run.Bodies.Remove(id); run.MonsterPoints.Remove(id);
+                cleared.Add(id);
             }
-            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-            run.Monsters.Remove(id); run.Bodies.Remove(id); run.MonsterPoints.Remove(id);
+            if (cleared.Count > 0) player.Area.MonstersVersion++;
         }
-        foreach (uint id in dormant)
-        {
-            if (player.Area.DormantRoster.Remove(id, out var m)) { m.Dead = true; m.Life = 0; m.ActionGeneration++; }
-            player.Instance.World.MonsterOrigins.TryRemove(id, out _);
-            run.Monsters.Remove(id); run.Bodies.Remove(id); run.MonsterPoints.Remove(id);
-            cleared.Add(id);
-        }
-        if (cleared.Count > 0) player.Area.MonstersVersion++;
         return cleared;
     }
 

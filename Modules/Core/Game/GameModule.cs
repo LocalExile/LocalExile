@@ -84,6 +84,7 @@ public sealed class GameModule : IModule, IDisposable
         global::ErebixDarkness.CleanupOnUnload();
         Rules.RetireSpectreSpecialAuras();
         global::MonsterKitHooks.Clear();
+        global::Game.ClearCorpseCleanupGuards();
         global::MtxStatisticTracking.Unload();
         global::Game.ClearAllLockstepPreFramesOnUnload();
         global::Game.FlushEnergyBladeIntentsOnUnload();
