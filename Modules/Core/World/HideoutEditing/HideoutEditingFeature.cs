@@ -158,6 +158,8 @@ static partial class HideoutEditingFeature
     {
         var inUseHashes = new List<uint>();
         if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        var area = player.Area;
+        var instance = player.Instance;
         // Keep only Gateway data with the area's objects, so a module reload cannot lose the id-to-save-key map.
         var areaDecorations = DecorationsOf(player);
         KeyValuePair<uint, HideoutCatalog.Doodad>[] snapshot;
@@ -179,7 +181,7 @@ static partial class HideoutEditingFeature
             if (inUseHashes.Count > 0)
                 await SendInUseDecorations(player, inUse: true, inUseHashes);
         }
-        await SyncHideoutRulesBinding(player);
+        await SyncHideoutRulesBinding(player, clearIfNone: true, area, instance);
         await SyncHideoutMusic(player);
     }
 
@@ -307,9 +309,19 @@ static partial class HideoutEditingFeature
         return false;
     }
 
-    static async Task SyncHideoutRulesBinding(Player player, bool clearIfNone = false)
+    static bool IsOutputFailure(Player player, Exception ex) =>
+        ex is OutputWriteFailedException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || Program.OutputEnded(player) && ex is OperationCanceledException or InvalidOperationException;
+
+    static async Task SyncHideoutRulesBinding(Player player, bool clearIfNone = false,
+        GameArea? area = null, InstanceState? instance = null)
     {
-        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        area ??= player.Area;
+        instance ??= player.Instance;
+        bool StillPresent() =>
+            !player.Closed && !player.LeavingArea && !Program.OutputEnded(player)
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
+        if (!StillPresent() || HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
         uint deviceId = 0;
         HideoutCatalog.Doodad? device = null;
         lock (player.HideoutDoodads)
@@ -321,19 +333,28 @@ static partial class HideoutEditingFeature
                     break;
                 }
         int? row = device is not null ? HideoutCatalog.DoodadRow(device.Hash) : null;
-        if (deviceId != 0 && device is not null && row is int validRow && validRow is >= 0 and <= ushort.MaxValue
-            && IsLeaderboardMapDevice(validRow, device))
+        try
         {
-            await Send(player, InstanceRulesets.HideoutRules((ushort)validRow, deviceId),
-                $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: doodad row {validRow}, entity 0x{deviceId:x}");
-            return;
+            if (deviceId != 0 && device is not null && row is int validRow && validRow is >= 0 and <= ushort.MaxValue
+                && IsLeaderboardMapDevice(validRow, device))
+            {
+                await Send(player, InstanceRulesets.HideoutRules((ushort)validRow, deviceId),
+                    $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: "
+                    + $"doodad row {validRow}, entity 0x{deviceId:x}",
+                    still: StillPresent);
+                return;
+            }
+            if (clearIfNone)
+            {
+                // HideoutDoodads is 0-based; ushort.MaxValue hits the NULL branch in 0x1416981b0
+                // and clears [rdi + 0x18..+0x20] to nullptr instead of binding row 0.
+                await Send(player, InstanceRulesets.HideoutRules(ushort.MaxValue, 0),
+                    $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: "
+                    + "clear leaderboard device binding",
+                    still: StillPresent);
+            }
         }
-        if (clearIfNone)
-        {
-            ushort fallbackRow = row is int r and >= 0 and <= ushort.MaxValue ? (ushort)r : (ushort)0;
-            await Send(player, InstanceRulesets.HideoutRules(fallbackRow, 0),
-                $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: clear leaderboard device binding");
-        }
+        catch (Exception ex) when (IsOutputFailure(player, ex)) { }
     }
 
     /// <summary>Spawns saved custom hideout decorations (placed via C→S 0x59/0x5a) when entering a hideout.</summary>

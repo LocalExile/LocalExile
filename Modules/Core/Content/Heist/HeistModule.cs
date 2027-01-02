@@ -277,6 +277,8 @@ public sealed partial class HeistModule : IModule
 
         GameEvents.PlayerEntered.Add(id, async player =>
         {
+            var area = player.Area;
+            var instance = player.Instance;
             await ShowStandingMarkerPortal(player);
             await HeistEscapeRoute.Show(player);
             if (HeistTables.IsRogueHarbour(player.Layout.Id))
@@ -285,6 +287,20 @@ public sealed partial class HeistModule : IModule
                 await HeistProgress.EnsureRogueUnlocks(player);
                 await HeistProgress.SendState(player, reason: "entered Rogue Harbour");
                 await PlayerOf(player).Send(InstanceHeist.HubVisitors(HubRules, Visitors(player.Seed)), "Heist Harbour visitors");
+            }
+            else if (WaypointCatalog.Areas.IsTown(player.Layout.Hash)
+                || HideoutCatalog.ByArea(player.Layout.Hash) is not null)
+            {
+                bool StillPresent() =>
+                    !player.Closed && !player.LeavingArea && !Program.OutputEnded(player)
+                    && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
+                if (!StillPresent()) return;
+                try
+                {
+                    await Program.Send(player, HeistProgress.BuildStatePacket(player),
+                        "0x027c Heist state (entered town or hideout)", still: StillPresent);
+                }
+                catch (Exception ex) when (IsOutputFailure(player, ex)) { }
             }
         });
 
@@ -368,6 +384,10 @@ public sealed partial class HeistModule : IModule
         GameEvents.Packet(InstanceHeist.SetBlueprintCrewId).Add(id, (player, bytes) =>
             HeistPlanning.HandleSetBlueprintCrew(module, player, bytes));
     }
+
+    static bool IsOutputFailure(Player player, Exception ex) =>
+        ex is OutputWriteFailedException or System.Net.Sockets.SocketException or ObjectDisposedException
+        || Program.OutputEnded(player) && ex is OperationCanceledException or InvalidOperationException;
 
     static uint Argument(Group g) => g.Success && int.TryParse(g.Value, out int v) ? unchecked((uint)v) : 0;
 

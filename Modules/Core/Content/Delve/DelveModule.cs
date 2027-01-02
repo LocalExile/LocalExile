@@ -531,12 +531,14 @@ public sealed partial class DelveModule : IModule
             await VisitMineEncampment(module, player, "/delve");
             return true;
         });
-        // The gauge and the Subterranean Chart read the character's sulphite from it, in the encampment and the mine.
+        // The gauge and Subterranean Chart read sulphite from 0x0228 in Delve areas and hideouts.
         GameEvents.EnterMessages.Add(module.Manifest.Id, player =>
         {
             var modPlayer = PlayerOf(player);
-            if (!modPlayer.AreaId.StartsWith("Delve", StringComparison.Ordinal)) return [];
-            if (modPlayer.AreaId == MineId)
+            bool inDelve = modPlayer.AreaId.StartsWith("Delve", StringComparison.Ordinal);
+            bool inHideout = HideoutCatalog.ByArea(player.Layout.Hash) is not null;
+            if (!inDelve && !inHideout) return [];
+            if (inDelve && modPlayer.AreaId == MineId)
             {
                 byte areaLevel = MineLevel(module, modPlayer);
                 return [
