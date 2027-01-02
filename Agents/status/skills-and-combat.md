@@ -11,6 +11,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Generalized to other fresh non-arrival summons with an emerge clip, excluding falling zombies, clones,
   Misty Reflection, Holy Armament, and instant/animated families.
 - Kinetic Rain uses the orb's idle animation for each live anomaly.
+- On 3.29.3d, Ground Slam's hit range falls to 40% during a Diabolist's five-second Enfeeble and then recovers.
 - Flame Wall displays fire across its damage segment and removes the patches together.
 - Direct Firestorm casts show the initial meteor and its larger impact.
 - The standard self-cast Orb of Storms places its striking centre 12 cells along the cast direction on open ground.
