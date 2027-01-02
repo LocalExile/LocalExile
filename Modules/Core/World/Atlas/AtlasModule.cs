@@ -47,8 +47,9 @@ public sealed class AtlasModule : IModule
         int normal = 0, unique = 0, nightmare = 0;
         foreach (var node in AtlasProgress.Maps)
         {
-            // A unique map has no bonus objective: the client's Unique Maps line counts the completed ones
-            // (Agents/docs/protocol/21-hideouts.md section 4), also those the Standard catch-up completed.
+            // The client does not count a unique map as an Atlas Objective (HasBonusObjective is false): its Unique
+            // Maps line counts the completed ones (Agents/docs/protocol/21-hideouts.md section 4), also those the
+            // Standard catch-up completed.
             if (node.IsUniqueMap)
             {
                 if (completed.Contains(node.Id)) unique++;
