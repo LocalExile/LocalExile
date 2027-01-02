@@ -27,7 +27,8 @@ public static class AtlasProgress
         public bool IsUniqueMap { get; init; }
         /// <summary>A unique map that gives an Atlas passive point: <see cref="IsUniqueMap"/> and its area has the
         /// <c>unique_map</c> tag (the 18 Atlas unique maps; not Cortex or the Distant Memories, whose areas have
-        /// <c>synthesis_area</c> instead). The client's panel counts every completed <see cref="IsUniqueMap"/> node.</summary>
+        /// <c>synthesis_area</c> instead); every <see cref="IsUniqueMap"/> node when the data has no such tag. The client's
+        /// panel counts every completed <see cref="IsUniqueMap"/> node.</summary>
         public bool GivesUniqueMapPoint { get; init; }
         public bool RequiresSpecificItem { get; init; }
         public bool IsNightmareMap { get; init; }
@@ -627,7 +628,7 @@ public static class AtlasProgress
             {
                 IsNormalMap = isNormal,
                 IsUniqueMap = isUnique,
-                GivesUniqueMapPoint = isUnique && n.Areas.Any(i => areaRows[i].UniqueMapTag),
+                GivesUniqueMapPoint = isUnique && (uniqueMapTag < 0 || n.Areas.Any(i => areaRows[i].UniqueMapTag)),
                 RequiresSpecificItem = requiresSpecific,
                 IsNightmareMap = isNightmare,
                 HasBonusObjective = isNormalBonus,
