@@ -894,6 +894,21 @@ public static class ItemMoves
                 if (stash.Place(tab, x, y, single, shapeOf, out reason) is not (var put, null)) throw new InvalidOperationException($"stash tab {tab}: one item into a free place refused: {reason}");
                 return new StashPlacement(put, held, items.SetStackSize(Cursor, held.Id, held.Item.StackSize - 1), null, Merged: false, One: true, Tab: tab);
             }
+            // Never swap an oversized tab stack (above standard cursor/inventory StackLimit) onto the cursor.
+            if (prefShape is { } heldShape)
+            {
+                var existing = stash.Inventory(tab).Items;
+                var overlapping = existing.Where(i =>
+                    shapeOf(i.Item) is { } s &&
+                    x < i.X + s.Width && x + heldShape.Width > i.X &&
+                    y < i.Y + s.Height && y + heldShape.Height > i.Y).ToList();
+                if (overlapping is [var target] && shapeOf(target.Item) is { } targetShape
+                    && target.Item.StackSize > stash.StackLimit(tab, target.Item, targetShape))
+                {
+                    reason = "that stack is larger than the cursor can hold";
+                    return null;
+                }
+            }
             if (stash.Place(tab, x, y, held, shapeOf, out reason) is not var (placed, displaced)) return null;
             stash.SetLastTab(tab);
             if (!ReferenceEquals(items.Remove(Cursor, held.Id), held))
