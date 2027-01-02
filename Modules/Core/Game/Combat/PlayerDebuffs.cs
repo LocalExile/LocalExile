@@ -75,6 +75,7 @@ public static partial class Game
         public double HinderImmuneUntil = double.NegativeInfinity, MaimImmuneUntil = double.NegativeInfinity;
         public double SiphonUntil = double.NegativeInfinity;
         public long Revision;
+        public bool DegenerationDirty;
     }
 
     static readonly Store<Player, PlayerDebuffSet> DebuffsOf = new();
@@ -1228,7 +1229,7 @@ public static partial class Game
             set = DebuffsOf.GetValue(player, static _ => new());
         }
         bool empty;
-        lock (set) empty = set.Active.Count == 0;
+        lock (set) empty = set.Active.Count == 0 && !set.DegenerationDirty;
         if (empty && !selfCurseAura) return;
         bool gluttonyImmune = HasGluttonyAura(player);
         List<PlayerDebuff>? gone = null;
@@ -1831,6 +1832,7 @@ public static partial class Game
     {
         double now = AreaTime(player);
         const int maxAttempts = 4;
+        Span<double> rates = stackalloc double[5];
         for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
             GameArea? area;
@@ -1844,6 +1846,7 @@ public static partial class Game
                 {
                     player.Degens[set] = 0;
                     set.SiphonUntil = double.NegativeInfinity;
+                    set.DegenerationDirty = false;
                     return;
                 }
                 revision = set.Revision;
@@ -1902,6 +1905,7 @@ public static partial class Game
                     if (set.Revision != revision) continue;
                     set.SiphonUntil = siphonUntil;
                     player.Degens[set] = 0;
+                    set.DegenerationDirty = false;
                 }
                 return;
             }
@@ -1912,7 +1916,6 @@ public static partial class Game
             int Get(uint key) => stats.GetValueOrDefault(key);
             var shifted = PlayerDamageTaken.ShiftOverTime(damage, Get);
             var immune = PlayerImmunities(player, stats);
-            Span<double> rates = stackalloc double[5];
             rates.Clear();
             foreach (var (type, range) in shifted.Components)
             {
@@ -1935,9 +1938,12 @@ public static partial class Game
                 set.SiphonUntil = siphonUntil;
                 player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire],
                     rates[(int)DamageType.Cold], rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
+                set.DegenerationDirty = false;
             }
             return;
         }
+        // Contention exhausted optimistic retries: mark dirty so the next PlayerDebuffsTick retries.
+        lock (set) set.DegenerationDirty = true;
     }
 
     /// <summary>GameEvents.PlayerStatSources: the debuffs on the player add their stats.</summary>
