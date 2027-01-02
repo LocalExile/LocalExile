@@ -1307,10 +1307,13 @@ public sealed partial class AccountStash
     /// <summary>The per-cell stack limit for <paramref name="item"/> in <paramref name="tab"/>: the hooked inventory limit
     /// for a normal grid tab, otherwise the catalogue stack size. Must be called outside the stash lock when the item hook
     /// may run.</summary>
-    public int StackLimit(int tab, Item item, PlayerInventories.Shape shape) =>
-        TabType(tab) is byte type && StashRules.IsGrid(type)
-            ? PlayerInventories.EffectiveMaxStack(item, shape)
-            : Math.Max((int)shape.MaxStack, 1);
+    public int StackLimit(int tab, Item item, PlayerInventories.Shape shape)
+    {
+        if (TabType(tab) is not byte type || !StashRules.IsGrid(type)) return Math.Max((int)shape.MaxStack, 1);
+        int limit = PlayerInventories.EffectiveMaxStack(item, shape);
+        if (!GameEvents.StashTabStackLimit.Any) return limit;
+        return GameEvents.WithStashTabStackLimit(this, tab, item, (ushort)Math.Clamp(limit, 1, ushort.MaxValue));
+    }
 
     /// <summary>The item put into a tab at (x, y) (in a slotted tab, its own slot), and the one item it was dropped on
     /// (taken out, for the cursor), or null with the reason: the tab doesn't hold it, outside the grid or more than one
@@ -1354,8 +1357,17 @@ public sealed partial class AccountStash
     public readonly record struct StackLimits(byte TabType, int GridLimit, ushort? SlottedMax);
 
     // Subscribers apply only to normal grid stash tabs; slotted/special tabs keep catalogue limits.
-    StackLimits ResolveStackLimits(byte tabType, Item item, PlayerInventories.Shape shape) =>
-        new(tabType, StashRules.IsGrid(tabType) ? PlayerInventories.EffectiveMaxStack(item, shape) : 0, _rules.MaxStack(tabType, item.TypeHash));
+    StackLimits ResolveStackLimits(int tab, byte tabType, Item item, PlayerInventories.Shape shape)
+    {
+        int gridLimit = 0;
+        if (StashRules.IsGrid(tabType))
+        {
+            gridLimit = PlayerInventories.EffectiveMaxStack(item, shape);
+            if (GameEvents.StashTabStackLimit.Any)
+                gridLimit = GameEvents.WithStashTabStackLimit(this, tab, item, (ushort)Math.Clamp(gridLimit, 1, ushort.MaxValue));
+        }
+        return new(tabType, gridLimit, _rules.MaxStack(tabType, item.TypeHash));
+    }
 
     /// <summary>Resolves stack-limit subscribers and the tab's slot limit outside any transaction or stash lock. Pass the
     /// result to the matching <see cref="AddStacked(int, Item, Func{Item, PlayerInventories.Shape?}, out string, StackLimits)"/>
@@ -1364,7 +1376,7 @@ public sealed partial class AccountStash
     public StackLimits? ResolveStackLimits(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf)
     {
         if (TabType(tab) is not byte tabType || shapeOf(item) is not { } shape) return null;
-        return ResolveStackLimits(tabType, item, shape);
+        return ResolveStackLimits(tab, tabType, item, shape);
     }
 
     /// <summary>
@@ -1377,7 +1389,7 @@ public sealed partial class AccountStash
         int most = int.MaxValue)
     {
         if (TabType(tab) is not byte tabType || shapeOf(held.Item) is not { } shape) return null;
-        return Merge(tab, x, y, held, shapeOf, most, ResolveStackLimits(tabType, held.Item, shape));
+        return Merge(tab, x, y, held, shapeOf, most, ResolveStackLimits(tab, tabType, held.Item, shape));
     }
 
     /// <summary>As <see cref="Merge(int, int, int, InventoryItem, Func{Item, PlayerInventories.Shape?}, int)"/> with stack
@@ -1439,7 +1451,7 @@ public sealed partial class AccountStash
         if (TabType(tab) is not byte prefetchType) { why = "no such tab"; return null; }
         if (shapeOf(item) is not { } shape) { why = "unknown item type"; return null; }
         // Resolve stack-limit subscribers before taking the stash lock: one may read the character's inventory.
-        return AddStacked(tab, item, shapeOf, out why, ResolveStackLimits(prefetchType, item, shape));
+        return AddStacked(tab, item, shapeOf, out why, ResolveStackLimits(tab, prefetchType, item, shape));
     }
 
     /// <summary>As <see cref="AddStacked(int, Item, Func{Item, PlayerInventories.Shape?}, out string)"/> with stack limits
