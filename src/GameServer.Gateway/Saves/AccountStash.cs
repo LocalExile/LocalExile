@@ -1305,15 +1305,14 @@ public sealed partial class AccountStash
                 : Math.Max((int)(slottedMax ?? _rules.MaxStack(t.Saved.Type, item.TypeHash) ?? shape.MaxStack), 1);
 
     /// <summary>The per-cell stack limit for <paramref name="item"/> in <paramref name="tab"/>: the hooked inventory limit
-    /// for a normal grid tab, otherwise the catalogue stack size. Must be called outside the stash lock when the item hook
-    /// may run.</summary>
-    public int StackLimit(int tab, Item item, PlayerInventories.Shape shape)
-    {
-        if (TabType(tab) is not byte type || !StashRules.IsGrid(type)) return Math.Max((int)shape.MaxStack, 1);
-        int limit = PlayerInventories.EffectiveMaxStack(item, shape);
-        if (!GameEvents.StashTabStackLimit.Any) return limit;
-        return GameEvents.WithStashTabStackLimit(this, tab, item, (ushort)Math.Clamp(limit, 1, ushort.MaxValue));
-    }
+    /// for a normal grid tab, otherwise the catalogue stack size. Plain-click pickup and splits use this limit so cursor
+    /// stacks never exceed standard inventory caps even when a tab overrides storage via
+    /// <see cref="GameEvents.StashTabStackLimit"/>. Must be called outside the stash lock when the item hook may
+    /// run.</summary>
+    public int StackLimit(int tab, Item item, PlayerInventories.Shape shape) =>
+        TabType(tab) is byte type && StashRules.IsGrid(type)
+            ? PlayerInventories.EffectiveMaxStack(item, shape)
+            : Math.Max((int)shape.MaxStack, 1);
 
     /// <summary>The item put into a tab at (x, y) (in a slotted tab, its own slot), and the one item it was dropped on
     /// (taken out, for the cursor), or null with the reason: the tab doesn't hold it, outside the grid or more than one
@@ -1357,14 +1356,22 @@ public sealed partial class AccountStash
     public readonly record struct StackLimits(byte TabType, int GridLimit, ushort? SlottedMax);
 
     // Subscribers apply only to normal grid stash tabs; slotted/special tabs keep catalogue limits.
+    // Match PlayerInventories.EffectiveMaxStack invariants: non-stackable, socketed, and FullStack items never exceed
+    // catalogue limits so Completed(...) cannot silently discard excess shards or cards.
     StackLimits ResolveStackLimits(int tab, byte tabType, Item item, PlayerInventories.Shape shape)
     {
+        int catalogue = Math.Max((int)shape.MaxStack, 1);
         int gridLimit = 0;
         if (StashRules.IsGrid(tabType))
         {
             gridLimit = PlayerInventories.EffectiveMaxStack(item, shape);
-            if (GameEvents.StashTabStackLimit.Any)
-                gridLimit = GameEvents.WithStashTabStackLimit(this, tab, item, (ushort)Math.Clamp(gridLimit, 1, ushort.MaxValue));
+            if (catalogue > 1 && !PlayerInventories.HasSocketedGem(item) && item.Components.Contains("Stack")
+                && GameEvents.StashTabStackLimit.Any)
+            {
+                int overrideLimit = GameEvents.WithStashTabStackLimit(
+                    this, tab, item, (ushort)Math.Clamp(gridLimit, 1, ushort.MaxValue));
+                gridLimit = shape.FullStack is not null ? Math.Min(overrideLimit, catalogue) : overrideLimit;
+            }
         }
         return new(tabType, gridLimit, _rules.MaxStack(tabType, item.TypeHash));
     }
@@ -1652,7 +1659,10 @@ public sealed partial class AccountStash
     public byte? TabType(int tab) { lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.Type : null; }
 
     /// <summary>The tab's player-visible name, or null for no such tab.</summary>
-    public string? TabName(int tab) { lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.Name : null; }
+    public string? TabName(int tab)
+    {
+        lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.Name : null;
+    }
 
     /// <summary>Replaces an item in a tab with a changed copy (same id and cell), saved; null when it is not there (currency
     /// used on an item in the stash, e.g. the currency tab's crafting slot).</summary>

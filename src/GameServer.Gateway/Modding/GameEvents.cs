@@ -2318,7 +2318,8 @@ public static class GameEvents
         return Math.Max((ushort)1, limit);
     }
 
-    /// <summary>A grid stash tab's stack limit after <see cref="StashTabStackLimit"/>'s subscribers, at least 1.</summary>
+    /// <summary>A grid stash tab's stack limit after <see cref="StashTabStackLimit"/>'s subscribers,
+    /// at least 1.</summary>
     public static ushort WithStashTabStackLimit(AccountStash stash, int tab, Item item, ushort limit)
     {
         foreach (var subscriber in StashTabStackLimit.Snapshot)
