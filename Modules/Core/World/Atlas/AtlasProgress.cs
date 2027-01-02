@@ -27,8 +27,8 @@ public static class AtlasProgress
         public bool IsUniqueMap { get; init; }
         /// <summary>A unique map that gives an Atlas passive point: <see cref="IsUniqueMap"/> and its area has the
         /// <c>unique_map</c> tag (the 18 Atlas unique maps; not Cortex or the Distant Memories, whose areas have
-        /// <c>synthesis_area</c> instead); every <see cref="IsUniqueMap"/> node when the data has no such tag. The client's
-        /// panel counts every completed <see cref="IsUniqueMap"/> node.</summary>
+        /// <c>synthesis_area</c> instead); every <see cref="IsUniqueMap"/> node when the data has no such tag.
+        /// The client's panel counts every completed <see cref="IsUniqueMap"/> node.</summary>
         public bool GivesUniqueMapPoint { get; init; }
         public bool RequiresSpecificItem { get; init; }
         public bool IsNightmareMap { get; init; }
@@ -514,9 +514,11 @@ public static class AtlasProgress
         if (!ClientTables.Has("AtlasNode") || !ClientTables.Has("WorldAreas"))
             return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal), []);
         int uniqueMapTag = ClientTables.Has("Tags") && ClientTables.Table("WorldAreas").HasColumn("Tags")
-            ? ClientTables.Table("Tags").Where(r => r.Text("Id") == "unique_map").Select(r => r.Index).DefaultIfEmpty(-1).First()
+            ? ClientTables.Table("Tags").Where(r => r.Text("Id") == "unique_map")
+                .Select(r => r.Index).DefaultIfEmpty(-1).First()
             : -1;
-        var areaRows = new List<(string Id, string Name, ushort Hash16, int[] Bosses, int AreaLevel, bool UniqueMapTag)>();
+        var areaRows =
+            new List<(string Id, string Name, ushort Hash16, int[] Bosses, int AreaLevel, bool UniqueMapTag)>();
         var a = ClientTables.Table("WorldAreas");
         foreach (var row in a)
             areaRows.Add((row.Text("Id") ?? "", row.Text("Name") ?? "",
