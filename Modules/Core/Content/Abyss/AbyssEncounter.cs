@@ -53,7 +53,8 @@ public sealed partial class AbyssEncounter
         public List<Piece> Pieces = [];
         public double? StartedAt;
         public Soul? HostSoul;
-        /// <summary>The arm's batch has had the per-soul increase (<see cref="State.SoulIncrease"/>).</summary>
+        /// <summary>This arm has used its one chance at the per-soul increase
+        /// (<see cref="State.SoulIncrease"/>).</summary>
         public bool SoulsScaled;
         /// <summary>When the pit-side piece starts closing: the pit opening + 1 frame [capture 5/5].</summary>
         public double? AdjacentAt;
