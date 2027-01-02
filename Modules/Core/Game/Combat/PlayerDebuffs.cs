@@ -391,13 +391,6 @@ public static partial class Game
         return (count, next);
     }
 
-    static bool ContainsActiveRef(PlayerDebuffSet set, PlayerDebuff target)
-    {
-        for (int i = 0; i < set.Active.Count; i++)
-            if (ReferenceEquals(set.Active[i], target)) return true;
-        return false;
-    }
-
     static PlayerDebuff? FindHeldDebuff(PlayerDebuffSet set, object holder, ushort row)
     {
         for (int i = 0; i < set.Active.Count; i++)
@@ -425,46 +418,52 @@ public static partial class Game
             if (!ReferenceEquals(set.GameArea, player.Area) || set.Active.Count == 0)
                 return [];
             var list = new List<PlayerDebuff>(set.Active.Count);
-            Dictionary<ushort, int>? curseSlot = null;
-            Dictionary<ushort, int>? exposureSlot = null;
-            Dictionary<ushort, int>? groundSlot = null;
             foreach (var d in set.Active)
             {
                 if (d.Until <= now) continue;
-                if (IsPlayerCurseRow(d.Row))
-                {
-                    if ((curseSlot ??= []).TryGetValue(d.Row, out int prevIdx))
-                    {
-                        if (IsStrongerPlayerCurse(d.Row, d, list[prevIdx]))
-                            list[prevIdx] = d;
-                        continue;
-                    }
-                    curseSlot[d.Row] = list.Count;
-                }
-                else if (IsPlayerExposureRow(d.Row))
-                {
-                    if ((exposureSlot ??= []).TryGetValue(d.Row, out int prevIdx))
-                    {
-                        if (IsStrongerPlayerExposure(d, list[prevIdx]))
-                            list[prevIdx] = d;
-                        continue;
-                    }
-                    exposureSlot[d.Row] = list.Count;
-                }
-                else if (IsHostileGroundRow(d.Row))
-                {
-                    if ((groundSlot ??= []).TryGetValue(d.Row, out int prevIdx))
-                    {
-                        if (IsStrongerHostileGround(d.Row, d, list[prevIdx]))
-                            list[prevIdx] = d;
-                        continue;
-                    }
-                    groundSlot[d.Row] = list.Count;
-                }
-                list.Add(d);
+                AddDeduplicatedDebuff(list, d);
             }
             return list;
         }
+    }
+
+    static void AddDeduplicatedDebuff(List<PlayerDebuff> list, PlayerDebuff debuff)
+    {
+        ushort row = debuff.Row;
+        if (IsPlayerCurseRow(row))
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                var prev = list[i];
+                if (prev.Row != row) continue;
+                if (IsStrongerPlayerCurse(row, debuff, prev))
+                    list[i] = debuff;
+                return;
+            }
+        }
+        else if (IsPlayerExposureRow(row))
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                var prev = list[i];
+                if (prev.Row != row) continue;
+                if (IsStrongerPlayerExposure(debuff, prev))
+                    list[i] = debuff;
+                return;
+            }
+        }
+        else if (IsHostileGroundRow(row))
+        {
+            for (int i = 0; i < list.Count; i++)
+            {
+                var prev = list[i];
+                if (prev.Row != row) continue;
+                if (IsStrongerHostileGround(row, debuff, prev))
+                    list[i] = debuff;
+                return;
+            }
+        }
+        list.Add(debuff);
     }
 
     static readonly IReadOnlyDictionary<ushort, KeyValuePair<string, CurseCatalog.Definition>> PlayerCurseRows =
@@ -1072,8 +1071,6 @@ public static partial class Game
                                 if (replaced.Count > 0 || !dominatedExposure)
                                     set.Revision++;
                             }
-                            else if (replaced.Count > 0)
-                                set.Revision++;
                         }
                     }
                 }
@@ -1809,11 +1806,7 @@ public static partial class Game
         lock (set)
         {
             if (!ReferenceEquals(set.GameArea, player.Area)) return null;
-            if (!set.ActiveCurses.TryGetValue(buffRow, out var active)
-                || active.Until <= now
-                || !ContainsActiveRef(set, active))
-                active = StrongestPlayerCurse(set, buffRow, now);
-            return active?.Stats;
+            return StrongestPlayerCurse(set, buffRow, now)?.Stats;
         }
     }
 
@@ -1850,20 +1843,22 @@ public static partial class Game
                     return;
                 }
                 revision = set.Revision;
-                Dictionary<ushort, int>? groundSlot = null;
                 for (int i = 0; i < set.Active.Count; i++)
                 {
                     var active = set.Active[i];
                     if (active.Until <= now) continue;
-                    if (IsHostileGroundRow(active.Row))
+                    if (IsHostileGroundRow(active.Row) && live is not null)
                     {
-                        if ((groundSlot ??= []).TryGetValue(active.Row, out int prevIdx))
+                        bool replacedGround = false;
+                        for (int j = 0; j < live.Count; j++)
                         {
-                            if (IsStrongerHostileGround(active.Row, active, live![prevIdx]))
-                                live[prevIdx] = active;
-                            continue;
+                            if (live[j].Row != active.Row) continue;
+                            if (IsStrongerHostileGround(active.Row, active, live[j]))
+                                live[j] = active;
+                            replacedGround = true;
+                            break;
                         }
-                        groundSlot[active.Row] = live?.Count ?? 0;
+                        if (replacedGround) continue;
                     }
                     (live ??= []).Add(active);
                 }
@@ -1957,44 +1952,10 @@ public static partial class Game
             {
                 if (set.Active.Count > 0 && ReferenceEquals(set.GameArea, player.Area))
                 {
-                    Dictionary<ushort, int>? curseSlot = null;
-                    Dictionary<ushort, int>? exposureSlot = null;
-                    Dictionary<ushort, int>? groundSlot = null;
                     foreach (var debuff in set.Active)
                     {
                         if (debuff.Until <= now) continue;
-                        bool isCurse = IsPlayerCurseRow(debuff.Row);
-                        if (isCurse)
-                        {
-                            if ((curseSlot ??= []).TryGetValue(debuff.Row, out int prevIdx))
-                            {
-                                if (IsStrongerPlayerCurse(debuff.Row, debuff, live![prevIdx]))
-                                    live[prevIdx] = debuff;
-                                continue;
-                            }
-                            curseSlot[debuff.Row] = live?.Count ?? 0;
-                        }
-                        else if (IsPlayerExposureRow(debuff.Row))
-                        {
-                            if ((exposureSlot ??= []).TryGetValue(debuff.Row, out int prevIdx))
-                            {
-                                if (IsStrongerPlayerExposure(debuff, live![prevIdx]))
-                                    live[prevIdx] = debuff;
-                                continue;
-                            }
-                            exposureSlot[debuff.Row] = live?.Count ?? 0;
-                        }
-                        else if (IsHostileGroundRow(debuff.Row))
-                        {
-                            if ((groundSlot ??= []).TryGetValue(debuff.Row, out int prevIdx))
-                            {
-                                if (IsStrongerHostileGround(debuff.Row, debuff, live![prevIdx]))
-                                    live[prevIdx] = debuff;
-                                continue;
-                            }
-                            groundSlot[debuff.Row] = live?.Count ?? 0;
-                        }
-                        (live ??= []).Add(debuff);
+                        AddDeduplicatedDebuff(live ??= [], debuff);
                     }
                 }
             }

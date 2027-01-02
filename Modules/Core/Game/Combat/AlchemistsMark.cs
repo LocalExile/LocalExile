@@ -111,10 +111,7 @@ public static partial class Game
         lock (debuffs)
         {
             if (!ReferenceEquals(debuffs.GameArea, area)) return;
-            if (!debuffs.ActiveCurses.TryGetValue(AlchemistsMarkPlayerRow, out mark)
-                || mark.Until <= now
-                || !ContainsActiveRef(debuffs, mark))
-                mark = StrongestPlayerCurse(debuffs, AlchemistsMarkPlayerRow, now);
+            mark = StrongestPlayerCurse(debuffs, AlchemistsMarkPlayerRow, now);
             if (mark is null) return;
         }
         if (PlayerUnaffectedByCurse(player, victimStats.GetValueOrDefault, AlchemistsMarkPlayerRow)
