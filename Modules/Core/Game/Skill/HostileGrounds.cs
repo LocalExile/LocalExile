@@ -212,7 +212,7 @@ public static partial class Game
         // preserving other sources of the same buff on the player.
         foreach (var (player, holders) in GroundHolders)
         {
-            if (holders.Count == 0 && !player.OnBurningGround && !player.InCausticCloud
+            if (holders.IsEmpty && !player.OnBurningGround && !player.InCausticCloud
                 && !HasGroundContact(player, GroundContactSource.MonsterSkill) && !IsPlayerInHostileSmoke(player)) continue;
             bool wasBurning = player.OnBurningGround;
             player.OnBurningGround = false;
@@ -522,7 +522,8 @@ public static partial class Game
     const double WorldPerCell = 250.0 / 23;
 
     // Per connection: the holder of each buff row the grounds keep on the player (one per row, the strongest ground's).
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player, Dictionary<ushort, object>> GroundHolders = new();
+    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Player,
+        ConcurrentDictionary<ushort, object>> GroundHolders = new();
     static readonly RuleTable<InstanceState, ConcurrentDictionary<uint, MonsterPlacedObjects.Ground>> EncounterGrounds = new();
 
     sealed class HostileGroundResidue(GameArea area)
@@ -728,8 +729,9 @@ public static partial class Game
         WickerBurns.TryGetValue(area, out var wickerBurns);
         EncounterGrounds.TryGetValue(player.Instance, out var shared);
         if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false }) BurningGroundsForTotems.Remove(player);
-        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.Count == 0 && !player.InCausticCloud
-            && wickerBurns is not { IsEmpty: false } && !IsPlayerInHostileSmoke(player) && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
+        if ((grounds is null || grounds.IsEmpty) && shared is not { IsEmpty: false } && holders.IsEmpty
+            && !player.InCausticCloud && wickerBurns is not { IsEmpty: false }
+            && !IsPlayerInHostileSmoke(player) && !HasGroundContact(player, GroundContactSource.MonsterSkill)) return;
         Dictionary<ushort, MonsterPlacedObjects.Ground?> standing = [];
         List<(uint Id, uint Life)>? peerLifeUpdates = null;
         Player[]? moveTargets = null;
@@ -1052,11 +1054,11 @@ public static partial class Game
                 if (existingHolder is not null)
                 {
                     await ReleasePlayerDebuff(player, existingHolder);
-                    holders.Remove(row);
+                    holders.TryRemove(row, out _);
                 }
                 continue;
             }
-            var holder = existingHolder ?? (holders[row] = new object());
+            var holder = existingHolder ?? holders.GetOrAdd(row, static _ => new object());
             // The native vine aura expects a pod actor. These ground patches have no actor to tether to.
             // Keep the holder and both stats server-side, without sending the actor-bound buff.
             await HoldPlayerDebuff(player, holder, row == MercenaryToxicPodBuff ? (ushort)0 : row,
