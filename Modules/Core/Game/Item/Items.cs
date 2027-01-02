@@ -3634,7 +3634,8 @@ public static partial class Game
                 if (FractureRefusalError(player, target.Item) is ushort fractureError)
                     await SendItemError(player, used.Item.TypeHash, use.InventoryId, use.ItemId, fractureError);
             }
-            if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb or CurrencyEffects.TaintedJewellersOrb
+            else if (type?.Id is CurrencyEffects.OrbOfFusing or CurrencyEffects.JewellersOrb
+                    or CurrencyEffects.TaintedJewellersOrb
                 || refusedAction is "reroll_socket_links" or "reroll_socket_numbers"
                     or "heist_weapon_enchant" or "heist_armour_enchant")
             {
@@ -3854,6 +3855,8 @@ public static partial class Game
             : ItemErrorFailedToGenerateMod;
     }
 
+    // Matches AffixCurrencyRefusalError state order; UseItemOn's RefusesUnidentifiedTarget pre-check emits 0x04BC
+    // before state checks.
     public static ushort? FractureRefusalError(Player player, Item target)
     {
         var catalog = ItemsFor(player);

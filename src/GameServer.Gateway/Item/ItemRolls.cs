@@ -868,7 +868,8 @@ public sealed class ItemRolls
     /// <summary>Fracturing Orb: an identified rare item with at least four explicit mods, not corrupted, mirrored,
     /// fractured, unmodifiable or of a class the game cannot fracture, has one random explicit mod fractured. It moves
     /// to the front of the explicits and from then on no currency removes or changes it. The orb does not respect
-    /// metamods. Influenced and synthesised items are refused (ItemErrorCannotFractureSpecialItems, poewiki).</summary>
+    /// metamods. Influenced items are refused (ItemErrorCannotFractureSpecialItems), as are synthesised items
+    /// (ItemErrorCannotApplyToSyntheticItem, poewiki).</summary>
     public Item? Fracture(Item item, Random random)
     {
         if (item.Vestigial || !item.Identified || item.Rarity != ItemRarity.Rare || item.FracturedCount > 0
