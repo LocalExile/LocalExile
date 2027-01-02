@@ -88,10 +88,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   along with the 0x3d presets and 0x3c tree names before 0x21, so login does not announce every saved map. First map
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion
   re-sends 0x1a3 right after 0x1a4 so the Atlas and portal labels update without an area change. Map-device rarity and
-  corruption qualify a separate, one-time passive point and objective count ([21](../docs/protocol/21-hideouts.md)). Unique-map points count
-  only the 18 Atlas unique maps, not Cortex or the Distant Memories (not yet checked in game).
+  corruption qualify a separate, one-time passive point and objective count ([21](../docs/protocol/21-hideouts.md)).
+  Unique-map points count only the 18 Atlas unique maps, not Cortex or the Distant Memories (not yet checked in game).
   Local mod support: appended normal, unique and eligible recipe-backed Atlas nodes can complete through their
-  world areas. The stock masks keep their existing size; saved appended completions are sent as 0x01a4 after
+  world areas; an appended unique node gives a point only when its area has the `unique_map` tag. The stock masks keep their existing size; saved appended completions are sent as 0x01a4 after
   0x01a3. An in-area refresh can repeat a client completion notice for a restored node.
   Atlas passive gold respec (C→S 0x3f gold flag and 0x40 Refund All via Kirac's Atlas Respecialisation), preset
   renaming (C→S 0x2a7 / S→C 0x3c), free resets (0x3d bit 0 / C→S 0x41) and 0x129 → 0x91/0x12a replies are wired.
