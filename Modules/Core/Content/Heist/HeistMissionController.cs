@@ -47,8 +47,12 @@ public sealed class HeistMissionController
         public bool LockdownFinished { get; set; }
         public float LockdownRemaining { get; set; }
         /// <summary>The whole seconds last counted, so the state is saved once per second; the timer itself goes out
-        /// only when the deadline moves (<see cref="Resend"/>).</summary>
+        /// when the countdown starts, a player enters, or the deadline moves (<see cref="Resend"/>).</summary>
         public int LastWholeSecond { get; set; }
+        /// <summary>Kept for compiled mods that read the old name.</summary>
+        [Obsolete("Use LastWholeSecond.")]
+        [System.Text.Json.Serialization.JsonIgnore]
+        public int LastSentTimerSeconds { get => LastWholeSecond; set => LastWholeSecond = value; }
         /// <summary>The time (<see cref="Now"/>) at which the countdown reaches 0. Saved, so a module reload during a
         /// pause keeps the time really left; a save without it is rebuilt from <see cref="LockdownRemaining"/>.
         /// </summary>
@@ -69,8 +73,11 @@ public sealed class HeistMissionController
             AlertLevel = MathF.Round((float)ComputeHeistAlertClamp(AlertLevel, delta), 6);
             if (AlertLevel >= 1f)
             {
+                // The time left goes in before the flag, as a player entering reads them without the gate.
+                LockdownRemaining = float.IsFinite(lockdownDuration) ? MathF.Max(1f, lockdownDuration)
+                    : HeistCrew.BaseLockdownSeconds;
+                LastWholeSecond = (int)MathF.Ceiling(LockdownRemaining);
                 LockdownActive = true;
-                LockdownRemaining = MathF.Max(1f, lockdownDuration);
                 return true;
             }
             return false;
@@ -95,6 +102,17 @@ public sealed class HeistMissionController
             return LockdownActive ? Resend(now) : 0;
         }
 
+        /// <summary>Kept for compiled mods: counts <paramref name="dt"/> off the countdown and moves its deadline with
+        /// it, so a tick resends the timer once the moves add up to a second (<see cref="Drifted"/>).</summary>
+        [Obsolete("The countdown runs against a deadline, which the mission controller's tick advances.")]
+        public int? TickLockdown(float dt)
+        {
+            float before = LockdownRemaining;
+            int? sec = Count(dt);
+            if (LockdownActive && LockdownDeadline is double end) LockdownDeadline = end - (before - LockdownRemaining);
+            return sec;
+        }
+
         /// <summary>Runs the countdown up to the real time <paramref name="now"/> against its deadline, so a slow tick
         /// cannot delay the lockdown; returns updated whole seconds (0 when finished), or null if unchanged.</summary>
         internal int? TickLockdownAt(double now)
@@ -103,15 +121,15 @@ public sealed class HeistMissionController
             double end = Deadline(now);
             int? sec = Count((float)(LockdownRemaining - Math.Max(0, end - now)));
             // From the counted time left, so an override of wave18_heist_lockdown_tick_live (dt: the seconds since the
-            // last tick) still sets the pace; the client is resent the timer once that moves it (Drifted).
+            // last tick, not capped, so a whole Escape pause at once) still sets the pace; the client is resent the
+            // timer once that moves it (Drifted).
             if (LockdownActive) LockdownDeadline = now + LockdownRemaining;
-            // A save from before the timer was tracked counts from the deadline it resumes with.
-            SentDeadline ??= LockdownDeadline;
             return sec;
         }
 
         /// <summary>The deadline as seen at <paramref name="now"/>, never further off than the time left.</summary>
-        double Deadline(double now) => Math.Min(LockdownDeadline ?? double.PositiveInfinity, now + LockdownRemaining);
+        double Deadline(double now) => Math.Min(LockdownDeadline is > 0 and double end ? end : double.PositiveInfinity,
+            now + LockdownRemaining);
 
         /// <summary>Whole seconds, to the nearest, for the client's countdown at <paramref name="now"/>: 0 once the
         /// lockdown is finished, else at least 1 (a zero timer means "Escape the Facility"). A player who enters is not
@@ -119,21 +137,20 @@ public sealed class HeistMissionController
         internal int SecondsLeft(double now) => !LockdownActive || LockdownFinished ? 0
             : Math.Max(1, (int)Math.Round(Deadline(now) - now, MidpointRounding.AwayFromZero));
 
-        /// <summary>Under half a second is left, or the deadline passed while nobody was in the instance, but no tick
-        /// has started the lockdown yet.</summary>
+        /// <summary>Under half a second is left, but no tick has started the lockdown yet.</summary>
         internal bool Overdue(double now) => LockdownActive && !LockdownFinished && Deadline(now) - now < 0.5;
 
         /// <summary>The deadline has moved a second or more from the one the client counts to, which an override of
-        /// wave18_heist_lockdown_tick_live does (or a deadline saved before the machine restarted). A resend leaves
-        /// them at most half a second apart, so it does not repeat at once.</summary>
+        /// wave18_heist_lockdown_tick_live or a mod's TickLockdown does. A resend leaves them
+        /// less than a second apart, so it does not repeat at once.</summary>
         internal bool Drifted => LockdownActive && !LockdownFinished && LockdownDeadline is double end
             && SentDeadline is double sent && Math.Abs(end - sent) >= 1;
 
-        /// <summary>Sends the client the time left to the nearest whole second; returns it, or 0 once finished. The
-        /// time left is set to it, so the client's 00:00 meets the lockdown, except after a drift: rounding up there
-        /// could hold a slow override's countdown, so its time left is kept and 00:00 may be half a second off. Under
-        /// half a second left finishes it, as the client would be shown 1 s; after a drift only a last twentieth of a
-        /// second does, so a slow override is not cut short.</summary>
+        /// <summary>Sets the time left the client is sent, to the nearest whole second; returns it, or 0 once finished.
+        /// The time left is set to it, so the client's 00:00 meets the lockdown, except after a drift: rounding up
+        /// there could hold a slow override's countdown, so its time left is kept and 00:00 may be half a second off.
+        /// Under half a second left finishes it, as the client would be shown 1 s; after a drift only a last twentieth
+        /// of a second does, so a slow override is not cut short.</summary>
         internal int Resend(double now)
         {
             bool drifted = Drifted;
@@ -197,6 +214,7 @@ public sealed class HeistMissionController
 
     // These are private HUD updates. Losing one recipient must not cancel the
     // other wing members' timers or the shared lockdown after the alert commits.
+    // A send queued after the frame's creates fails later, in the area's flush, which handles it itself.
     static async Task Notify(Player p, HeistContractPlan plan, Func<Player, Task> send)
     {
         foreach (var peer in Clients(p, plan))
@@ -240,13 +258,12 @@ public sealed class HeistMissionController
         if (locked is null)
             await HeistWingEncounter.SendPostCreate(p, p.Instance, afterCreates, InstanceHeist.AlertLevel(alert),
                 $"0x0164 Heist alert level {alert:0.00} (wing {plan?.WingIndex.ToString() ?? "entrance"})");
-        // A zero-duration Heist timer tells the HUD to show “Escape the Facility”.
         if (locked is null) return;
-        int seconds;
-        await locked.Gate.WaitAsync();
-        // The lockdown starts at the deadline, within half a second, so the client is not shown 00:01 first.
-        try { double now = Now(); seconds = locked.Overdue(now) ? 0 : locked.SecondsLeft(now); }
-        finally { locked.Gate.Release(); }
+        // Past the deadline the client is shown 00:01 until the runner's next tick starts the lockdown, so no zero
+        // timer ("Escape the Facility") goes out before the lockdown does. Read without the gate, whose wait could
+        // push the send past the frame's queued creates; AddAlert sets the time left before the flag it reads, and
+        // a read racing the finish is corrected by the queued hide.
+        int seconds = locked.SecondsLeft(Now());
         if (p.LeavingArea || p.Closed) return;
         await Timer(p, seconds, afterCreates);
     }
@@ -269,6 +286,7 @@ public sealed class HeistMissionController
             // started by the meter is HeistAlertTriggered (10).
             early = !state.LockdownActive;
             float duration = HeistCrew.Lockdown(player, plan);
+            if (!float.IsFinite(duration)) duration = HeistCrew.BaseLockdownSeconds;
             triggered = state.AddAlert(delta, duration);
             startSeconds = triggered && duration > 0 ? state.Resend(Now()) : 0;
             // Taking the target bypasses the grace period even during an existing countdown.
@@ -289,9 +307,11 @@ public sealed class HeistMissionController
         {
             // Theft starts and cancels the presentation in the same update.
             // An existing countdown only needs cancellation.
-            if (startSeconds > 0) await Timer(peer, startSeconds);
-            if (finished) await Timer(peer, 0);
-            await PlayerOf(peer).Send(packet, $"0x0164 Heist wing {plan.WingIndex} alert level {alert:0.000}");
+            // Queued after the frame's creates, so an entry's queued timer or alert level cannot follow them.
+            if (startSeconds > 0) await Timer(peer, startSeconds, afterCreates: true);
+            if (finished) await Timer(peer, 0, afterCreates: true);
+            await HeistWingEncounter.SendPostCreate(peer, peer.Instance, true, packet,
+                $"0x0164 Heist wing {plan.WingIndex} alert level {alert:0.000}");
             if (triggered || finished) await HeistContractTracker.Refresh(peer, plan);
             if (finished || (int)(before * 4) != (int)(alert * 4)) await HeistAlertModifiers.Apply(peer, plan, state);
         });
@@ -373,7 +393,8 @@ public sealed class HeistMissionController
             // While the Escape menu is open OnTick does not run, so a 00 reached then starts the lockdown on resume.
             double now = Now();
             sec = state.TickLockdownAt(now);
-            bool resend = state.LockdownActive && (chest || state.Drifted);
+            // A countdown no timer was sent for (a save from before it was tracked, or a mod's AddAlert) gets one.
+            bool resend = state.LockdownActive && (chest || state.Drifted || state.SentDeadline is null);
             if (resend && chest) sec = state.CutForChest(now);
             else if (resend) sec = state.Resend(now);
             if (sec is not null) Save(player, plan, state);
@@ -381,11 +402,12 @@ public sealed class HeistMissionController
         }
         finally { state.Gate.Release(); }
         if (sent is not int send) return;
-        if (send == 0) await Lockdown(player, plan);
+        if (send == 0 && LiveAreaPlayer(player, player.Instance) is { } runner) await Lockdown(runner, plan);
         await Notify(player, plan, async peer =>
         {
             if (send == 0) await HeistAlertModifiers.Apply(peer, plan, state);
-            await Timer(peer, send);
+            // Queued after the frame's creates, so an entry's older queued timer cannot follow it.
+            await Timer(peer, send, afterCreates: true);
             if (send == 0) await HeistContractTracker.Refresh(peer, plan);
         });
     }
