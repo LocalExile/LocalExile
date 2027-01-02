@@ -825,31 +825,52 @@ public static class ItemMoves
     /// the one item it was dropped on onto the cursor. Null with the reason (nothing changes).
     /// </summary>
     public sealed record HeldToStashPrefetch(InventoryItem Held, PlayerInventories.Shape? Shape, int Destination,
-        AccountStash.StackLimits? Limits);
+        AccountStash.StackLimits? Limits)
+    {
+        /// <summary>Cursor stack limit for the single item expected to be displaced when ItemStackLimit is active on a
+        /// grid tab.</summary>
+        public AccountStash.DisplacedStackLimit? DisplacedLimit { get; init; }
+    }
 
     /// <summary>Resolves the held cursor item's destination and stack-limit subscribers outside any transaction; pass the
     /// result to <see cref="HeldToStash(AccountStash, PlayerInventories, int, int, int, bool, Func{Item, PlayerInventories.Shape?}, out string, HeldToStashPrefetch?)"/>
-    /// when the caller's own transaction is already open.</summary>
+    /// when the caller's own transaction is already open. Forwards <c>x: -1, y: -1</c> (leaving
+    /// <c>DisplacedLimit</c> null), so when <c>GameEvents.ItemStackLimit.Any</c> is true on a grid tab, passing this
+    /// prefetch to <c>HeldToStash</c> always fails closed on non-merge swaps onto any stack larger than 1.</summary>
     public static HeldToStashPrefetch? PrefetchHeldToStash(AccountStash stash, PlayerInventories items, int tab,
-        Func<Item, PlayerInventories.Shape?> shapeOf)
+        Func<Item, PlayerInventories.Shape?> shapeOf) =>
+        PrefetchHeldToStash(stash, items, tab, -1, -1, shapeOf);
+
+    /// <summary>As the 4-argument <c>PrefetchHeldToStash</c> overload, also resolving the cursor stack limit of the
+    /// single item expected to be displaced at (<paramref name="x"/>, <paramref name="y"/>) outside any
+    /// transaction.</summary>
+    public static HeldToStashPrefetch? PrefetchHeldToStash(AccountStash stash, PlayerInventories items, int tab,
+        int x, int y, Func<Item, PlayerInventories.Shape?> shapeOf)
     {
         var held = items.Items(Cursor).FirstOrDefault();
         if (held is null) return null;
         var shape = shapeOf(held.Item);
         int destination = -1;
         AccountStash.StackLimits? limits = null;
+        AccountStash.DisplacedStackLimit? displacedLimit = null;
         if (shape is not null && tab >= 0 && tab < stash.Count)
         {
             destination = stash.UniqueDestination(tab, held.Item);
             if (destination >= 0) destination = stash.MapDestination(destination, held.Item, shapeOf);
-            if (destination >= 0) limits = stash.ResolveStackLimits(destination, held.Item, shapeOf);
+            if (destination >= 0)
+            {
+                limits = stash.ResolveStackLimits(destination, held.Item, shapeOf);
+                if (destination == tab && x >= 0 && y >= 0)
+                    displacedLimit = stash.ResolveDisplacedStackLimit(destination, x, y, held.Item, shapeOf);
+            }
         }
-        return new(held, shape, destination, limits);
+        return new(held, shape, destination, limits) { DisplacedLimit = displacedLimit };
     }
 
     public static StashPlacement? HeldToStash(AccountStash stash, PlayerInventories items, int tab, int x, int y, bool one,
         Func<Item, PlayerInventories.Shape?> shapeOf, out string why) =>
-        HeldToStash(stash, items, tab, x, y, one, shapeOf, out why, PrefetchHeldToStash(stash, items, tab, shapeOf));
+        HeldToStash(stash, items, tab, x, y, one, shapeOf, out why,
+            PrefetchHeldToStash(stash, items, tab, x, y, shapeOf));
 
     /// <summary>As <see cref="HeldToStash(AccountStash, PlayerInventories, int, int, int, bool, Func{Item, PlayerInventories.Shape?}, out string)"/>
     /// with the cursor item's destination and stack limits prefetched before any transaction.</summary>
@@ -884,8 +905,16 @@ public static class ItemMoves
             if (prefShape is not null && (prefLimits is not { } resolved || tab != prefDestination
                 || resolved.TabType != stash.TabType(tab)))
             { reason = "the item or stash changed"; return null; }
-            if (prefShape is not null && stash.Merge(tab, x, y, held, shapeOf, one ? 1 : int.MaxValue, prefLimits!.Value) is var (stack, moved))
-                return new StashPlacement(stack, held, items.SetStackSize(Cursor, held.Id, held.Item.StackSize - moved), null, Merged: true, One: one, Tab: tab);
+            if (prefShape is not null)
+            {
+                var merged = stash.Merge(tab, x, y, held, shapeOf, one ? 1 : int.MaxValue, prefLimits!.Value,
+                    out bool tabChanged);
+                if (tabChanged) { reason = "the item or stash changed"; return null; }
+                if (merged is var (stack, moved))
+                    return new StashPlacement(stack, held,
+                        items.SetStackSize(Cursor, held.Id, held.Item.StackSize - moved),
+                        null, Merged: true, One: one, Tab: tab);
+            }
             if (one)
             {
                 // Into an empty place only (a slotted tab: its slot), so nothing is swapped out.
@@ -894,7 +923,10 @@ public static class ItemMoves
                 if (stash.Place(tab, x, y, single, shapeOf, out reason) is not (var put, null)) throw new InvalidOperationException($"stash tab {tab}: one item into a free place refused: {reason}");
                 return new StashPlacement(put, held, items.SetStackSize(Cursor, held.Id, held.Item.StackSize - 1), null, Merged: false, One: true, Tab: tab);
             }
-            if (stash.Place(tab, x, y, held, shapeOf, out reason) is not var (placed, displaced)) return null;
+            // Enforce the cursor stack limit inside Place under the stash lock using CellIn/InTheWay.
+            if (stash.Place(tab, x, y, held, shapeOf, out reason, enforceCursorLimit: true,
+                prefetch?.DisplacedLimit) is not var (placed, displaced))
+                return null;
             stash.SetLastTab(tab);
             if (!ReferenceEquals(items.Remove(Cursor, held.Id), held))
                 throw new InvalidOperationException("Stash placement lost the held item during the move.");

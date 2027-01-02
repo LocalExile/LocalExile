@@ -1911,6 +1911,11 @@ public static class GameEvents
     /// connection: every subscriber runs, whatever its leagues. Stacks saved above a lowered limit stay as they are.
     /// It may run while the stash is locked, so a subscriber only computes the limit.</summary>
     public static readonly GameEvent<Func<byte, uint, ushort, ushort>> StashStackLimit = new();
+    /// <summary>Per-tab stack limit override for a grid stash tab (normal, premium, trade, quad): the stash, the tab
+    /// index, the item and the limit so far. A subscriber returns the limit it wants, at most 65,535. A stash belongs
+    /// to an account, not a connection: every subscriber runs, whatever its leagues. Stacks saved above a lowered limit
+    /// stay as they are until split or moved. A subscriber only computes the limit without locking the stash.</summary>
+    public static readonly GameEvent<Func<AccountStash, int, Item, ushort, ushort>> StashTabStackLimit = new();
     /// <summary>A stash tab type's grid: the StashType row and its size so far (<see cref="AccountStash.Types"/>). The
     /// client is sent the grid with the tab (S→C 0xc0), and an item outside it is moved to a normal tab when the stash
     /// loads. Only for tabs without a slot per item type (the Flask and Gem tabs): a slotted tab's slots are cells of its
@@ -2310,6 +2315,16 @@ public static class GameEvents
         foreach (var subscriber in StashStackLimit.Snapshot)
             GameEventOwners.Guard(subscriber.Owner, nameof(StashStackLimit), () =>
                 limit = Math.Max((ushort)1, subscriber.Run(tabType, itemType, limit)));
+        return Math.Max((ushort)1, limit);
+    }
+
+    /// <summary>A grid stash tab's stack limit after <see cref="StashTabStackLimit"/>'s subscribers,
+    /// at least 1.</summary>
+    public static ushort WithStashTabStackLimit(AccountStash stash, int tab, Item item, ushort limit)
+    {
+        foreach (var subscriber in StashTabStackLimit.Snapshot)
+            GameEventOwners.Guard(subscriber.Owner, nameof(StashTabStackLimit), () =>
+                limit = Math.Max((ushort)1, subscriber.Run(stash, tab, item, limit)));
         return Math.Max((ushort)1, limit);
     }
 

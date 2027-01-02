@@ -588,7 +588,7 @@ public static partial class Game
         var items = ItemsOf(player);
         string why = "";
         uint[] consumed = [];
-        var prefetch = ItemMoves.PrefetchHeldToStash(stash, items, tab, ShapeOf);
+        var prefetch = ItemMoves.PrefetchHeldToStash(stash, items, tab, x, y, ShapeOf);
         var done = Saves.Atomically(() =>
         {
             if (items.Items(PlayerInventories.Cursor) is [var held]
