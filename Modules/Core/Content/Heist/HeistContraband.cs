@@ -9,7 +9,7 @@ static class HeistContraband
 {
     static readonly byte[] Bags = [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory, PlayerInventories.Cursor];
 
-    public static void Register(string id)
+    public static void Register(string id, HeistMissionController missions)
     {
         // InstanceGround prepares only new drops, never an item a player carried in and put down.
         GameEvents.GroundItemPreparing.Add(id, (p, item) =>
@@ -27,7 +27,9 @@ static class HeistContraband
             HeistExtraction.SecureTargets(p, run);
             return Settle(p, escape: true);
         });
-        GameEvents.PlayerDied.Add(id, (p, _) => Lose(p));
+        // Retail: the owner's death in a wing in lockdown loses the contraband; before lockdown, or outside a wing,
+        // it drops and can be taken again.
+        GameEvents.PlayerDied.Add(id, (p, _) => Lose(p, HeistExtraction.LockedDownAtDeath(p, missions)));
         GameEvents.PlayerLeaving.Add(id, (p, why) => why == "disconnected" ? Lose(p) : Task.CompletedTask);
         GameEvents.TransferResolved.Add(id, (p, _, result) =>
             result.Ok || p.Closed || Volatile.Read(ref p.PendingCharacterSelectExit) ? Lose(p) : Task.CompletedTask);
@@ -37,9 +39,14 @@ static class HeistContraband
         GameEvents.PlayerEntered.Add(id, p => Settle(p, escape: false, recovery: true));
     }
 
-    static Task Lose(Player p) => p.Instance is not null && HeistTrip.Current(p) is not null ? Settle(p, escape: false) : Task.CompletedTask;
+    static Task Lose(Player p, IReadOnlyList<HeistContractPlan>? lockedDown = null) =>
+        p.Instance is not null && HeistTrip.Current(p) is not null
+            ? Settle(p, escape: false, lockedDown: lockedDown) : Task.CompletedTask;
 
-    static async Task Settle(Player p, bool escape, bool recovery = false)
+    // `lockedDown`: the wings this death loses (HeistExtraction.Forfeit marks the same wings lost). Their claimed
+    // targets and the unclaimed contraband vanish; another wing's target falls with its claim.
+    static async Task Settle(Player p, bool escape, bool recovery = false,
+        IReadOnlyList<HeistContractPlan>? lockedDown = null)
     {
         var items = ItemsOf(p);
         if (!items.AnyOwnedItem(static item => item.Stolen)) return;
@@ -70,10 +77,13 @@ static class HeistContraband
             var (x, y) = p.Walk.Position(AreaTime(p));
             foreach (var (_, it) in changed)
             {
-                // A target not yet secured falls with the rest and keeps its claim, so picking it up again
-                // still counts for extraction. A quest target is its owner's alone, so it is not dropped for the area.
+                // Unless this death loses its wing, a target not yet secured falls with the rest and keeps its
+                // claim, so picking it up again still counts for extraction. A quest target is its owner's alone, so
+                // it is not dropped for the area.
                 if (it.Item.Reservation is { } claim
                     && (HeistExtraction.RestoreSecuredChoice(p, claim) || QuestFlagsOf(p, it.Item) is not null)) continue;
+                if (lockedDown is { Count: > 0 } && (it.Item.Reservation is not { } owned
+                    || lockedDown.Any(w => HeistExtraction.Claims(p, w, owned)))) continue;
                 var ground = new WorldItemObject(x, y, it.Item) { PlayerDropped = true };
                 uint id = p.Instance.Ground.Redrop(ground, p, shared: true, allocation: null);
                 var create = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(WorldItemObject.MetadataPath),
