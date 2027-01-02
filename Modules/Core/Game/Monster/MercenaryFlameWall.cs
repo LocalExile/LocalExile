@@ -265,6 +265,7 @@ public static partial class Game
             }
             if (!changed) continue;
             MarkPlayerStats(player, PlayerStatStep.Sources);
+            ReconcileActiveHostileGrounds(player, set, AreaTime(player));
             RefreshDebuffDegenerationLocked(player, set);
         }
         MercenaryWallContacts.Clear();

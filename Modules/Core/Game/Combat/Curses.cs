@@ -1068,6 +1068,7 @@ public static partial class Game
                     set.Active.RemoveAt(i);
                     removed = true;
                 }
+            if (removed) set.Revision++;
         }
         return removed;
     }
@@ -1109,6 +1110,7 @@ public static partial class Game
                             set.Active.RemoveAt(i);
                             changed = true;
                         }
+                    if (changed) set.Revision++;
                 }
             }
         }
@@ -1163,6 +1165,7 @@ public static partial class Game
                 if (oldIndex >= 0) set.Active.RemoveAt(oldIndex);
                 set.Active.Add(new(instance, definition.Buff, player.Id, values, double.PositiveInfinity,
                     new SelfCurseAura(skill, curse, factor)) { EndsOnDeath = true });
+                set.Revision++;
                 changed = true;
             }
         }

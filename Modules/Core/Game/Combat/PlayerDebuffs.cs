@@ -425,6 +425,8 @@ public static partial class Game
                 return [];
             var list = new List<PlayerDebuff>(set.Active.Count);
             Dictionary<ushort, int>? curseSlot = null;
+            Dictionary<ushort, int>? exposureSlot = null;
+            Dictionary<ushort, int>? groundSlot = null;
             foreach (var d in set.Active)
             {
                 if (d.Until <= now) continue;
@@ -440,15 +442,23 @@ public static partial class Game
                 }
                 else if (IsPlayerExposureRow(d.Row))
                 {
-                    set.ActiveExposures.TryGetValue(d.Row, out var active);
-                    if (active is null || active.Until <= now) active = StrongestPlayerExposure(set, d.Row, now);
-                    if (!ReferenceEquals(d, active)) continue;
+                    if ((exposureSlot ??= []).TryGetValue(d.Row, out int prevIdx))
+                    {
+                        if (IsStrongerPlayerExposure(d, list[prevIdx]))
+                            list[prevIdx] = d;
+                        continue;
+                    }
+                    exposureSlot[d.Row] = list.Count;
                 }
                 else if (IsHostileGroundRow(d.Row))
                 {
-                    set.ActiveGrounds.TryGetValue(d.Row, out var active);
-                    if (active is null || active.Until <= now) active = StrongestHostileGround(set, d.Row, now);
-                    if (!ReferenceEquals(d, active)) continue;
+                    if ((groundSlot ??= []).TryGetValue(d.Row, out int prevIdx))
+                    {
+                        if (IsStrongerHostileGround(d.Row, d, list[prevIdx]))
+                            list[prevIdx] = d;
+                        continue;
+                    }
+                    groundSlot[d.Row] = list.Count;
                 }
                 list.Add(d);
             }
@@ -1512,26 +1522,31 @@ public static partial class Game
         }
     }
 
+    static int HostileGroundStrength(ushort row, PlayerDebuff d) => row switch
+    {
+        BurningGroundBuff => d.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute),
+        ChilledGroundBuff => d.Stats.GetValueOrDefault(Stat.ActionSpeedMinusPctFromChill),
+        ShockedGroundBuff => d.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock),
+        _ => 0,
+    };
+
+    static bool IsStrongerHostileGround(ushort row, PlayerDebuff candidate, PlayerDebuff current)
+    {
+        int candidateStrength = HostileGroundStrength(row, candidate);
+        int currentStrength = HostileGroundStrength(row, current);
+        return candidateStrength != currentStrength
+            ? candidateStrength > currentStrength
+            : candidate.Until > current.Until;
+    }
+
     static PlayerDebuff? StrongestHostileGround(PlayerDebuffSet set, ushort row, double now)
     {
         PlayerDebuff? best = null;
-        int bestStrength = -1;
         for (int i = 0; i < set.Active.Count; i++)
         {
             var d = set.Active[i];
             if (d.Row != row || d.Until <= now) continue;
-            int strength = row switch
-            {
-                BurningGroundBuff => d.Stats.GetValueOrDefault(Stat.BaseFireDamageTakenPerMinute),
-                ChilledGroundBuff => d.Stats.GetValueOrDefault(Stat.ActionSpeedMinusPctFromChill),
-                ShockedGroundBuff => d.Stats.GetValueOrDefault(Stat.BaseDamageTakenPlusPctFromShock),
-                _ => 0,
-            };
-            if (best is null || strength > bestStrength || strength == bestStrength && d.Until > best.Until)
-            {
-                best = d;
-                bestStrength = strength;
-            }
+            if (best is null || IsStrongerHostileGround(row, d, best)) best = d;
         }
         return best;
     }
@@ -1744,20 +1759,23 @@ public static partial class Game
         }
     }
 
+    static bool IsStrongerPlayerExposure(PlayerDebuff candidate, PlayerDebuff current)
+    {
+        long candidateStrength = ExposureStrength(candidate);
+        long currentStrength = ExposureStrength(current);
+        return candidateStrength != currentStrength
+            ? candidateStrength > currentStrength
+            : candidate.Until > current.Until;
+    }
+
     static PlayerDebuff? StrongestPlayerExposure(PlayerDebuffSet set, ushort row, double now)
     {
         PlayerDebuff? best = null;
-        long bestStrength = -1;
         for (int i = 0; i < set.Active.Count; i++)
         {
             var d = set.Active[i];
             if (d.Row != row || d.Until <= now) continue;
-            long strength = ExposureStrength(d);
-            if (best is null || strength > bestStrength || strength == bestStrength && d.Until > best.Until)
-            {
-                best = d;
-                bestStrength = strength;
-            }
+            if (best is null || IsStrongerPlayerExposure(d, best)) best = d;
         }
         return best;
     }
@@ -1786,12 +1804,16 @@ public static partial class Game
     internal static IReadOnlyDictionary<uint, int>? ActivePlayerCurseStats(Player player, ushort buffRow)
     {
         if (!DebuffsOf.TryGetValue(player, out var set)) return null;
+        double now = AreaTime(player);
         lock (set)
-            return ReferenceEquals(set.GameArea, player.Area)
-                && set.ActiveCurses.TryGetValue(buffRow, out var active)
-                && active.Until > AreaTime(player)
-                && ContainsActiveRef(set, active)
-                ? active.Stats : null;
+        {
+            if (!ReferenceEquals(set.GameArea, player.Area)) return null;
+            if (!set.ActiveCurses.TryGetValue(buffRow, out var active)
+                || active.Until <= now
+                || !ContainsActiveRef(set, active))
+                active = StrongestPlayerCurse(set, buffRow, now);
+            return active?.Stats;
+        }
     }
 
     static readonly (DamageType Type, uint Stat)[] DebuffDegenStats =
@@ -1822,20 +1844,23 @@ public static partial class Game
                 {
                     player.Degens[set] = 0;
                     set.SiphonUntil = double.NegativeInfinity;
-                    set.Revision++;
                     return;
                 }
                 revision = set.Revision;
+                Dictionary<ushort, int>? groundSlot = null;
                 for (int i = 0; i < set.Active.Count; i++)
                 {
                     var active = set.Active[i];
                     if (active.Until <= now) continue;
                     if (IsHostileGroundRow(active.Row))
                     {
-                        set.ActiveGrounds.TryGetValue(active.Row, out var winner);
-                        if (winner is null || winner.Until <= now)
-                            winner = StrongestHostileGround(set, active.Row, now);
-                        if (!ReferenceEquals(active, winner)) continue;
+                        if ((groundSlot ??= []).TryGetValue(active.Row, out int prevIdx))
+                        {
+                            if (IsStrongerHostileGround(active.Row, active, live![prevIdx]))
+                                live[prevIdx] = active;
+                            continue;
+                        }
+                        groundSlot[active.Row] = live?.Count ?? 0;
                     }
                     (live ??= []).Add(active);
                 }
@@ -1877,7 +1902,6 @@ public static partial class Game
                     if (set.Revision != revision) continue;
                     set.SiphonUntil = siphonUntil;
                     player.Degens[set] = 0;
-                    set.Revision++;
                 }
                 return;
             }
@@ -1911,7 +1935,6 @@ public static partial class Game
                 set.SiphonUntil = siphonUntil;
                 player.Degens.Set(set, rates[(int)DamageType.Physical], rates[(int)DamageType.Fire],
                     rates[(int)DamageType.Cold], rates[(int)DamageType.Lightning], rates[(int)DamageType.Chaos]);
-                set.Revision++;
             }
             return;
         }
@@ -1929,6 +1952,8 @@ public static partial class Game
                 if (set.Active.Count > 0 && ReferenceEquals(set.GameArea, player.Area))
                 {
                     Dictionary<ushort, int>? curseSlot = null;
+                    Dictionary<ushort, int>? exposureSlot = null;
+                    Dictionary<ushort, int>? groundSlot = null;
                     foreach (var debuff in set.Active)
                     {
                         if (debuff.Until <= now) continue;
@@ -1943,19 +1968,25 @@ public static partial class Game
                             }
                             curseSlot[debuff.Row] = live?.Count ?? 0;
                         }
-                        if (!isCurse && IsPlayerExposureRow(debuff.Row))
+                        else if (IsPlayerExposureRow(debuff.Row))
                         {
-                            set.ActiveExposures.TryGetValue(debuff.Row, out var activeExposure);
-                            if (activeExposure is null || activeExposure.Until <= now)
-                                activeExposure = StrongestPlayerExposure(set, debuff.Row, now);
-                            if (!ReferenceEquals(debuff, activeExposure)) continue;
+                            if ((exposureSlot ??= []).TryGetValue(debuff.Row, out int prevIdx))
+                            {
+                                if (IsStrongerPlayerExposure(debuff, live![prevIdx]))
+                                    live[prevIdx] = debuff;
+                                continue;
+                            }
+                            exposureSlot[debuff.Row] = live?.Count ?? 0;
                         }
-                        if (!isCurse && IsHostileGroundRow(debuff.Row))
+                        else if (IsHostileGroundRow(debuff.Row))
                         {
-                            set.ActiveGrounds.TryGetValue(debuff.Row, out var activeGround);
-                            if (activeGround is null || activeGround.Until <= now)
-                                activeGround = StrongestHostileGround(set, debuff.Row, now);
-                            if (!ReferenceEquals(debuff, activeGround)) continue;
+                            if ((groundSlot ??= []).TryGetValue(debuff.Row, out int prevIdx))
+                            {
+                                if (IsStrongerHostileGround(debuff.Row, debuff, live![prevIdx]))
+                                    live[prevIdx] = debuff;
+                                continue;
+                            }
+                            groundSlot[debuff.Row] = live?.Count ?? 0;
                         }
                         (live ??= []).Add(debuff);
                     }
