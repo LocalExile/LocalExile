@@ -158,6 +158,8 @@ static partial class HideoutEditingFeature
     {
         var inUseHashes = new List<uint>();
         if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
+        var area = player.Area;
+        var instance = player.Instance;
         // Keep only Gateway data with the area's objects, so a module reload cannot lose the id-to-save-key map.
         var areaDecorations = DecorationsOf(player);
         KeyValuePair<uint, HideoutCatalog.Doodad>[] snapshot;
@@ -179,7 +181,7 @@ static partial class HideoutEditingFeature
             if (inUseHashes.Count > 0)
                 await SendInUseDecorations(player, inUse: true, inUseHashes);
         }
-        await SyncHideoutRulesBinding(player, clearIfNone: true);
+        await SyncHideoutRulesBinding(player, clearIfNone: true, area, instance);
         await SyncHideoutMusic(player);
     }
 
@@ -311,15 +313,15 @@ static partial class HideoutEditingFeature
         ex is OutputWriteFailedException or System.Net.Sockets.SocketException or ObjectDisposedException
         || Program.OutputEnded(player) && ex is OperationCanceledException or InvalidOperationException;
 
-    static async Task SyncHideoutRulesBinding(Player player, bool clearIfNone = false)
+    static async Task SyncHideoutRulesBinding(Player player, bool clearIfNone = false,
+        GameArea? area = null, InstanceState? instance = null)
     {
-        if (HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
-        var area = player.Area;
-        var instance = player.Instance;
+        area ??= player.Area;
+        instance ??= player.Instance;
         bool StillPresent() =>
             !player.Closed && !player.LeavingArea && !Program.OutputEnded(player)
             && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
-        if (!StillPresent()) return;
+        if (!StillPresent() || HideoutCatalog.ByArea(player.Layout.Hash) is null) return;
         uint deviceId = 0;
         HideoutCatalog.Doodad? device = null;
         lock (player.HideoutDoodads)
@@ -344,8 +346,7 @@ static partial class HideoutEditingFeature
             }
             if (clearIfNone)
             {
-                ushort fallbackRow = row is int r and >= 0 and <= ushort.MaxValue ? (ushort)r : (ushort)0;
-                await Send(player, InstanceRulesets.HideoutRules(fallbackRow, 0),
+                await Send(player, InstanceRulesets.HideoutRules(0, 0),
                     $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: "
                     + "clear leaderboard device binding",
                     still: StillPresent);

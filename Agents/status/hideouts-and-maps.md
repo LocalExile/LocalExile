@@ -202,7 +202,7 @@ Part of [Status](../Status.md); what to build next in this area is in
 
 - Delve_Main embeds Hub/Azurite1_Q and real nodes. Dormant defenders still count. The Blood Altar uses native gates,
   sealing and species-gated recipes. Closing it clears manual beast choices. Full live verification is pending.
-- World/hideout hydration, 0x008f header/shuffle, HideoutRules 17, wake keys, Brequel 0x2eb4 (live check pending).
+- World/hideout hydration, 0x008f header/shuffle, wake keys, Brequel 0x2eb4 (live check pending).
 - Enter sync sends 0x02c9 HideoutRules 17 (hideouts), 0x0228 DelveData (Delve/hideouts),
   and 0x027c HeistState (Rogue Harbour/towns/hideouts).
 - Legion alert, Betrayal board and Ultimatum HUD state sync ([encounters](../docs/game/league-encounters.md)).
