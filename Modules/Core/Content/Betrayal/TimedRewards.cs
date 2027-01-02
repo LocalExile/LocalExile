@@ -370,8 +370,10 @@ public sealed partial class BetrayalEncounter
                 {
                     { Identified: false } => 1212, // ItemErrorTargetNotIdentified
                     _ when slot.Item.Sockets.Any(s => s.Gem != null) => 1230, // ItemErrorSocketsNotEmpty
-                    _ when ItemsFor(player).ByHash(orb.Item.TypeHash)?.Id == CurrencyEffects.FracturingOrb
-                        && (slot.Item.FracturedCount > 0 || slot.Item.Influences != ItemInfluence.None) => 4565,
+                    _ when ItemsFor(player).ByHash(orb.Item.TypeHash) is { } orbType
+                        && (orbType.Id == CurrencyEffects.FracturingOrb
+                            || ItemsFor(player).CurrencyAction(orbType) == "fracture_random_mod")
+                        && FractureRefusalError(player, slot.Item) is ushort fractureError => fractureError,
                     _ => 5262, // ItemErrorCraftingGenericFailure
                 });
                 await Send(player, InstanceProtocol.FailedToApplyCurrencyMessage(error), "0x0018 safehouse currency refused");

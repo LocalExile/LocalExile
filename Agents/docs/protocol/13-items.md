@@ -1254,7 +1254,9 @@ The client is told through the magic properties' u8 `+0x7a` (the byte right afte
 the fractured explicit count, the first explicits being the fractured ones. Verified live: those mods show fractured.
 Tried first and wrong: the Mods component's flag bit 4 with a u8 after the flags shifted the item (it showed magic).
 
-Influenced and synthesised items are refused (§2f). Veiled modifiers are not modelled.
+Influenced and synthesised items are refused (§2f). Veiled modifiers are not modelled. Refused uses send
+S→C 0x0018 + 0x0263 with the matching ClientStrings error (`0x04D4` not rare, `0x1457` fewer than four explicits,
+`0x11D5` influenced or fractured, `0x11D0` synthesised, `0x04F2`/`0x1902` base).
 See [the game rules](../re/fracturing-mirror-mechanics.md).
 
 ### Mirror of Kalandra (2026-10-21, verified live; rules rechecked 2026-12-17)

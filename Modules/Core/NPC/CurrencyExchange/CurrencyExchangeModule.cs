@@ -189,7 +189,7 @@ public sealed class CurrencyExchangeModule : IModule
         ["Metadata/Items/Currency/CurrencyRerollMapType"] = 0.2,              // Orb of Horizons
         ["Metadata/Items/Currency/CurrencyUpgradeMapTier"] = 2.0,             // Harbinger's Orb
         ["Metadata/Items/Currency/CurrencyRerollUnique"] = 12.0,              // Ancient Orb
-        ["Metadata/Items/Currency/CurrencyFractureOrb"] = 600.0,              // Fracturing Orb
+        ["Metadata/Items/Currency/CurrencyFractureRare"] = 600.0,             // Fracturing Orb
         ["Metadata/Items/Currency/CurrencyVeiledOrb"] = 800.0,                // Veiled Orb
         ["Metadata/Items/Currency/CurrencyRerollDefences"] = 50.0,            // Sacred Orb
         ["Metadata/Items/Currency/CurrencyConflictOrb"] = 80.0,               // Orb of Conflict
