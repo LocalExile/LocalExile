@@ -128,10 +128,14 @@ public static class BestiaryAltar
     /// <summary>Per-connection keys in <see cref="InstanceState.ContentState"/> so the one-time 0x21b sync and sent
     /// beast ids survive module hot-reloads without pinning the module ALC or duplicating the client's beast
     /// list.</summary>
+    const string SyncedTrackedMarker = "2";
     static string SyncKey(Player player) => $"Bestiary/Synced/{player.VitalsSessionId:N}";
     static string SentBeastsKey(Player player) => $"Bestiary/SentBeasts/{player.VitalsSessionId:N}";
     static bool IsSynced(Player player) => player.Instance?.ContentState.ContainsKey(SyncKey(player)) == true;
-    static bool MarkSynced(Player player) => player.Instance?.ContentState.TryAdd(SyncKey(player), "1") == true;
+    static bool IsSyncedTracked(Player player) =>
+        player.Instance?.ContentState.TryGetValue(SyncKey(player), out string? v) == true && v == SyncedTrackedMarker;
+    static bool MarkSynced(Player player) =>
+        player.Instance?.ContentState.TryAdd(SyncKey(player), SyncedTrackedMarker) == true;
     static bool IsSyncGeneration(int gen) => !unloaded && Volatile.Read(ref syncGeneration) == gen;
     static SemaphoreSlim SyncGateFor(Player player) => SyncGates.GetValue(player, static _ => new(1, 1));
 
@@ -687,12 +691,13 @@ public static class BestiaryAltar
         {
             if (!IsSyncGeneration(gen) || !Current(player)) return;
             bool synced = IsSynced(player);
+            bool tracked = IsSyncedTracked(player);
             var sentBeasts = LoadSentBeasts(player);
             if (!synced && sentBeasts.Count == 0) return;
             var stored = BestiaryCaptures.Load(WorldOf(PlayerOf(player)).AccountData);
             var storedIds = stored.Select(b => b.Id).ToHashSet();
             var removed = sentBeasts.Where(id => !storedIds.Contains(id)).ToList();
-            List<BestiaryCaptures.Beast> missing = synced ? [.. stored.Where(b => !sentBeasts.Contains(b.Id))] : [];
+            List<BestiaryCaptures.Beast> missing = tracked ? [.. stored.Where(b => !sentBeasts.Contains(b.Id))] : [];
             if (removed.Count == 0 && missing.Count == 0) return;
             if (removed.Count > 0)
             {
