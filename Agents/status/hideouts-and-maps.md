@@ -369,6 +369,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   The rogue walks to the job, plays its HeistLockPick-action skill under the client's progress bar, and a hit sets
   the job back 2 s. A room's job walls (Demolition, Brute Force, Engineering bridge) block their model's Hull until
   the job is done. Chests raise the alert by HeistChests.Weight as the client previews it.
+  The lockdown countdown starts from an ESTIMATED 22 s base ([21](../docs/protocol/21-hideouts.md)).
   The escape route ladder shows its minimap icon. The harbour mission portal plays its opening and closing animation
   and can be re-entered; a Rogue's Marker portal closes once used.
   Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
