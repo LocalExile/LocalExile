@@ -67,11 +67,6 @@ public sealed class HarvestCrafting
         Rancour = "Metadata/Items/Currency/HarvestSeedFaridun",
         FacetorsLensId = "Metadata/Items/Currency/CurrencyAddGemExperience";
 
-    static readonly string[] Metamods =
-    [
-        "item_generation_cannot_change_prefixes", "item_generation_cannot_change_suffixes",
-        "item_generation_cannot_roll_attack_affixes", "item_generation_cannot_roll_caster_affixes",
-    ];
 
     static readonly ItemInfluence[] ClassicInfluences =
     [
@@ -374,53 +369,79 @@ public sealed class HarvestCrafting
     }
 
     // 3.29.3c 0x141d5bb00: Normal, Magic or Rare influenced item in the allowed equipment classes, non-synthesised,
-    // non-fractured, no Eldritch implicits, no metamods, no socketed gems. Keeps the same number of classic influences
-    // with a different influence set and reforges modifiers for its rarity.
+    // non-fractured, no Eldritch implicits, no socketed gems. Keeps the same number of classic influences with a
+    // different influence set and reforges modifiers for its rarity. Harvest reforges respect metamods (poewiki),
+    // but a locked side that carries an influence mod cannot keep it while the item's influences change.
     Item? ApplyRerollInfluenceType(Recipe recipe, Item item, Random rng)
     {
         var catalog = _catalog;
         var rolls = _rolls;
-        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial || !item.Identified || item.Rarity == ItemRarity.Unique ||
-            item.Synthesised || item.FracturedCount > 0 || HasSocketedGems(item) ||
-            (item.Influences & ~AllClassicInfluences) != ItemInfluence.None ||
-            !_items.Modifiable(item) || _items.HasExplicitStat(item, Metamods) || rolls.HasEldritchImplicit(item) ||
-            catalog.ByHash(item.TypeHash) is not { } type || !recipe.AllowedClasses.Contains(type.Class))
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || item.Vestigial
+            || !item.Identified || item.Rarity == ItemRarity.Unique
+            || item.Synthesised || item.FracturedCount > 0 || HasSocketedGems(item)
+            || (item.Influences & ~AllClassicInfluences) != ItemInfluence.None
+            || !_items.Modifiable(item) || rolls.HasEldritchImplicit(item)
+            || catalog.ByHash(item.TypeHash) is not { } type || !recipe.AllowedClasses.Contains(type.Class))
             return null;
         ItemInfluence current = item.Influences & AllClassicInfluences;
         int count = BitOperations.PopCount((uint)current);
         if (count <= 0 || count >= ClassicInfluences.Length) return null;
+        var rules = new MetacraftRules(item, catalog.Mods);
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (mod.Section != ModSection.Explicit || !rules.Protected(i)
+                || catalog.Mods.ByHash(mod.Hash) is not { } m) continue;
+            if (m.Domain == type.ModDomain && m.WeightFor(type.Tags) == 0) return null;
+        }
         ItemInfluence next = PickDifferentInfluences(current, count, rng);
         var updated = item with { Influences = next };
         if (item.Rarity == ItemRarity.Normal)
             return ItemRolls.ClearForesee(updated with { Identified = true });
         if (rolls.Pool(type, updated).Count == 0) return null;
-        return ItemRolls.ClearForesee(rolls.Roll(updated, item.Rarity, rng) with { Identified = true });
+        return ItemRolls.ClearForesee(
+            rolls.Roll(updated, item.Rarity, rng, respectMetamods: true) with { Identified = true });
     }
 
-    // 3.29.3c 0x141d5e030: Rare identified influenced item with item level >= 68, modifiable, no metamods, no socketed gems.
+    // 3.29.3c 0x141d5e030: Rare identified influenced item with item level >= 68, modifiable, no socketed gems.
     // Reforges as Rare guaranteeing at least one influence-only affix matching the item's influence(s).
+    // Harvest reforges respect metamods (poewiki): protected affixes stay, so the guaranteed influence mod must be
+    // allowed by metacraft rules and fit on a side with room without colliding with retained affixes.
     Item? ApplyReforgeInfluence(Item item, Random rng)
     {
         var catalog = _catalog;
         var rolls = _rolls;
-        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Identified || item.Rarity != ItemRarity.Rare ||
-            item.ItemLevel < 68 || (item.Influences & AllClassicInfluences) == ItemInfluence.None ||
-            HasSocketedGems(item) || !_items.Modifiable(item) || _items.HasExplicitStat(item, Metamods) ||
-            catalog.ByHash(item.TypeHash) is not { } type)
+        if (ItemModStats.IsLockedByCorruption(item, catalog.Mods) || item.Mirrored || !item.Identified
+            || item.Rarity != ItemRarity.Rare || item.ItemLevel < 68
+            || (item.Influences & AllClassicInfluences) == ItemInfluence.None
+            || HasSocketedGems(item) || !_items.Modifiable(item)
+            || catalog.ByHash(item.TypeHash) is not { } type)
             return null;
-        var fractured = item.FracturedIndexes().Select(i => catalog.Mods.ByHash(item.Mods[i].Hash))
-            .OfType<ModCatalog.Mod>().ToList();
+        var rules = new MetacraftRules(item, catalog.Mods);
         var (maxPrefix, maxSuffix) = rolls.RareMaxAffixes(item);
-        int fracturedPrefixes = fractured.Count(m => m.GenerationType == ItemRolls.Prefix);
-        int fracturedSuffixes = fractured.Count(m => m.GenerationType == ItemRolls.Suffix);
+        int prefixesBlocked = 0, suffixesBlocked = 0;
+        var retained = new List<ModCatalog.Mod>();
+        for (int i = 0; i < item.Mods.Count; i++)
+        {
+            var mod = item.Mods[i];
+            if (mod.Section != ModSection.Explicit || !rules.Protected(i)
+                || catalog.Mods.ByHash(mod.Hash) is not { } m) continue;
+            retained.Add(m);
+            if (m.GenerationType == ItemRolls.Prefix) prefixesBlocked++;
+            else if (m.GenerationType == ItemRolls.Suffix) suffixesBlocked++;
+        }
         var influencePool = rolls.Pool(type, item)
-            .Where(p => p.Mod.WeightFor(type.Tags) == 0 &&
-                (p.Mod.GenerationType == ItemRolls.Prefix ? fracturedPrefixes < maxPrefix : fracturedSuffixes < maxSuffix) &&
-                !fractured.Any(f => f.Hash == p.Mod.Hash || f.Families.Intersect(p.Mod.Families).Any()))
+            .Where(p => p.Mod.WeightFor(type.Tags) == 0 && rules.Allows(p.Mod)
+                && (p.Mod.GenerationType == ItemRolls.Prefix
+                    ? prefixesBlocked < maxPrefix
+                    : suffixesBlocked < maxSuffix)
+                && !retained.Any(f => f.Hash == p.Mod.Hash || f.Families.Intersect(p.Mod.Families).Any()))
             .ToList();
         if (influencePool.Count == 0) return null;
         var guaranteed = PickWeighted(influencePool, rng);
-        return ItemRolls.ClearForesee(rolls.Roll(item, ItemRarity.Rare, rng, guaranteed: guaranteed) with { Identified = true });
+        return ItemRolls.ClearForesee(
+            rolls.Roll(item, ItemRarity.Rare, rng, guaranteed: guaranteed, respectMetamods: true)
+                with { Identified = true });
     }
 
     // 3.29.3c 0x141d5f880: Rare Corrupted Identified map -> freshly rolled Rare Corrupted map of the same tier.
