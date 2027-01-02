@@ -1412,6 +1412,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Projectile supports and Iron Will also link to Summon Skeletons whose mage stat turns some of the
   skeletons into Skeletal Mages (the link holds for the whole cast).
   Code: `GemSupports.Rules.cs`, `GemSupports.cs`.
+- A random support that an item modifier grants also finds its companion skill; when several grants share that
+  modifier, the one at the support's level is taken first.
+  Code: `GemSupports.cs`, `GemSupports.Rules.cs`, `WornGrantedSkills.cs`.
 - Cyclone LoS, Echoing Shrine, Flameblast stage-1 tap, Orb of Storms suppression, totem MTX, and Skeletal Mages:
   Cyclone/Tumult/Vaal Cyclone check `MeleeArcSight`; Echoing Shrine repeats Dash and eligible attacks (including
   default attacks) and multiplies `EchoingShrineAttackSpeedPlusPctFinal`; Flameblast starts at stage 1 so early
