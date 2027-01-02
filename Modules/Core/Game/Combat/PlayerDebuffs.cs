@@ -67,7 +67,7 @@ public static partial class Game
     {
         public readonly List<PlayerDebuff> Active = [];
         public object? Area;
-        public GameArea? GameArea;
+        public volatile GameArea? GameArea;
         public uint? BlightShownSource;
         public readonly Dictionary<ushort, PlayerDebuff> ActiveCurses = [];
         public readonly Dictionary<ushort, PlayerDebuff> ActiveExposures = [];
@@ -87,7 +87,7 @@ public static partial class Game
 
     static bool HasAilmentGround(Player player, double now, PlayerElementalAilments.Kind? exclude = null)
     {
-        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.Area, player.Layout))
+        if (DebuffsOf.TryGetValue(player, out var set) && ReferenceEquals(set.GameArea, player.Area))
             foreach (var debuff in set.Active)
                 if (debuff.Until > now
                     && (exclude != PlayerElementalAilments.Kind.Chill
@@ -604,7 +604,7 @@ public static partial class Game
         ushort? stacks = null;
         ushort? reusedRayInstance = null;
         ushort instance;
-        if (!ReferenceEquals(set.Area, player.Layout))
+        if (!ReferenceEquals(set.GameArea, player.Area))
         {
             set.Active.Clear();
             set.Area = player.Layout;
@@ -616,6 +616,8 @@ public static partial class Game
             set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
             set.SiphonUntil = double.NegativeInfinity;
         }
+        else if (!ReferenceEquals(set.Area, player.Layout))
+            set.Area = player.Layout;
         if (holder is not null && set.Active.FirstOrDefault(d => ReferenceEquals(d.Holder, holder) && d.Row == row) is { } held)
         {
             var existing = held.RawHinderStats ?? held.Stats;
@@ -837,7 +839,7 @@ public static partial class Game
         if (set.Active.Count == 0 && !selfCurseAura) return;
         bool gluttonyImmune = HasGluttonyAura(player);
         List<PlayerDebuff>? gone = null;
-        bool areaChanged = !ReferenceEquals(set.Area, player.Layout);
+        bool areaChanged = !ReferenceEquals(set.GameArea, player.Area);
         bool dead = player.PlayerLife == 0;
         for (int i = set.Active.Count - 1; i >= 0; i--)
         {
@@ -858,20 +860,24 @@ public static partial class Game
             set.HinderImmuneUntil = set.MaimImmuneUntil = double.NegativeInfinity;
             set.SiphonUntil = double.NegativeInfinity;
         }
-        else if (removeCurses > 0)
+        else
         {
-            // Persistent sources keep their own conditions; this dispels applied, timed curses.
-            for (int i = 0; i < set.Active.Count && removeCurses > 0;)
+            if (!ReferenceEquals(set.Area, player.Layout)) set.Area = player.Layout;
+            if (removeCurses > 0)
             {
-                var debuff = set.Active[i];
-                if (debuff.Holder is null && IsPlayerCurseRow(debuff.Row))
+                // Persistent sources keep their own conditions; this dispels applied, timed curses.
+                for (int i = 0; i < set.Active.Count && removeCurses > 0;)
                 {
-                    set.Active.RemoveAt(i);
-                    (gone ??= []).Add(debuff);
-                    removeCurses--;
-                    continue;
+                    var debuff = set.Active[i];
+                    if (debuff.Holder is null && IsPlayerCurseRow(debuff.Row))
+                    {
+                        set.Active.RemoveAt(i);
+                        (gone ??= []).Add(debuff);
+                        removeCurses--;
+                        continue;
+                    }
+                    i++;
                 }
-                i++;
             }
         }
         if (!areaChanged) RetimePlayerDebuffs(player, set, now);
@@ -1005,7 +1011,7 @@ public static partial class Game
 
     static void ReconcileActiveHostileGrounds(Player player, PlayerDebuffSet set, double now)
     {
-        if (!ReferenceEquals(set.Area, player.Layout)) return;
+        if (!ReferenceEquals(set.GameArea, player.Area)) return;
         for (int r = 0; r < HostileGroundRows.Length; r++)
         {
             ushort row = HostileGroundRows[r];
@@ -1052,7 +1058,7 @@ public static partial class Game
     static void SyncGroundAilmentPcts(Player player, PlayerDebuffSet set, double now)
     {
         int chill = 0, shock = 0;
-        if (ReferenceEquals(set.Area, player.Layout))
+        if (ReferenceEquals(set.GameArea, player.Area))
             foreach (var debuff in set.Active)
             {
                 if (debuff.Until <= now) continue;

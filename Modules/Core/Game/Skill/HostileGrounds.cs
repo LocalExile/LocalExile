@@ -1110,7 +1110,7 @@ public static partial class Game
         IReadOnlyDictionary<uint, int> stats, uint statKey, int scaled)
     {
         if (holder is not null && DebuffsOf.TryGetValue(player, out var set)
-            && ReferenceEquals(set.Area, player.Layout))
+            && ReferenceEquals(set.GameArea, player.Area))
         {
             for (int i = 0; i < set.Active.Count; i++)
             {
