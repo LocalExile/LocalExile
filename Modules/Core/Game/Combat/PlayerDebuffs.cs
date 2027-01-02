@@ -200,10 +200,12 @@ public static partial class Game
     internal static void ClearHeldPlayerDebuffOnUnload(Player player, object holder)
     {
         if (player.Closed || !DebuffsOf.TryGetValue(player, out var set)) return;
+        GameArea? area = null;
         List<PlayerDebuff>? toClear = null;
         lock (set)
         {
-            if (!ReferenceEquals(set.GameArea, player.Area)) return;
+            area = set.GameArea;
+            if (!ReferenceEquals(area, player.Area)) return;
             var active = set.Active;
             for (int i = 0; i < active.Count; i++)
             {
@@ -212,9 +214,9 @@ public static partial class Game
                     (toClear ??= []).Add(debuff);
             }
         }
-        if (toClear is null) return;
+        if (toClear is null || area is null) return;
         for (int i = 0; i < toClear.Count; i++)
-            ClearPlayerDebuff(player, toClear[i]);
+            ClearPlayerDebuff(area, player, toClear[i]);
     }
 
     /// <summary>Clears all remaining hostile ground buffs and silent ground chill/shock synchronously during Game
@@ -225,13 +227,16 @@ public static partial class Game
         foreach (var (player, set) in DebuffsOf)
         {
             bool hadGroundAilment = false;
+            GameArea? area = null;
             List<PlayerDebuff>? toClear = null;
             if (!player.Closed)
             {
                 lock (set)
                 {
-                    if (ReferenceEquals(set.GameArea, player.Area))
+                    var currentArea = set.GameArea;
+                    if (ReferenceEquals(currentArea, player.Area))
                     {
+                        area = currentArea;
                         var active = set.Active;
                         for (int i = 0; i < active.Count; i++)
                         {
@@ -250,11 +255,11 @@ public static partial class Game
                     }
                 }
             }
-            if (toClear is not null)
+            if (toClear is not null && area is not null)
                 for (int i = 0; i < toClear.Count; i++)
                 {
                     var debuff = toClear[i];
-                    player.Area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
+                    area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
                 }
             if (hadGroundAilment
                 || player.ElementalAilments.GroundChillPct != 0
@@ -362,6 +367,7 @@ public static partial class Game
     {
         if (!DebuffsOf.TryGetValue(player, out var set)) return;
         List<PlayerDebuff>? removed = null;
+        bool lostTemporalChains = false;
         lock (set)
         {
             if (!ReferenceEquals(set.GameArea, player.Area)) return;
@@ -372,10 +378,11 @@ public static partial class Game
                 (removed ??= []).Add(debuff);
                 set.Active.RemoveAt(i);
                 set.ActiveCurses.Remove(debuff.Row);
-                if (debuff.Row == TemporalChainsPlayerBuffRow) LostTemporalChains(player, AreaTime(player));
+                if (debuff.Row == TemporalChainsPlayerBuffRow) lostTemporalChains = true;
             }
         }
         if (removed is null) return;
+        if (lostTemporalChains) LostTemporalChains(player, AreaTime(player));
         foreach (var debuff in removed)
             player.Area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster);
         MarkPlayerStats(player, PlayerStatStep.Sources);
@@ -1021,11 +1028,14 @@ public static partial class Game
         Automation(player).StatRevision++;
     }
 
-    static void ClearPlayerDebuff(Player player, PlayerDebuff debuff)
+    static void ClearPlayerDebuff(Player player, PlayerDebuff debuff) =>
+        ClearPlayerDebuff(player.Area, player, debuff);
+
+    static void ClearPlayerDebuff(GameArea area, Player player, PlayerDebuff debuff)
     {
         if (debuff.Row is not (0 or BlightBuffRow) && !IsPlayerCurseRow(debuff.Row)
             && !IsPlayerExposureRow(debuff.Row) && !IsHostileGroundRow(debuff.Row))
-            player.Area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
+            area.Buffs.Clear(player.Id, debuff.Row, debuff.Caster, tag: debuff.Instance);
     }
 
     static async Task EndPlayerDebuffs(Player player, PlayerDebuffSet set, IReadOnlyList<PlayerDebuff> debuffs)

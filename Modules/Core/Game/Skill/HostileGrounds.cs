@@ -1054,7 +1054,7 @@ public static partial class Game
                 if (existingHolder is not null)
                 {
                     await ReleasePlayerDebuff(player, existingHolder);
-                    holders.TryRemove(row, out _);
+                    holders.TryRemove(KeyValuePair.Create(row, existingHolder));
                 }
                 continue;
             }
