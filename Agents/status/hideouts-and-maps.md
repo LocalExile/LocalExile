@@ -257,6 +257,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   met its own bonus, announced node by node ([maps](../docs/game/maps.md#in-this-server-today)). In 3.29.3d, picking
   up a stone without socketing it and carrying one from an older save both qualified. A corrupted rare Strand with
   the stone removed granted 16 catch-up points. Repeating the same grant and relogging did not duplicate points.
+  The 10 unique map points count the completed unique maps, as the client's panel does (not checked live).
 
 - **Settlers of Kalguur / Kingsmarch (`Modules/Core/Content/Settlers`, verified live in 3.29.3d):** Karui Shores
   Johan/Faustus intro & tutorial quests, native `kingsmarch.arm` `0x02bb` hub (349 objects, zero client patches),

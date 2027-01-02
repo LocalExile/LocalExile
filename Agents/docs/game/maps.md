@@ -194,7 +194,8 @@ global `VoidstoneFunctionText` string *"Tier 1-15 Maps Dropped in Areas have 25%
   node's natural tier gives no bonus objective (3.26.0). Standard catch-up (3.28.0): on permanent leagues, once the
   account has acquired a Voidstone (recorded in its Standard stash on pickup or socketing), completing a node completes every normal and unique map
   node of the same or lower tier (not the Synthesis memory nodes). A run that met its own bonus objective also
-  completes the normal nodes' bonus objectives and grants their points; unique maps are only completed. As in retail
+  completes the normal nodes' bonus objectives and grants their points; unique maps are only completed, which by
+  itself counts toward the 10 unique map points. As in retail
   3.30 (capture 204225), each node gets its own 0x1a4, after a 0x0018 and the active preset's 0x3d when it brought a
   point; unique maps come last. Astrolabes and Memory Threads are refused on Nightmare nodes (beyond
   Voidstones) and unique/fragment nodes with the client's `ItemError` texts.
