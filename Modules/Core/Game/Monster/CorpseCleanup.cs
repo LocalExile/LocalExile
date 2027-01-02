@@ -69,9 +69,6 @@ public static partial class Game
     const double UnusableCorpseRemoveSeconds = 2.5;
     // Matches the client's corpse sink cycle (corpse_sink_delay_ms 1 s + corpse_sink_time_ms 10 s + 1 s margin).
     const double UsableCorpseRemoveSeconds = 12.0;
-    // Keep usable corpses through the full sink cycle so no corpse is evicted mid-sink.
-    const double UsableCorpseMinAgeSeconds = UsableCorpseRemoveSeconds;
-    const int UsableCorpseSoftCap = 128;
 
     readonly record struct CorpseTrackEntry(double DeadAt, double SettledAt);
 
@@ -89,7 +86,6 @@ public static partial class Game
         public readonly List<CorpseCandidate> Candidates = [];
         public readonly List<uint> Stale = [];
         public readonly List<uint> Due = [];
-        public readonly List<CorpseCandidate> Evictable = [];
         public readonly List<uint> Removed = [];
         public int Active;
         public double NextScan;
@@ -121,42 +117,18 @@ public static partial class Game
         return false;
     }
 
-    /// <summary>Selects settled corpse ids to prune using two-tier TTLs and the usable corpse soft cap.</summary>
-    internal static List<uint> SelectCorpsesToPrune(
-        IReadOnlyList<CorpseCandidate> candidates,
-        double now,
-        double revivalSeconds,
-        double unusableTtl = UnusableCorpseRemoveSeconds,
-        double usableTtl = UsableCorpseRemoveSeconds,
-        double usableMinAge = UsableCorpseMinAgeSeconds,
-        int usableSoftCap = UsableCorpseSoftCap)
-    {
-        List<uint> due = [];
-        List<CorpseCandidate> evictable = [];
-        SelectCorpsesToPruneInto(candidates, now, revivalSeconds, due, evictable,
-            unusableTtl, usableTtl, usableMinAge, usableSoftCap);
-        return due;
-    }
-
     static void SelectCorpsesToPruneInto(
         IReadOnlyList<CorpseCandidate> candidates,
         double now,
         double revivalSeconds,
         List<uint> due,
-        List<CorpseCandidate> evictable,
         double unusableTtl = UnusableCorpseRemoveSeconds,
-        double usableTtl = UsableCorpseRemoveSeconds,
-        double usableMinAge = UsableCorpseMinAgeSeconds,
-        int usableSoftCap = UsableCorpseSoftCap)
+        double usableTtl = UsableCorpseRemoveSeconds)
     {
         due.Clear();
-        evictable.Clear();
-        int usableRemaining = 0;
-
         for (int i = 0; i < candidates.Count; i++)
         {
             var c = candidates[i];
-            if (c.Usable) usableRemaining++;
             if (double.IsNaN(c.SettledAt)) continue;
 
             double age = now - c.SettledAt;
@@ -164,26 +136,7 @@ public static partial class Game
             if (c.RaisesAfterDeath && ttl < revivalSeconds) ttl = revivalSeconds;
 
             if (age >= ttl)
-            {
                 due.Add(c.Id);
-                if (c.Usable) usableRemaining--;
-                continue;
-            }
-
-            if (c.Usable && !c.Unique && age >= usableMinAge && (!c.RaisesAfterDeath || age >= revivalSeconds))
-                evictable.Add(c);
-        }
-
-        if (usableRemaining > usableSoftCap && evictable.Count > 0)
-        {
-            evictable.Sort(static (a, b) =>
-            {
-                int cmp = a.SettledAt.CompareTo(b.SettledAt);
-                return cmp != 0 ? cmp : a.Id.CompareTo(b.Id);
-            });
-            int toEvict = Math.Min(usableRemaining - usableSoftCap, evictable.Count);
-            for (int i = 0; i < toEvict; i++)
-                due.Add(evictable[i].Id);
         }
     }
 
@@ -261,7 +214,9 @@ public static partial class Game
                 if (state.DeadSince.Count > candidates.Count)
                 {
                     foreach (uint id in state.DeadSince.Keys)
-                        if (!area.Monsters.TryGetValue(id, out var m) || !IsCorpseCleanupEligible(m))
+                        if (!area.Monsters.TryGetValue(id, out var m)
+                            || !IsCorpseCleanupEligible(m)
+                            || HasPendingMapRevival(area, id))
                             stale.Add(id);
                     foreach (uint id in stale)
                         state.DeadSince.Remove(id);
@@ -279,11 +234,9 @@ public static partial class Game
                 }
             }
 
-            SelectCorpsesToPruneInto(candidates, now, revivalSeconds, dueIds, state.Evictable);
+            SelectCorpsesToPruneInto(candidates, now, revivalSeconds, dueIds);
             if (dueIds.Count == 0) return;
 
-            // Re-snapshot guards once before mutation so newly tracked encounter bodies are protected.
-            var commitPredicates = guards.IsEmpty ? null : BuildCorpseCleanupPredicates(guards, player);
             var removed = state.Removed;
             removed.Clear();
             try
@@ -295,8 +248,8 @@ public static partial class Game
                         if (!area.Monsters.TryGetValue(id, out var body) || body is null
                             || !IsCorpseCleanupEligible(body)
                             || HasPendingMapRevival(area, id)
-                            || (commitPredicates is not null
-                                && IsCorpseProtectedByPredicates(commitPredicates, id, body)))
+                            || (predicates is not null
+                                && IsCorpseProtectedByPredicates(predicates, id, body)))
                             continue;
                         // Mark consumed before removal so any concurrent corpse skill sees the body gone.
                         body.CorpseConsumed = true;
@@ -339,12 +292,12 @@ public static partial class Game
         if (ids.Count == 0) return;
         var tasks = new Task<bool>[ids.Count];
         for (int i = 0; i < ids.Count; i++)
-            tasks[i] = TrySinkAreaCorpse(preferred, instance, ids[i]);
+            tasks[i] = TrySinkAreaCorpse(preferred, instance, ids[i], label);
         bool[] sent = await Task.WhenAll(tasks);
         List<uint>? left = null;
         for (int i = 0; i < ids.Count; i++)
             if (!sent[i]) (left ??= []).Add(ids[i]);
-        if (left is not null) RemoveAreaCorpseIdsDeferred(area, left, preferred, label);
+        if (left is not null) RemoveAreaCorpseIdsDeferred(area, left, label);
         if (sendRemaining && LiveInstanceSender(preferred, instance) is { } sender)
             await SendRemainingMonsters(sender);
     }
@@ -357,7 +310,7 @@ public static partial class Game
                 !p.Closed && !p.LeavingArea && p.HasClient && p.Connection.PlayerSent
                 && ReferenceEquals(p.Instance, instance));
 
-    static async Task<bool> TrySinkAreaCorpse(Player preferred, InstanceState instance, uint id)
+    static async Task<bool> TrySinkAreaCorpse(Player preferred, InstanceState instance, uint id, string label)
     {
         if (!instance.World.Clock.IsRunning) return false;
         var sender = LiveInstanceSender(preferred, instance);
@@ -365,7 +318,7 @@ public static partial class Game
 
         try
         {
-            return await TrySendWorldRemoval(sender, id, $"0x02bd corpse cleanup 0x{id:x}",
+            return await TrySendWorldRemoval(sender, id, $"0x02bd {label} 0x{id:x}",
                 still: () => !sender.Closed && !sender.LeavingArea && ReferenceEquals(sender.Instance, instance),
                 atGate: null, onAdmitted: null, sendRemaining: false);
         }
@@ -387,7 +340,6 @@ public static partial class Game
     static void RemoveAreaCorpseIdsDeferred(
         GameArea area,
         IReadOnlyList<uint> ids,
-        Player? actor = null,
         string label = "corpse cleanup")
     {
         if (ids.Count == 0) return;
@@ -401,9 +353,6 @@ public static partial class Game
             Clear(area);
             return;
         }
-        if (actor is not null)
-            foreach (uint id in ids)
-                area.Objects.RecordDirect(id, InstanceProtocol.RemoveObject(id), AreaDelta.Kind.Remove, actor, label);
         area.Defer(Clear);
     }
 }
