@@ -48,7 +48,7 @@ public sealed class AtlasModule : IModule
         {
             if (!bonus.Contains(node.Id)) continue;
             if (node.IsNightmareMap) nightmare++;
-            else if (node.GivesUniqueMapPoint) unique++;
+            else if (node.IsUniqueMap) { if (node.GivesUniqueMapPoint) unique++; }
             else if (node.HasBonusObjective) normal++;
         }
         int mapPoints = AtlasPointRules.Points(AtlasPointRules.Source.NormalMaps, Math.Min(MapCompletionPoints, normal))
