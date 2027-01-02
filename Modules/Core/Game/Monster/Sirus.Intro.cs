@@ -62,7 +62,7 @@ static partial class Sirus
         static readonly (double At, ushort Line, ushort Speaker)[] IntroLines =
         [
             (0.0, 5644, 408), (3.5, 5381, 416), (7.0, 5646, 408), (11.0, 5382, 416),
-            (11.2, 5712, 415), (12.7, 5383, 416), (14.5, 5647, 408), (18.5, 5650, 408),
+            (11.2, 5712, 410), (12.7, 5383, 416), (14.5, 5647, 408), (18.5, 5650, 408),
         ];
         async Task<uint> IntroAlly(Player c, string type, double now)
         {

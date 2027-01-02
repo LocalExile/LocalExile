@@ -146,7 +146,7 @@ static partial class Sirus
             _ = AreaFrames.Start(() => FadeTeleportPlayer(p, at, reason, () => CanPull(p, generation), freeze: false));
         }
         readonly Dictionary<(Player, uint), double[]> carry = [];
-        int special, apparitionRotation;
+        int special, apparitionRotation, dieVoIndex, longCooldownVoCount;
         /// <summary>`Sirus_Trace=1` logs every decision and every gate that holds (the splitter lives here, in the
         /// server, not in the client: the client only plays the action it is sent).</summary>
         static readonly bool Trace = Environment.GetEnvironmentVariable("Sirus_Trace") == "1";
@@ -379,6 +379,7 @@ static partial class Sirus
                 // `7014` its final-phase form, +50% final AoE radius and one stack of Corrupted Blood.
                 int effect = Pick(c, Round == 3 ? 7012 : 7008, Round == 3 ? 7014 : 7013);
                 double started = await Cast(c, id, effect, aim, now);
+                if (longCooldownVoCount++ % 3 == 1) await Voice(5681);
                 double castSeconds = Attack(c, body.Variety!, body.Level, effect).Seconds;
                 var beamEnd = Extend(from, aim, 150);
                 double radius = 3 * (1 + Stat(c, effect, body.Level, global::Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
@@ -968,7 +969,8 @@ static partial class Sirus
             // the real meeting point whenever the player stood further away than L (live 2026-12-06).
             var aim = sweeping ? Anchor(c, from, seen, sweep) : seen;
             double started = await Cast(c, apparition, sweep, seen, now);
-            await Voice(sweeping ? (ushort)5665 : kind == 1 ? (ushort)5663 : (ushort)5664);
+            await Voice(sweeping ? (ushort)5665 : kind == 1 ? (ushort)5663
+                : kind == 2 ? (ushort)5668 : (ushort)5664);
             if (sweeping)
             {
                 // The class draws the arms itself: each arm's far end is the ground target (`+0x31c`/`+0x324`) and its
@@ -1269,7 +1271,10 @@ static partial class Sirus
                 // subsequent player movement must not rotate the already-started beam toward the player.
                 bool six = Round == 3 || Uber(c);
                 double started = await Cast(c, id, six ? 8099 : 8098, cast.Aim, now);
-                await Voice(Round == 3 ? (ushort)5673 : (ushort)5670);
+                ushort dieVo = Round == 3
+                    ? (dieVoIndex++ % 2 == 0 ? (ushort)5673 : (ushort)5675)
+                    : (dieVoIndex++ % 2 == 0 ? (ushort)5670 : (ushort)5672);
+                await Voice(dieVo);
                 // The clip's own event times, measured from the client's start (`started`), not from the
                 // controller's `now`: `beam_03` is 2000 ms in `monster_contact_clips` profile 1690 and equals
                 // the 2000 ms cast time, so the client plays it unscaled and these are its real blast times.

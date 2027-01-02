@@ -327,7 +327,16 @@ static partial class Sirus
         Task Remove(uint actor) => SendToAreaMembers(Present.ToArray(), p => SendWorldRemoval(p, actor));
         async Task Voice(ushort line, ushort speaker = 407)
         {
-            foreach (var p in Present.ToArray()) { await Send(p, InstanceNpcs.TextAudio(0, speaker, line), $"[Sirus] NPCTextAudio {line}"); }
+            foreach (var p in Present.ToArray())
+            {
+                if (p.Closed || p.LeavingArea) continue;
+                try
+                {
+                    await Send(p, InstanceNpcs.TextAudio(0, speaker, line, 0, mode: 2, interrupt: false),
+                        $"[Sirus] NPCTextAudio {line}");
+                }
+                catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
+            }
         }
         async Task State(Player c, uint actor, params (string Name, int Value)[] changes)
         {
@@ -440,7 +449,7 @@ static partial class Sirus
             {
                 c.Instance.SetState(Flag("KiracWounded"));
                 kiracWoundedAt = 0;
-                await Voice(5713, 415);
+                await Voice(5713, 410);
             }
             if (body!.Dead || body.Life == 0)
             {
@@ -599,7 +608,8 @@ static partial class Sirus
             await State(c, throne, ("human", 0), ("visible", 0), ("point_light", 0));
             await Basic(c, id, final ? "ChangeToStance2" : "Emerge", now, final ? 4 : 2);
             await Basic(c, throne, "Emerge", now, 2);
-            if (Round > 0 || final) await Voice(final ? (ushort)5696 : Round == 0 ? (ushort)5692 : (ushort)5694);
+            if (body.LifePhases is { Active: true } active)
+                await Voice(final ? (ushort)5696 : active.Completed == 0 ? (ushort)5685 : (ushort)5692);
             await PushStormsOut(c, landed, 82);
         }
         async Task Ascend(Player c, double now)
