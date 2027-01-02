@@ -256,6 +256,7 @@ public static partial class Game
                         set.Active.RemoveAt(i);
                         (removed ??= []).Add(debuff);
                     }
+                    if (removed is not null) set.Revision++;
                 }
                 if (removed is null) continue;
                 for (int i = 0; i < removed.Count; i++)

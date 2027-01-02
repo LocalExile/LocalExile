@@ -409,9 +409,9 @@ public static partial class Game
         {
             lock (set)
             {
-                if (ReferenceEquals(set.GameArea, player.Area) && set.ActiveCurses.Count > 0)
-                    foreach (var active in set.ActiveCurses.Values)
-                        if (active.Until > now) return true;
+                if (ReferenceEquals(set.GameArea, player.Area) && set.Active.Count > 0)
+                    foreach (var active in set.Active)
+                        if (active.Until > now && IsPlayerCurseRow(active.Row)) return true;
             }
         }
         if (MapModsOf(player) is { } map && HasMapHexes(map)

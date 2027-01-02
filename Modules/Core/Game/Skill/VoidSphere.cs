@@ -66,6 +66,7 @@ public static partial class Game
                                 set.Active.RemoveAt(i);
                                 (removed ??= []).Add(debuff);
                             }
+                            if (removed is not null) set.Revision++;
                         }
                     }
                     if (removed is not null && area is not null)

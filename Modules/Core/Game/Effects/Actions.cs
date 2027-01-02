@@ -669,8 +669,9 @@ public static partial class Game
                             Automation(recipient).StatRevision++;
                         }
                         else if (DebuffsOf.TryGetValue(recipient, out var dset)
-                            && RemoveTimedPlayerCurses(recipient, dset, now, out _))
+                            && RemoveTimedPlayerCurses(recipient, dset, now, out bool lostTemporalChains))
                         {
+                            if (lostTemporalChains) LostTemporalChains(recipient, now);
                             MarkPlayerStats(recipient, PlayerStatStep.Sources);
                             Automation(recipient).StatRevision++;
                         }

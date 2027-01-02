@@ -111,7 +111,9 @@ public static partial class Game
         lock (debuffs)
         {
             if (!ReferenceEquals(debuffs.GameArea, area)
-                || !debuffs.ActiveCurses.TryGetValue(AlchemistsMarkPlayerRow, out mark) || mark.Until <= now) return;
+                || !debuffs.ActiveCurses.TryGetValue(AlchemistsMarkPlayerRow, out mark)
+                || mark.Until <= now
+                || !ContainsActiveRef(debuffs, mark)) return;
         }
         if (PlayerUnaffectedByCurse(player, victimStats.GetValueOrDefault, AlchemistsMarkPlayerRow)
             || !area.Monsters.TryGetValue(mark.Caster, out var caster) || !caster.Hostile
