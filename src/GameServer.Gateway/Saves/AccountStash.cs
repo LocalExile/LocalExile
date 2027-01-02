@@ -1651,6 +1651,9 @@ public sealed partial class AccountStash
     /// <summary>The tab's StashType row, or null for no such tab.</summary>
     public byte? TabType(int tab) { lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.Type : null; }
 
+    /// <summary>The tab's player-visible name, or null for no such tab.</summary>
+    public string? TabName(int tab) { lock (_lock) return tab >= 0 && tab < _tabs.Count ? _tabs[tab].Saved.Name : null; }
+
     /// <summary>Replaces an item in a tab with a changed copy (same id and cell), saved; null when it is not there (currency
     /// used on an item in the stash, e.g. the currency tab's crafting slot).</summary>
     public InventoryItem? Change(int tab, uint itemId, Func<Item, Item> change) => Change(tab, itemId, change, freshId: false);
