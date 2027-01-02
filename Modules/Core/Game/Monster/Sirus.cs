@@ -346,18 +346,11 @@ static partial class Sirus
             }
             try
             {
-                if (p.Connection.LockstepClient && output.Started && output.Has(throneId)
-                    && !await output.AwaitBirths([output.PublishedObject(throneId)]))
+                if (p.Connection.LockstepClient && output.Started
+                    && (output.ActiveObject(throneId) is not { } target || !await output.AwaitBirths([target])))
                     return;
-                bool admitted = false;
-                byte[]? Gate()
-                {
-                    if (!StillPresent()) return null;
-                    admitted = true;
-                    return packet;
-                }
-                await Send(p, [], "0x02c9 AtlasOrionFightRules", atGate: Gate);
-                if (admitted) rulesetSent.Add(p);
+                if (await TrySendImmediate(p, packet, "0x02c9 AtlasOrionFightRules", still: StillPresent))
+                    rulesetSent.Add(p);
             }
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
         }

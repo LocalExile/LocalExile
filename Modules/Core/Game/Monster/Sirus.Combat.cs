@@ -1283,15 +1283,15 @@ static partial class Sirus
                 bool six = Round == 3 || Uber(c);
                 int beamGeneration = body.ActionGeneration + 1;
                 double started = await Cast(c, id, six ? 8099 : 8098, cast.Aim, now);
-                if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
-                    || body.ActionGeneration != beamGeneration)
+                if (IsStopped || !CurrentGameWork) return;
+                if (stage != 4 || body is not { Dead: false, Life: > 0 } || body.ActionGeneration != beamGeneration)
                     continue;
                 ushort dieVo = Round == 3
                     ? (dieVoIndex % 2 == 0 ? (ushort)5673 : (ushort)5675)
                     : (dieVoIndex % 2 == 0 ? (ushort)5670 : (ushort)5672);
                 await Voice(dieVo);
-                if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
-                    || body.ActionGeneration != beamGeneration)
+                if (IsStopped || !CurrentGameWork) return;
+                if (stage != 4 || body is not { Dead: false, Life: > 0 } || body.ActionGeneration != beamGeneration)
                     continue;
                 dieVoIndex++;
                 // The clip's own event times, measured from the client's start (`started`), not from the
