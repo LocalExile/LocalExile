@@ -834,7 +834,9 @@ public static class ItemMoves
 
     /// <summary>Resolves the held cursor item's destination and stack-limit subscribers outside any transaction; pass the
     /// result to <see cref="HeldToStash(AccountStash, PlayerInventories, int, int, int, bool, Func{Item, PlayerInventories.Shape?}, out string, HeldToStashPrefetch?)"/>
-    /// when the caller's own transaction is already open.</summary>
+    /// when the caller's own transaction is already open. Forwards <c>x: -1, y: -1</c> (leaving
+    /// <c>DisplacedLimit</c> null), so when <c>GameEvents.ItemStackLimit.Any</c> is true on a grid tab, passing this
+    /// prefetch to <c>HeldToStash</c> always fails closed on non-merge swaps onto any stack larger than 1.</summary>
     public static HeldToStashPrefetch? PrefetchHeldToStash(AccountStash stash, PlayerInventories items, int tab,
         Func<Item, PlayerInventories.Shape?> shapeOf) =>
         PrefetchHeldToStash(stash, items, tab, -1, -1, shapeOf);

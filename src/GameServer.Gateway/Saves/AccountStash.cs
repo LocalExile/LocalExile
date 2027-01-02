@@ -1337,7 +1337,7 @@ public sealed partial class AccountStash
             if (!StashRules.IsGrid(t.Saved.Type)) return null;
             if (shapeOf(held) is not { } heldShape) return null;
             if (CellIn(t, held, x, y, out _) is not var (cx, cy)) return null;
-            if (cx < 0 || cy < 0 || cx + heldShape.Width > t.Grid.W || cy + heldShape.Height > t.Grid.H) return null;
+            if (cx < 0 || cy < 0 || cx > t.Grid.W - heldShape.Width || cy > t.Grid.H - heldShape.Height) return null;
             var inTheWay = InTheWay(t, cx, cy, heldShape, shapeOf);
             if (inTheWay.Count != 1 || inTheWay[0].Item.StackSize <= 1) return null;
             targetItem = inTheWay[0].Item;
@@ -1361,11 +1361,19 @@ public sealed partial class AccountStash
 
     /// <summary>As <see cref="Place(int, int, int, InventoryItem, Func{Item, PlayerInventories.Shape?}, out string)"/>;
     /// when <paramref name="enforceCursorLimit"/> is true, refuses to displace a single stack larger than the cursor
+    /// can hold (catalogue max, or fails closed when <c>GameEvents.ItemStackLimit</c> is active on a grid tab without
+    /// a pre-resolved <c>DisplacedStackLimit</c>).</summary>
+    public (InventoryItem Placed, InventoryItem? Displaced)? Place(int tab, int x, int y, InventoryItem held,
+        Func<Item, PlayerInventories.Shape?> shapeOf, out string why, bool enforceCursorLimit) =>
+        Place(tab, x, y, held, shapeOf, out why, enforceCursorLimit, displacedLimit: null);
+
+    /// <summary>As <see cref="Place(int, int, int, InventoryItem, Func{Item, PlayerInventories.Shape?}, out string)"/>;
+    /// when <paramref name="enforceCursorLimit"/> is true, refuses to displace a single stack larger than the cursor
     /// can hold (using <paramref name="displacedLimit"/> when <see cref="GameEvents.ItemStackLimit"/> is active on a
     /// grid tab, or the catalogue max otherwise).</summary>
     public (InventoryItem Placed, InventoryItem? Displaced)? Place(int tab, int x, int y, InventoryItem held,
         Func<Item, PlayerInventories.Shape?> shapeOf, out string why, bool enforceCursorLimit,
-        DisplacedStackLimit? displacedLimit = null)
+        DisplacedStackLimit? displacedLimit)
     {
         (InventoryItem, InventoryItem?) result;
         lock (_lock)
@@ -1376,7 +1384,9 @@ public sealed partial class AccountStash
             if (shapeOf(held.Item) is not { } shape) { why = "unknown item type"; return null; }
             if (CellIn(t, held.Item, x, y, out why) is not var (cx, cy)) return null;
             (x, y) = (cx, cy);
-            if (x < 0 || y < 0 || (!_rules.Slotted(t.Saved.Type) && (x + shape.Width > t.Grid.W || y + shape.Height > t.Grid.H))) { why = "outside the grid"; return null; }
+            if (x < 0 || y < 0
+                || (!_rules.Slotted(t.Saved.Type) && (x > t.Grid.W - shape.Width || y > t.Grid.H - shape.Height)))
+            { why = "outside the grid"; return null; }
             var inTheWay = InTheWay(t, x, y, shape, shapeOf);
             if (inTheWay.Count > 1) { why = $"{inTheWay.Count} items in the way"; return null; }
             if (enforceCursorLimit && inTheWay.Count == 1 && inTheWay[0].Item.StackSize > 1
