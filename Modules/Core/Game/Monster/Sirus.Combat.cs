@@ -379,19 +379,24 @@ static partial class Sirus
                 // `7014` its final-phase form, +50% final AoE radius and one stack of Corrupted Blood.
                 int effect = Pick(c, Round == 3 ? 7012 : 7008, Round == 3 ? 7014 : 7013);
                 int generation = body.ActionGeneration + 1;
+                double castSeconds = Attack(c, body.Variety!, body.Level, effect).Seconds;
                 double started = await Cast(c, id, effect, aim, now);
-                if (!IsStopped && CurrentGameWork && stage == 4 && body is { Dead: false, Life: > 0 }
-                    && body.ActionGeneration == generation && longCooldownVoCount++ % 3 == 1)
-                    await Voice(5681);
+                ready = Math.Max(now, started) + castSeconds + .3;
                 if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
                     || body.ActionGeneration != generation)
                     return;
-                double castSeconds = Attack(c, body.Variety!, body.Level, effect).Seconds;
+                if (longCooldownVoCount % 3 == 1)
+                {
+                    await Voice(5681);
+                    if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
+                        || body.ActionGeneration != generation)
+                        return;
+                }
+                longCooldownVoCount++;
                 var beamEnd = Extend(from, aim, 150);
                 double radius = 3 * (1 + Stat(c, effect, body.Level, global::Stat.ActiveSkillAreaOfEffectRadiusPlusPctFinal) / 100d);
                 hits.Add(new(started + .672 * castSeconds / 1.5, generation,
                     effect, from, beamEnd, radius, Beam: true));
-                ready = Math.Max(now, started) + castSeconds + .3;
             }
             else if (kind == 1)
             {
@@ -1278,17 +1283,17 @@ static partial class Sirus
                 bool six = Round == 3 || Uber(c);
                 int beamGeneration = body.ActionGeneration + 1;
                 double started = await Cast(c, id, six ? 8099 : 8098, cast.Aim, now);
-                if (!IsStopped && CurrentGameWork && stage == 4 && body is { Dead: false, Life: > 0 }
-                    && body.ActionGeneration == beamGeneration)
-                {
-                    ushort dieVo = Round == 3
-                        ? (dieVoIndex++ % 2 == 0 ? (ushort)5673 : (ushort)5675)
-                        : (dieVoIndex++ % 2 == 0 ? (ushort)5670 : (ushort)5672);
-                    await Voice(dieVo);
-                }
                 if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
                     || body.ActionGeneration != beamGeneration)
                     continue;
+                ushort dieVo = Round == 3
+                    ? (dieVoIndex % 2 == 0 ? (ushort)5673 : (ushort)5675)
+                    : (dieVoIndex % 2 == 0 ? (ushort)5670 : (ushort)5672);
+                await Voice(dieVo);
+                if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
+                    || body.ActionGeneration != beamGeneration)
+                    continue;
+                dieVoIndex++;
                 // The clip's own event times, measured from the client's start (`started`), not from the
                 // controller's `now`: `beam_03` is 2000 ms in `monster_contact_clips` profile 1690 and equals
                 // the 2000 ms cast time, so the client plays it unscaled and these are its real blast times.

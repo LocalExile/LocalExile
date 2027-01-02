@@ -334,10 +334,30 @@ static partial class Sirus
             var instance = p.Instance;
             bool StillPresent() => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea
                 && !Program.OutputEnded(p) && ReferenceEquals(p.Area, area) && p.Instance == instance;
-            if (!StillPresent() || !rulesetSent.Add(p)) return;
+            if (!StillPresent() || rulesetSent.Contains(p)) return;
+            var packet = RulesetPacket(throneId);
+            var output = p.Connection.WorldOutput;
+            if (p.Area.Owned && output.Started)
+            {
+                p.Area.Delta.Add(new(0, packet, "0x02c9 AtlasOrionFightRules",
+                    WorldOrder.Last, AreaDelta.Kind.Message, Only: p));
+                rulesetSent.Add(p);
+                return;
+            }
             try
             {
-                await Send(p, RulesetPacket(throneId), "0x02c9 AtlasOrionFightRules", still: StillPresent);
+                if (p.Connection.LockstepClient && output.Started && output.Has(throneId)
+                    && !await output.AwaitBirths([output.PublishedObject(throneId)]))
+                    return;
+                bool admitted = false;
+                byte[]? Gate()
+                {
+                    if (!StillPresent()) return null;
+                    admitted = true;
+                    return packet;
+                }
+                await Send(p, [], "0x02c9 AtlasOrionFightRules", atGate: Gate);
+                if (admitted) rulesetSent.Add(p);
             }
             catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
         }
