@@ -794,7 +794,9 @@ public static partial class Game
             if (!preUnchanged)
                 blockNonDamagingAilment = PlayerStat(player, Stat.CannotHaveMoreThan1NonDamagingAilment) != 0
                     && MasteryMechanics.HasActiveNonDamagingAilment(player, now,
-                        row == ChilledGroundBuff ? PlayerElementalAilments.Kind.Chill : PlayerElementalAilments.Kind.Shock);
+                        row == ChilledGroundBuff
+                            ? PlayerElementalAilments.Kind.Chill
+                            : PlayerElementalAilments.Kind.Shock);
         }
         else if (checkAilmentCap)
         {
@@ -1831,9 +1833,13 @@ public static partial class Game
                     {
                         if (debuff.Until <= now) continue;
                         bool isCurse = IsPlayerCurseRow(debuff.Row);
-                        if (isCurse && (!set.ActiveCurses.TryGetValue(debuff.Row, out var active)
-                            || !ReferenceEquals(debuff, active)))
-                            continue;
+                        if (isCurse)
+                        {
+                            set.ActiveCurses.TryGetValue(debuff.Row, out var active);
+                            if (active is null || active.Until <= now)
+                                active = StrongestPlayerCurse(set, debuff.Row, now);
+                            if (!ReferenceEquals(debuff, active)) continue;
+                        }
                         if (!isCurse && IsPlayerExposureRow(debuff.Row))
                         {
                             set.ActiveExposures.TryGetValue(debuff.Row, out var activeExposure);
