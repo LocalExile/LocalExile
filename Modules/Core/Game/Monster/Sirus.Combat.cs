@@ -378,10 +378,10 @@ static partial class Sirus
                 // The client's own level-85 twins: `7013` is `AtlasExileOrionSpammableBeamBlastUber` and
                 // `7014` its final-phase form, +50% final AoE radius and one stack of Corrupted Blood.
                 int effect = Pick(c, Round == 3 ? 7012 : 7008, Round == 3 ? 7014 : 7013);
+                int generation = body.ActionGeneration + 1;
                 double started = await Cast(c, id, effect, aim, now);
-                int generation = body.ActionGeneration;
                 if (!IsStopped && CurrentGameWork && stage == 4 && body is { Dead: false, Life: > 0 }
-                    && longCooldownVoCount++ % 3 == 1)
+                    && body.ActionGeneration == generation && longCooldownVoCount++ % 3 == 1)
                     await Voice(5681);
                 if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
                     || body.ActionGeneration != generation)
@@ -1276,20 +1276,24 @@ static partial class Sirus
                 // for this cast: the client fires the beam_03 clip along Sirus's facing/hand direction, so
                 // subsequent player movement must not rotate the already-started beam toward the player.
                 bool six = Round == 3 || Uber(c);
+                int beamGeneration = body.ActionGeneration + 1;
                 double started = await Cast(c, id, six ? 8099 : 8098, cast.Aim, now);
-                if (!IsStopped && CurrentGameWork && stage == 4 && body is { Dead: false, Life: > 0 })
+                if (!IsStopped && CurrentGameWork && stage == 4 && body is { Dead: false, Life: > 0 }
+                    && body.ActionGeneration == beamGeneration)
                 {
                     ushort dieVo = Round == 3
                         ? (dieVoIndex++ % 2 == 0 ? (ushort)5673 : (ushort)5675)
                         : (dieVoIndex++ % 2 == 0 ? (ushort)5670 : (ushort)5672);
                     await Voice(dieVo);
                 }
+                if (IsStopped || !CurrentGameWork || stage != 4 || body is not { Dead: false, Life: > 0 }
+                    || body.ActionGeneration != beamGeneration)
+                    continue;
                 // The clip's own event times, measured from the client's start (`started`), not from the
                 // controller's `now`: `beam_03` is 2000 ms in `monster_contact_clips` profile 1690 and equals
                 // the 2000 ms cast time, so the client plays it unscaled and these are its real blast times.
                 double[] contacts = six ? [.841, .991, 1.098, 1.241, 1.370, 1.516] : [.841, 1.098, 1.370];
                 var beamEnd = Extend(cast.From, cast.Aim, 180);
-                int beamGeneration = body.ActionGeneration;
                 for (int i = 0; i < contacts.Length; i++)
                 {
                     // One server-drawn beam body per blast. `8098`'s actor clip supplies the four hand trails,
