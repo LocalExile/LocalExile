@@ -1367,7 +1367,9 @@ public static class BestiaryAltar
             {
                 if (!ReferenceEquals(altar.Active, ritual) || !Current(player)) { await AbortSpawn(player, altar, ritual); return; }
                 var beast = picked[i];
-                (int X, int Y) gate = altar.Gates.Count > 0 ? altar.Gates[i % altar.Gates.Count] : (altar.X + 20, altar.Y);
+                (int X, int Y) gate = altar.Gates.Count > 0
+                    ? altar.Gates[i % altar.Gates.Count]
+                    : (altar.X + 20, altar.Y);
                 float facing = (float)Math.Atan2(altar.Y - gate.Y, altar.X - gate.X);
                 // A Spirit Beast (Farrul, Saqawal, Fenumus, Craiceann) is released as the unique it is in its own arena.
                 var rarity = Monsters.Find(beast.Variety.ToString())?.Id.Contains("SpiritBoss", StringComparison.Ordinal) == true
@@ -1680,13 +1682,15 @@ public static class BestiaryAltar
         {
             var f = MenagerieFixtures[i];
             if (!f.Blockage || altar.FixtureIds[i] == 0) continue;
-            if (active) player.SetBlocker(altar.FixtureIds[i], f.X, f.Y, f.Blocker);
+            bool blocked = active && f.Type != ArenaSpawnerGateType;
+            if (blocked) player.SetBlocker(altar.FixtureIds[i], f.X, f.Y, f.Blocker);
             else player.RemoveBlocker(altar.FixtureIds[i]);
         }
     }
 
-    /// <summary>Active (closed/blocked, Transitionable 2) during a ritual and idle (unblocked, state 1) otherwise; each
-    /// fixture is updated in place with BlockageUpdate (0x01c6) and a Transitionable 0x02bc update.</summary>
+    /// <summary>Ritual active sets Transitionable state 2 and idle state 1 for all fixtures. The arena gate is blocked
+    /// during a ritual; ArenaSpawnerGate fixtures stay unblocked and use state 2 as their open state so beasts can
+    /// leave (ArenaGate: 1=open,2=closed; ArenaSpawnerGate: 1=closed,2=open).</summary>
     static async Task SetArenaGates(Player player, Altar altar, bool closed)
     {
         altar.GatesActive = closed;
@@ -1697,20 +1701,22 @@ public static class BestiaryAltar
             var f = MenagerieFixtures[i];
             uint id = altar.FixtureIds[i];
             if (id == 0) continue;
+            byte transitionState = (byte)(closed ? 2 : 1);
+            bool blocked = closed && f.Blockage && f.Type != ArenaSpawnerGateType;
             if (f.Blockage)
             {
                 foreach (var c in clients)
                 {
-                    if (closed) c.SetBlocker(id, f.X, f.Y, f.Blocker);
+                    if (blocked) c.SetBlocker(id, f.X, f.Y, f.Blocker);
                     else c.RemoveBlocker(id);
                 }
-                var blockage = InstanceEntities.BlockageUpdate(id, closed);
+                var blockage = InstanceEntities.BlockageUpdate(id, blocked);
                 await SendShared(player, clients, blockage,
-                    $"0x01c6 Menagerie {f.Type.Split('/')[^1]} 0x{id:x} {(closed ? "blocks" : "opens")}");
+                    $"0x01c6 Menagerie {f.Type.Split('/')[^1]} 0x{id:x} {(blocked ? "blocks" : "opens")}");
             }
-            var transition = InstanceEntities.TransitionableUpdate(id, f.TransitionIndex, (byte)(closed ? 2 : 1));
+            var transition = InstanceEntities.TransitionableUpdate(id, f.TransitionIndex, transitionState);
             await SendShared(player, clients, transition,
-                $"0x02bc Menagerie {f.Type.Split('/')[^1]} 0x{id:x} state {(closed ? 2 : 1)}");
+                $"0x02bc Menagerie {f.Type.Split('/')[^1]} 0x{id:x} state {transitionState}");
         }
     }
 
