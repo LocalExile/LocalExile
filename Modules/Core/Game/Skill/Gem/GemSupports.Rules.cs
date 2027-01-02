@@ -571,7 +571,15 @@ public static partial class Game
                 break;
             }
         }
-        return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level, sourceIsGem, allOneHandMelee, extraSkillTypes);
+        // Summon Skeletons turned mage by NumberOfMeleeSkeletonsToSummonAsMageSkeletons summons spellcasters
+        // (Summons.cs mage check), whose minion types carry Projectile (2) and Iron Will's allowed types (1, 6)
+        // unlike the base effect's. Resolve once, against the mage effect's minion types, so projectile supports
+        // and Iron Will apply on every path that resolves supports.
+        IReadOnlyList<int>? extraMinionTypes = Supports.Of(effect)?.Id == "SummonSkeletons"
+            && PlayerStat(player, Stat.NumberOfMeleeSkeletonsToSummonAsMageSkeletons) > 0
+            ? Supports.Of(SkillsFor(player).EffectRow("SummonSkeletonsAltY"))?.MinionTypes : null;
+        return Supports.Resolve(effect, candidates, SkillsFor(player), weaponClass, level,
+            sourceIsGem, allOneHandMelee, extraSkillTypes, extraMinionTypes);
     }
 
     static void ApplySocketedDamageModifiers(IReadOnlyDictionary<uint, int> local, Dictionary<uint, int> own)
@@ -779,11 +787,19 @@ public static partial class Game
             socket -= OffhandSocketBase;
         }
         var skills = SkillsFor(player);
-        return PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active && source.Identity.Host == host
-            && skills.EffectId(source.Effect) == effectId
-            && (source.Identity.Socket == socket
-                || support.Gem.ItemModifierId is { } modifier && source.WornGrant?.ModId == modifier
-                || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level));
+        PlayerSkillSource? first = null;
+        foreach (var source in PlayerSkillSourcesLocked(player))
+        {
+            if (!(source.Active && source.Identity.Host == host
+                && skills.EffectId(source.Effect) == effectId
+                && (source.Identity.Socket == socket
+                    || support.Gem.ItemModifierId is { } modifier && source.WornGrant?.ModId == modifier
+                    || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level)))
+                continue;
+            if (source.Level == support.Gem.Level) return source;
+            first ??= source;
+        }
+        return first;
     }
 
     static bool HasModStat(Player player, Item item, uint stat)

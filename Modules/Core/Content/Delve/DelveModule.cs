@@ -1329,7 +1329,10 @@ public sealed partial class DelveModule : IModule
         var hubGate = context.Exits.FirstOrDefault(e => e.Object.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true);
         var mineGate = context.Exits.FirstOrDefault(e => e.Object.Model?.EndsWith(mineModelSuffix, StringComparison.OrdinalIgnoreCase) == true);
         if (hubGate is null && mineGate is null) return false;
-        (int X, int Y)? fallback = hubGate is not null && mineGate is null ? DelveMineStartFallback(context.Level, context.Seed) : null;
+        (int X, int Y)? fallback = null;
+        byte startBiome = byte.MaxValue;
+        if (hubGate is not null && mineGate is null)
+            fallback = DelveMineStartFallback(context.Level, context.Seed, out startBiome);
         foreach (var e in context.Exits)
         {
             var o = e.Object;
@@ -1364,12 +1367,18 @@ public sealed partial class DelveModule : IModule
         if (hubGate is not null && mineGate is null && fallback is { } mine
             && context.Placed.FirstOrDefault(t => t.Model?.EndsWith(hubModelSuffix, StringComparison.OrdinalIgnoreCase) == true) is { } placedHub)
         {
-            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash, mineModel, Type: AreaTransitionObject.MetadataPath)
+            // The mine-side transition tile (delvemine_areatransition_v01_01.tdt) belongs only to the Mine tileset
+            // (biome 0); other biomes' tilesets do not register its virtual .ao, so the client rejects the object
+            // with Resource::Exception. The hub entrance .ao is loaded in every Delve_Main instead.
+            string syntheticModel = startBiome == 0 ? mineModel : placedHub.Model!;
+            context.Placed.Add(new AreaTransitionObject(mine.X, mine.Y, context.AreaHash, syntheticModel,
+                Type: AreaTransitionObject.MetadataPath)
             {
                 TeleportTo = (placedHub.GridX, placedHub.GridY), Kind = 1,
                 SourceType = AreaTransitionObject.MetadataPath,
             });
-            context.Notes.Add($"{mineModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): synthetic mine-side pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
+            context.Notes.Add($"{syntheticModel.Split('/')[^1]} at ({mine.X}, {mine.Y}): "
+                + $"synthetic mine-side pair to hub gate at ({placedHub.GridX}, {placedHub.GridY})");
         }
         return false;
     }
@@ -1377,27 +1386,53 @@ public sealed partial class DelveModule : IModule
     /// <summary>Route-generated Delve_Main windows have no feature-1 MineEntrance room, so their first cell has no
     /// <c>delvemine_areatransition</c> object. Find the start room's DelveNode in the start terrain cell and return a
     /// nearby floor cell for a synthetic mine-side gate paired with the hub's <c>foothills_DelveEntrance01</c>.</summary>
-    static (int X, int Y)? DelveMineStartFallback(ServerLevels.Level level, uint seed)
+    static (int X, int Y)? DelveMineStartFallback(ServerLevels.Level level, uint seed, out byte startBiome)
     {
+        startBiome = byte.MaxValue;
         (int X, int Y)? node = null;
-        if (ServerLevels.DelveTerrain(seed) is { } terrain && DelveTerrain.Anchor(terrain, destination: false) is { } cell)
+        (int X, int Y)? cell = null;
+        if (ServerLevels.DelveTerrain(seed) is { } terrain
+            && DelveTerrain.Anchor(terrain, destination: false, out startBiome) is { } anchor)
+        {
+            cell = anchor;
             node = level.RoomObjects
                 .Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
-                .Where(o => o.X >= cell.X && o.X < cell.X + 575 && o.Y >= cell.Y && o.Y < cell.Y + 575)
+                .Where(o => o.X >= cell.Value.X && o.X < cell.Value.X + 575
+                    && o.Y >= cell.Value.Y && o.Y < cell.Value.Y + 575)
                 .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
+        }
+        if (node is null)
+            // The ??= below picks the first DelveNode anywhere, not one in the Anchor
+            // cell: startBiome then describes a cell the gate does not stand next to,
+            // so the caller must place the hub model, not the biome-0 mine tileset.
+            startBiome = byte.MaxValue;
         node ??= level.RoomObjects.Where(o => o.Type.Contains("DelveNode", StringComparison.Ordinal))
             .Select(o => ((int X, int Y)?)(o.X, o.Y)).FirstOrDefault();
         if (node is not { } n) return null;
         int preferredY = n.Y + 30;
-        if (WalkableCell(level, n.X, preferredY)) return (n.X, preferredY);
-        for (int r = 1; r <= 40; r++)
-            for (int dy = -r; dy <= r; dy++)
+        (int X, int Y) point = (n.X, preferredY);
+        bool found = WalkableCell(level, point.X, point.Y);
+        for (int r = 1; r <= 40 && !found; r++)
+            for (int dy = -r; dy <= r && !found; dy++)
                 foreach (int dx in new[] { -r, r })
                 {
-                    if (WalkableCell(level, n.X + dx, preferredY + dy)) return (n.X + dx, preferredY + dy);
-                    if (WalkableCell(level, n.X + dy, preferredY + dx)) return (n.X + dy, preferredY + dx);
+                    if (WalkableCell(level, n.X + dx, preferredY + dy))
+                    {
+                        point = (n.X + dx, preferredY + dy); found = true; break;
+                    }
+                    if (WalkableCell(level, n.X + dy, preferredY + dx))
+                    {
+                        point = (n.X + dy, preferredY + dx); found = true; break;
+                    }
                 }
-        return (n.X, n.Y);
+        // No walkable cell within 40 of the point 30 below the node: fall back to the node,
+        // and judge the hub-model test on the point returned.
+        if (!found) point = (n.X, n.Y);
+        // The chosen point may leave the start cell whose biome picked the model: the caller
+        // then takes byte.MaxValue as "use the hub entrance model", not the biome-0 mine tileset.
+        if (cell is { } c && (point.X < c.X || point.X >= c.X + 575 || point.Y < c.Y || point.Y >= c.Y + 575))
+            startBiome = byte.MaxValue;
+        return point;
     }
 
     static bool WalkableCell(ServerLevels.Level level, int x, int y) =>

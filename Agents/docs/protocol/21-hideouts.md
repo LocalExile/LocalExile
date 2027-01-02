@@ -1121,8 +1121,10 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   joined north/south by bits 0x10/0x40 of each cell's biome/connections byte.
   This block was accepted by the real client's parser and generated Delve_Main seed 1 successfully.
   The native level includes a hub subarea as well as the mine rooms.
-  Arrival must use the mine's `delvemine_areatransition_v01_01_area_transition.ao`, not the copied hub gate.
-  That mine-side gate leads back to Delve_Hub; normal arrival places the character beside the matching return gate.
+  In the Mine biome, arrival must use the mine's `delvemine_areatransition_v01_01_area_transition.ao`, not the
+  copied hub gate. Outside that biome a gate the server has to add uses the hub entrance model.
+  It also does so outside the start cell, or when the start cell has no node or cannot be read.
+  The mine-side gate leads back to Delve_Hub; normal arrival places the character beside the matching return gate.
   Real-client checks covered hub entry, walking inside the mine and returning to the hub.
   Geometry still comes from the client's capture (`live.ps1 -Walkmaps`), not the server level generator.
   This is a fixed initial terrain block; chart-driven route selection, Crawler movement, darkness, encounters,
