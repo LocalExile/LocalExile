@@ -178,7 +178,8 @@ public sealed partial class AbyssEncounter
                 Rebind(player, state);
                 // A save from before SoulsScaled: an arm with a host soul or an extra soul slot has had its increase.
                 for (int a = 0; a < state.Arms.Count; a++)
-                    state.Arms[a].SoulsScaled |= state.Arms[a].HostSoul is not null || state.Slots.Exists(slot => slot.Arm == a && slot.ExtraSoulSpawn);
+                    state.Arms[a].SoulsScaled |= state.Arms[a].HostSoul is not null
+                        || state.Slots.Exists(slot => slot.Arm == a && slot.ExtraSoulSpawn);
                 state.Snapshot = JsonSerializer.Serialize(state, Json);
             }
             return saved;
