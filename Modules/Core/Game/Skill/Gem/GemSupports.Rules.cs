@@ -787,11 +787,19 @@ public static partial class Game
             socket -= OffhandSocketBase;
         }
         var skills = SkillsFor(player);
-        return PlayerSkillSourcesLocked(player).FirstOrDefault(source => source.Active && source.Identity.Host == host
-            && skills.EffectId(source.Effect) == effectId
-            && (source.Identity.Socket == socket
-                || support.Gem.ItemModifierId is { } modifier && source.WornGrant?.ModId == modifier
-                || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level));
+        PlayerSkillSource? first = null;
+        foreach (var source in PlayerSkillSourcesLocked(player))
+        {
+            if (!(source.Active && source.Identity.Host == host
+                && skills.EffectId(source.Effect) == effectId
+                && (source.Identity.Socket == socket
+                    || support.Gem.ItemModifierId is { } modifier && source.WornGrant?.ModId == modifier
+                    || source.WornGrant?.ModId == hungryLoopSupport && source.Level == support.Gem.Level)))
+                continue;
+            if (source.Level == support.Gem.Level) return source;
+            first ??= source;
+        }
+        return first;
     }
 
     static bool HasModStat(Player player, Item item, uint stat)
