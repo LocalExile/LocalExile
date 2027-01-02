@@ -171,7 +171,15 @@ public sealed partial class AbyssEncounter
         return _states.GetValue(instance, _ =>
         {
             var saved = instance.ContentState.TryGetValue(SaveKey, out var text) ? JsonSerializer.Deserialize<List<State>>(text, Json) ?? [] : [];
-            foreach (var state in saved) { state.Random = new Random(state.Seed); state.Area = player.Area; Rebind(player, state); state.Snapshot = JsonSerializer.Serialize(state, Json); }
+            foreach (var state in saved)
+            {
+                state.Random = new Random(state.Seed);
+                state.Area = player.Area;
+                Rebind(player, state);
+                // A save from before SoulsScaled: an arm with a host soul has had its increase.
+                foreach (var arm in state.Arms) arm.SoulsScaled |= arm.HostSoul is not null;
+                state.Snapshot = JsonSerializer.Serialize(state, Json);
+            }
             return saved;
         });
     }
