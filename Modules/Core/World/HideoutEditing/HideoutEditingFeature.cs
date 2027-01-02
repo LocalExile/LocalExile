@@ -346,7 +346,9 @@ static partial class HideoutEditingFeature
             }
             if (clearIfNone)
             {
-                await Send(player, InstanceRulesets.HideoutRules(0, 0),
+                // HideoutDoodads is 0-based; ushort.MaxValue hits the NULL branch in 0x1416981b0
+                // and clears [rdi + 0x18..+0x20] to nullptr instead of binding row 0.
+                await Send(player, InstanceRulesets.HideoutRules(ushort.MaxValue, 0),
                     $"0x02c9 ruleset HideoutRules (row {InstanceRulesets.HideoutRulesetRow}) mode 0: "
                     + "clear leaderboard device binding",
                     still: StillPresent);
