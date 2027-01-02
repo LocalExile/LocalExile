@@ -100,6 +100,7 @@ public static partial class Game
             CooldownUseTicket? ticket = null;
             var release = PrepareTriggeredPayload(player, session, skillId, aim, Current, options: new()
             {
+                WarpArtSource = WarpTrigger.Spellslinger,
                 FrostblinkRecovery = bonus =>
                 {
                     if (ticket is { } use) ApplyFrostblinkCooldownRecovery(player, skillId, use, bonus);

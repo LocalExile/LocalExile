@@ -59,6 +59,7 @@ public static partial class Game
 
         Dictionary<(ProjectileActorKey Emitter, int Effect), FusilladeQueue>? fusillades;
 
+
         void QueueFusillade(ProjectileUse use, ProjectileOffense shot, FusilladeCast cast)
         {
             if (cast.Maximum == 0 || use.CanEmit?.Invoke() == false) return;
@@ -70,10 +71,29 @@ public static partial class Game
 
             var rng = new Random(++seed);
             var caster = Actor(use.Emitter, Runtime.Now)?.Position(Runtime.Now) ?? use.Origin;
-            foreach (var existing in queue.Bolts)
+            if (queue.Bolts.Count == 0)
             {
-                var at = caster + existing.Offset;
-                existing.Move?.Invoke((int)Math.Round(at.X), (int)Math.Round(at.Y), 0.05f);
+                var previous = caster;
+                long tick = ProjectileRuntime.Time(.05);
+                Runtime.Schedule(Runtime.Now + tick, Follow);
+
+                void Follow()
+                {
+                    if (!Active || queue.Bolts.Count == 0 || Actor(key.Emitter, Runtime.Now) is not { } emitter) return;
+                    var current = emitter.Position(Runtime.Now);
+                    double distance = (current - previous).Length;
+                    if (distance >= 1)
+                    {
+                        foreach (var existing in queue.Bolts)
+                        {
+                            var at = current + existing.Offset;
+                            existing.Move?.Invoke((int)Math.Round(at.X), (int)Math.Round(at.Y),
+                                distance > 10 ? .01f : .05f);
+                        }
+                        previous = current;
+                    }
+                    Runtime.Schedule(Runtime.Now + tick, Follow);
+                }
             }
             for (int i = 0; i < count; i++)
             {
@@ -84,7 +104,8 @@ public static partial class Game
                 Action? remove = null;
                 Action<int, int, float>? move = null;
                 Effect((int)Math.Round(centre.X), (int)Math.Round(centre.Y), FusilladeHover, lifetime: null,
-                    startClip: 0, captureRemoval: action => remove = action, captureMovement: action => move = action);
+                    startClip: 0, thenClip: (1u, ProjectileRuntime.Time(.30)),
+                    captureRemoval: action => remove = action, captureMovement: action => move = action);
                 queue.Bolts.Enqueue(new(use, shot, offset, remove, move));
             }
             queue.Aim = use.Aim;
@@ -130,6 +151,7 @@ public static partial class Game
                 ProjectilePayloads = null, ProjectileSpeeds = null, ProjectileTargets = null,
                 Profile = bolt.Use.Profile with { Count = 1, NativeVolley = null, SequentialDelay = 0 }
             };
+            var target = cast.Detonates ? null : FusilladeTarget(queue, use, cast.TargetingRadius);
             if (ServerTrace.Projectiles)
                 Console.WriteLine($"[gateway] {Player.Connection.Remote} fusillade fire effect={shot.Effect} "
                     + $"index={queue.Fired} time={Runtime.Now} multiplier={more:0.###}");
@@ -140,7 +162,6 @@ public static partial class Game
                 Runtime.Impact(use with { Seed = ++seed }, origin, cast.Area);
                 return;
             }
-            var target = FusilladeTarget(queue, use, cast.TargetingRadius);
             if (target is { } enemy)
             {
                 queue.Targets.Add(enemy.Key);
@@ -155,24 +176,31 @@ public static partial class Game
 
         ProjectileActor? FusilladeTarget(FusilladeQueue queue, ProjectileUse use, int radius)
         {
-            long now = Runtime.Now;
-            ProjectileActor? first = null, fresh = null;
-            double nearest = double.MaxValue, nearestFresh = double.MaxValue;
-            foreach (var actor in ActorsNear(queue.Aim, radius, now))
+            // The gem radius describes subsequent targeting. Reacquire from the
+            // bolt's current position if the cursor or last target is in empty space.
+            return Pick(queue.Aim, radius) ?? Pick(use.Origin, use.Profile.Range);
+
+            ProjectileActor? Pick(ProjectileVector centre, double searchRadius)
             {
-                if (actor.Team == use.Team || actor.Key == use.Owner) continue;
-                var at = actor.Position(now);
-                var delta = at - queue.Aim;
-                double distance = delta.Dot(delta);
-                if (distance > (double)radius * radius || (at - use.Origin).Length > use.Profile.Range
-                    || TraceTerrain(use.Origin, at) is not null) continue;
-                if (distance < nearest) (first, nearest) = (actor, distance);
-                if (distance < nearestFresh && !queue.Targets.Contains(actor.Key))
-                    (fresh, nearestFresh) = (actor, distance);
+                long now = Runtime.Now;
+                ProjectileActor? first = null, fresh = null;
+                double nearest = double.MaxValue, nearestFresh = double.MaxValue;
+                foreach (var actor in ActorsNear(centre, searchRadius, now))
+                {
+                    if (actor.Team == use.Team || actor.Key == use.Owner) continue;
+                    var at = actor.Position(now);
+                    var delta = at - centre;
+                    double distance = delta.Dot(delta);
+                    if (distance > searchRadius * searchRadius || (at - use.Origin).Length > use.Profile.Range
+                        || TraceTerrain(use.Origin, at) is not null) continue;
+                    if (distance < nearest) (first, nearest) = (actor, distance);
+                    if (distance < nearestFresh && !queue.Targets.Contains(actor.Key))
+                        (fresh, nearestFresh) = (actor, distance);
+                }
+                if (fresh is not null) return fresh;
+                if (first is not null) queue.Targets.Clear();
+                return first;
             }
-            if (fresh is not null) return fresh;
-            if (first is not null) queue.Targets.Clear();
-            return first;
         }
 
         void ClearFusillades()
