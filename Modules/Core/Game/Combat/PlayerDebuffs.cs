@@ -387,6 +387,13 @@ public static partial class Game
     }
 
     /// <summary>All active debuffs currently on the player (curses deduplicated to the strongest active per row).</summary>
+    static bool ContainsActiveRef(PlayerDebuffSet set, PlayerDebuff target)
+    {
+        for (int i = 0; i < set.Active.Count; i++)
+            if (ReferenceEquals(set.Active[i], target)) return true;
+        return false;
+    }
+
     public static IReadOnlyList<PlayerDebuff> ActivePlayerDebuffs(Player player, double now)
     {
         if (!DebuffsOf.TryGetValue(player, out var set)) return [];
@@ -401,7 +408,8 @@ public static partial class Game
                 if (IsPlayerCurseRow(d.Row))
                 {
                     set.ActiveCurses.TryGetValue(d.Row, out var active);
-                    if (active is null || active.Until <= now) active = StrongestPlayerCurse(set, d.Row, now);
+                    if (active is null || active.Until <= now || !ContainsActiveRef(set, active))
+                        active = StrongestPlayerCurse(set, d.Row, now);
                     if (!ReferenceEquals(d, active)) continue;
                 }
                 else if (IsPlayerExposureRow(d.Row))
@@ -665,8 +673,6 @@ public static partial class Game
                 if (idx >= 0)
                 {
                     set.Active[idx] = nextCurse;
-                    if (set.ActiveCurses.TryGetValue(debuff.Row, out var cur) && ReferenceEquals(cur, debuff))
-                        set.ActiveCurses[debuff.Row] = nextCurse;
                     changed = true;
                 }
             }
@@ -1838,7 +1844,7 @@ public static partial class Game
                         if (isCurse)
                         {
                             set.ActiveCurses.TryGetValue(debuff.Row, out var active);
-                            if (active is null || active.Until <= now)
+                            if (active is null || active.Until <= now || !ContainsActiveRef(set, active))
                                 active = StrongestPlayerCurse(set, debuff.Row, now);
                             if (!ReferenceEquals(debuff, active)) continue;
                         }
