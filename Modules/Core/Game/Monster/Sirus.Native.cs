@@ -28,7 +28,18 @@ static partial class Sirus
     internal static async Task Enter(Player player)
     {
         if (player.Layout.Id != Area) return;
-        await Send(player, InstanceRulesets.Data(RulesetRow, RulesetPayload), "0x02c9 AtlasOrionFightRules");
+        var area = player.Area;
+        var instance = player.Instance;
+        bool StillPresent() => area is not null && !player.Closed && !player.LeavingArea
+            && !Program.OutputEnded(player) && ReferenceEquals(player.Area, area)
+            && player.Instance == instance;
+        if (!StillPresent()) return;
+        try
+        {
+            await Send(player, InstanceRulesets.Data(RulesetRow, RulesetPayload), "0x02c9 AtlasOrionFightRules",
+                still: StillPresent);
+        }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex)) { }
     }
     static readonly string[] OriathCivilians =
     [

@@ -327,13 +327,18 @@ static partial class Sirus
         Task Remove(uint actor) => SendToAreaMembers(Present.ToArray(), p => SendWorldRemoval(p, actor));
         async Task Voice(ushort line, ushort speaker = 407)
         {
+            if (IsStopped || !CurrentGameWork) return;
             foreach (var p in Present.ToArray())
             {
-                if (p.Closed || p.LeavingArea) continue;
+                if (IsStopped || !CurrentGameWork) return;
+                var instance = p.Instance;
+                bool StillPresent() => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea
+                    && !Program.OutputEnded(p) && ReferenceEquals(p.Area, area) && p.Instance == instance;
+                if (!StillPresent()) continue;
                 try
                 {
                     await Send(p, InstanceNpcs.TextAudio(0, speaker, line, 0, mode: 2, interrupt: false),
-                        $"[Sirus] NPCTextAudio {line}");
+                        $"[Sirus] NPCTextAudio {line}", still: StillPresent);
                 }
                 catch (Exception ex) when (ErebixDarkness.IsOutputFailure(p, ex)) { }
             }
