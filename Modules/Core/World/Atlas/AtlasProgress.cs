@@ -513,7 +513,7 @@ public static class AtlasProgress
     {
         if (!ClientTables.Has("AtlasNode") || !ClientTables.Has("WorldAreas"))
             return ([], new HashSet<int>(), new Dictionary<string, Node>(StringComparer.Ordinal), []);
-        int uniqueMapTag = ClientTables.Has("Tags")
+        int uniqueMapTag = ClientTables.Has("Tags") && ClientTables.Table("WorldAreas").HasColumn("Tags")
             ? ClientTables.Table("Tags").Where(r => r.Text("Id") == "unique_map").Select(r => r.Index).DefaultIfEmpty(-1).First()
             : -1;
         var areaRows = new List<(string Id, string Name, ushort Hash16, int[] Bosses, int AreaLevel, bool UniqueMapTag)>();
