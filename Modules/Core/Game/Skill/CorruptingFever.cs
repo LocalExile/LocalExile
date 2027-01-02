@@ -188,7 +188,7 @@ public static partial class Game
         int Own(uint key) => own.GetValueOrDefault(key);
         int Get(uint key) => ActorScale.Saturate((long)playerStats.GetValueOrDefault(key) + Own(key));
         double dps = CorruptedBloodDps(player, playerStats, own, Own(Stat.BasePhysicalDamageToDealPerMinute), now,
-            Get(Stat.CorruptingFeverDamagePlusPct));
+            Get(Stat.CorruptingFeverDamagePlusPct), spell: true);
         if (dps <= 0) return;
 
         double baseSeconds = CorruptingFeverDuration(Own(Stat.BaseSecondarySkillEffectDuration), playerStats, own);
@@ -199,7 +199,8 @@ public static partial class Game
     }
 
     static double CorruptedBloodDps(Player player, IReadOnlyDictionary<uint, int> playerStats,
-        IReadOnlyDictionary<uint, int> own, int damagePerMinute, double now, int specificIncreased = 0)
+        IReadOnlyDictionary<uint, int> own, int damagePerMinute, double now,
+        int specificIncreased = 0, bool spell = false)
     {
         int Own(uint key) => own.GetValueOrDefault(key);
         int Player(uint key) => playerStats.GetValueOrDefault(key);
@@ -208,13 +209,15 @@ public static partial class Game
             || new SkillDamageContext(SkillHitKind.Secondary, playerStats).Suppressed) return 0;
 
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.PhysicalDamagePlusPct)
-            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + specificIncreased;
-        double more = Math.Max(0, 1 + Player(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d);
+            + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct) + specificIncreased
+            + (spell ? Get(Stat.DamageOverTimePlusPctWithSpells) : 0);
+        double more = Math.Max(0, 1 + Player(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) / 100d)
+            * CoveredInSpidersMore(Player(Stat.CoveredInSpidersDamagePlusPctFinal));
         foreach (uint stat in CorruptedBloodSupportMore)
             if (Own(stat) is int pct and not 0) more *= Math.Max(0, 1 + pct / 100d);
-        if (player.Lifetap.Until > now && Own(Lifetap.DamageStat) is int lifetap and not 0)
-            more *= Math.Max(0, 1 + lifetap / 100d);
-        double dotMult = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
+        more *= LifetapDamageOverTimeMore(player, now, Own);
+        double dotMult = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
+            + (spell ? Get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)) / 100d);
         return damagePerMinute / 60d * Math.Max(0, 1 + increased / 100d) * more * dotMult
             * Game.SupportedDotMore(DamageType.Physical, Get, lifetap: false);
     }
@@ -326,7 +329,7 @@ public static partial class Game
                 double raw = cb.Accrued;
                 cb.Accrued = 0;
                 int damage = 0;
-                if (raw > 0 && !m.Invulnerable)
+                if (raw > 0 && !m.Invulnerable && !m.NonTargetable)
                 {
                     double total = cb.Carry + raw * MonsterDotTaken(m, DamageType.Physical, now);
                     damage = (int)Math.Min(int.MaxValue, Math.Floor(total));

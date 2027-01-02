@@ -22,6 +22,9 @@ the modules the offline exit audit checks it; the Rotting Core's portals,
 Trinity encounter and blood landing are also verified with the 3.29.3c client. The remaining modular quests have
 not been replayed live. The sections
 after the status are the research done before the act was built. What differs from the sections below:
+- The client itself places Maligaro's cascade (8481) from his skill record: 4 arms of 6 Bladefall Firestorm (1488)
+  spikes spiralling out from him, seeded by the caster and the cast's sequence; the server hits the same cells.
+  Depraved Trinity's 8479 / 8480 cascades still use their own arm count and shape.
 - Every boss is placed (the numbered boss points: Shakari's two stages, the three spirits and the Trinity at their
   numbered points). The Basilisk drops its acid, Garukhan the Sekhema Feather, Boulderback the calendar (no table names
   the droppers: the wiki and the log).
@@ -34,8 +37,9 @@ after the status are the research done before the act was built. What differs fr
 - a9q5: the Bottled Storm is used by carrying it to the sand barrier (`On.NearWith`: it has no use action and the barrier
   no interaction), which takes it, transitions the barrier and opens The Oasis.
 - The membrane into The Belly of the Beast is created from the layout's graph node and gated by `SinEnterBeast`; its seven
-  blockers lift with it. SinQuarry, SinCore and Lilly (after the Trinity) are created; the heart portals and the seed of
-  corruption are not (the driver teleports to the spirits and the Trinity).
+  blockers lift with it. SinQuarry, SinCore, Lilly (after the Trinity) and the seed of corruption are created. The three
+  heart portals are the layout's `UnholyTrioSubBossPortal` transitions, retargeted to the organ rooms; the driver
+  teleports to the spirits and the Trinity.
 - In `boss_2.arm`, `MalachaiDepthsReturn` is the hub's `teleport2-%areaname%`, paired with `telepad2` at the
   Black Core entrance in `core_entrance_1.arm`. The organ portal slots share the hub room.
 
@@ -91,11 +95,11 @@ with `a9q1-PortalsOpen` missing. No reward offer.
 | General Adus | MV 6211 | `mapboss` of `Act9/Area9/Rooms/boss.arm` | placed | kill → chest state 2 |
 | Theurgic Precipitate Machine | `TheurgicPrecipitate` (Positioned, BaseEvents, Animated, Chest, Stats, ObjectMagicProperties, InteractionAction, MinimapIcon, Transitionable) | room line (232, 217) of `boss.arm` (in room-points) | not created | chest→item drop, Transitionable 1→2 on Adus' death |
 | The Basilisk | MV 6150 | `mapboss` of `Act9/Area6/Rooms/Unique/boss_01.arm` | placed | drop Ingredient2 on death (once, while not carried/delivered) |
-| SinQuarry | `Metadata/NPC/Act9/SinQuarry` (NPCs 289; StateMachine `open_animation`) | room line (166, 90) of `Act9/Area8/Rooms/exit.arm` | **not created (out-of-town NPC)** | create; row 1376's script |
+| SinQuarry | `Metadata/NPC/Act9/SinQuarry` (NPCs 289; StateMachine `open_animation`) | room line (166, 90) of `Act9/Area8/Rooms/exit.arm` | created (out-of-town NPC); row 1376 is scripted | |
 | Beast membrane | `Metadata/QuestObjects/Act9/BeastMembraneTransition` (AreaTransition + Transitionable; MinimapIcon `show_flag = SinEnterBeast`; client Timer 4.3 s) and `BeastMembraneAnimated` (server_only, Transitionable) | tile `Mountain/Quarry/Feature/BeastMembrane.tdt` records `…_membrane_transition` / `…_BeastMembrane` | not created | quest-gated transition into 2_9_10_1 (`FlagToEnter(2_9_8 → 2_9_10_1)` = `SinEnterBeast`), created transitioned when the flag is set |
 | Membrane blockers | `Metadata/QuestObjects/Act9/BeastMembraneBlocker` ×7 (`blocking`, `unblock_quest_flag = SinEnterBeast`, no_serialise) | room lines of `exit.arm` (125, 105…140) | client-side | close the server walk estimate (QuestBarriers) until the flag |
 | SinCore | `Metadata/NPC/Act9/SinCore` (NPCs 292; StateMachine `open_portals`, `dark_ember`) | room line (329, 268) of `IntroRooms/Unique/boss_2.arm` | created; scripts of 1386/1388 | per-instance portal deaths also gate access for characters replaying completed quests |
-| Sub-boss portals | `Metadata/Terrain/Act9/Area10Level2/Objects/UnholyTrioSubBossPortal` ×3, return `PortalToggleable` ×3 | placed organ rooms | routed by portal identity and placed boss; return opens on that instance's kill | both ends reuse the same art; persistent kill flags cannot substitute for this instance's three deaths |
+| Sub-boss portals | `Metadata/Terrain/Act9/Area10Level2/Objects/UnholyTrioSubBossPortal` ×3, return `PortalToggleable` ×3 | placed organ rooms | routed by portal identity and placed boss; return opens on that instance's kill and stays open after the body is consumed or destroyed | both ends reuse the same art; persistent kill flags cannot substitute for this instance's three deaths |
 | Seed of corruption | `HarvestFinalBossTransition` + `HarvestFinalBossAnimate` | room line (310, 294) of `boss_2.arm` | animated; routes to the placed Trinity point after the three kills and Sin's opening | `.ot` opens the model with clip 2, then queues clip 1 |
 | The three spirits | MV 6159, 6175, 6169 | `mapboss2`, `mapboss3`, `mapboss4` | placed, kill flags and next form | summoned leftovers retire with their dead parent |
 | The Depraved Trinity | MV 6192, Transitionable and `visible` StateMachine | `mapboss1` of `boss_3.arm` | created after three deaths; native skill set, two six-aberration phases, blood passage | official AI decision weights / exact cascade geometry remain unverified |

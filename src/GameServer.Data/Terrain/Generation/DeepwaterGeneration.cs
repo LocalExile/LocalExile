@@ -177,8 +177,8 @@ public sealed class DeepwaterGeneration
             if (!plugin._masters.TryGetValue(record.MasterPath, out var m))
             {
                 string Resolve(string key) => TerrainText.Resolve(record.MasterPath, record.Master.GetValueOrDefault(key) ?? throw new InvalidDataException($"{record.MasterPath}: no {key}"));
-                m = (new TileStore(files, files.TileList(Resolve("TileSet"))), files.FillTiles(Resolve("FillTiles")),
-                    record.Master.TryGetValue("EdgeCombination", out var ecf) ? EdgeCombiner.Parse(files.Text(TerrainText.Resolve(record.MasterPath, ecf))!, record.MasterPath) : null);
+                m = (files.TileStore(Resolve("TileSet")), files.FillTiles(Resolve("FillTiles")),
+                    record.Master.TryGetValue("EdgeCombination", out var ecf) ? files.EdgeCombiner(TerrainText.Resolve(record.MasterPath, ecf), record.MasterPath) : null);
                 plugin._masters[record.MasterPath] = m;
             }
             (tiles, fills, combiner) = m;
@@ -276,12 +276,12 @@ public sealed class DeepwaterGeneration
         {
             if (PlainFill(grid[x, y]) && PlainFill(grid[x, y - 3])) return true;
             int far = (side - 2) & 3;
-            if (grid[x, y] is not { } lower || lower.Tile.Key.Rotate(lower.Orientation).Edges[far] is null)
-                if (grid[x, y - 3] is not { } upper || upper.Tile.Key.Rotate(upper.Orientation).Edges[far] is null) return true;
+            if (grid[x, y] is not { } lower || lower.Tile.RotatedKey(lower.Orientation).Edges[far] is null)
+                if (grid[x, y - 3] is not { } upper || upper.Tile.RotatedKey(upper.Orientation).Edges[far] is null) return true;
             var a = grid[x, y];
             var b = grid[x, y - 3];
             if (!ThreeByThree(a) || !ThreeByThree(b)) return false;
-            string? ea = a!.Value.Tile.Key.Rotate(a.Value.Orientation).Edges[side], eb = b!.Value.Tile.Key.Rotate(b.Value.Orientation).Edges[side];
+            string? ea = a!.Value.Tile.RotatedKey(a.Value.Orientation).Edges[side], eb = b!.Value.Tile.RotatedKey(b.Value.Orientation).Edges[side];
             if (ea is not null && string.Equals(ea, eb, StringComparison.OrdinalIgnoreCase))
                 throw new InvalidOperationException($"Deepwater seam at ({x}, {y}): equal edges at a seam end; the client reads the master's missing EdgeCombination there (0x141f34200 → 0x1401297c0) and crashes");
             return false;

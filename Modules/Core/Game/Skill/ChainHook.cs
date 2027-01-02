@@ -73,7 +73,7 @@ public static partial class Game
         {
             if (cell == from) break;
             if (!player.Layout.WalkableFor(cell.X, cell.Y, 0) || !ChainHookSight(player, from, cell)) continue;
-            if (player.Blockers.All(b => Math.Max(Math.Abs(cell.X - b.X), Math.Abs(cell.Y - b.Y)) > b.Size + size))
+            if (!ClientPathfinder.ObjectBlocks(player.Blockers, cell.X, cell.Y, size + 1, size + 4))
                 return cell;
         }
         return from;
@@ -175,7 +175,7 @@ public static partial class Game
             }
             else
             {
-                string ao = SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+                string ao = VisualClassFor(player).AnimatedObject;
                 delay = Animations.SingleMeleeContactSeconds(ao, AnimationWeaponProfileFor(player), sequence, seconds);
             }
             // Keep early attack admission from cutting off the paired swing or the travelling beam before contact.
@@ -301,7 +301,7 @@ public static partial class Game
             double delay = maxDistance > ChainHookMaximumCloseRange
                 ? seconds + ChainHookFlight(maxDistance, range, rawAttack)
                 : Animations.SingleMeleeContactSeconds(
-                    SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject,
+                    VisualClassFor(player).AnimatedObject,
                     AnimationWeaponProfileFor(player), sequence, seconds);
             player.NextAttackAt = Math.Max(player.NextAttackAt, began + delay + seconds * AttackTiming.EarlyAllowance);
 

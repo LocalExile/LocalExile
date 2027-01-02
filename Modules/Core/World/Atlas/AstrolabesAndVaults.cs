@@ -435,14 +435,14 @@ public static class AstrolabesAndVaults
     static AccountStash? OnlineOrOfflineStash(string character)
     {
         var online = InGame.Keys.FirstOrDefault(p => !p.Closed &&
-            string.Equals(CharacterName(p), character, StringComparison.OrdinalIgnoreCase));
+            Saves.SaveNames.Equals(CharacterName(p), character));
         return online is not null ? PersonalStashOf(online) : OfflineStash(character);
     }
 
     static ISavedData? OwnerAccountData(Player player)
     {
         string? owner = global::Game.MapRunOf(player)?.Owner ?? MapDevice.ForInstance(player)?.Owner;
-        if (owner is null || string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)) return null;
+        if (owner is null || Saves.SaveNames.Equals(owner, CharacterName(player))) return null;
         var stash = OnlineOrOfflineStash(owner);
         return stash is null ? null : new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
     }
@@ -461,8 +461,7 @@ public static class AstrolabesAndVaults
     static async Task AbandonShapedMap(Player observer, MapDevice.OpenMap map)
     {
         if (map.ContentData?.GetValueOrDefault(ShapedNodeKey) is not { } node) return;
-        var player = InGame.Keys.FirstOrDefault(p => !p.Closed &&
-            string.Equals(CharacterName(p), map.Owner, StringComparison.OrdinalIgnoreCase));
+        var player = InGame.Keys.FirstOrDefault(p => !p.Closed && Saves.SaveNames.Equals(CharacterName(p), map.Owner));
         var stash = player is not null ? PersonalStashOf(player) : OfflineStash(map.Owner);
         if (stash is null) return;
         var data = new global::Game.ModuleSave(stash.ModuleData, stash.ChangeModuleData);
@@ -676,7 +675,7 @@ public static class AstrolabesAndVaults
         // Only the opener's shaped region is identified by the map's Harvest application. A party member's
         // own shaped region covering the same node still progresses with the map's objective.
         && (region.HarvestApplication == objective.Application
-            || !string.Equals(global::Game.MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase));
+            || !Saves.SaveNames.Equals(global::Game.MapRunOf(player)?.Owner, CharacterName(player)));
 
     /// <summary>Handles Shaped Region objectives that use the map's normal completion event.</summary>
     public static Task OnMapCompleted(Player player, AtlasProgress.Node node) =>
@@ -706,7 +705,7 @@ public static class AstrolabesAndVaults
                 var region = regions[i];
                 if (IsHarvestMission(region.MissionTypeRow) != harvest.HasValue) continue;
                 if (harvest is null && (global::Game.MapRunOf(player) is not { ContentData: { } content } active
-                    || !string.Equals(active.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase)
+                    || !Saves.SaveNames.Equals(active.Owner, CharacterName(player))
                     || content.GetValueOrDefault(ShapedNodeKey) != node.Id
                     || content.GetValueOrDefault(ShapedQuadrantKey) != region.QuadrantId.ToString()
                     || region.ActiveRun is Guid expected && expected != active.ActivationId)) continue;
@@ -770,23 +769,20 @@ public static class AstrolabesAndVaults
         if (string.Equals(option.Category, "ApplyAtlasMission", StringComparison.OrdinalIgnoreCase)
             || option.Row == 3728)
         {
-            if (player.TalkingTo != 0)
-            {
-                player.TalkingTo = 0;
-                player.InNpcTalk = false;
-                await Send(player, InstanceNpcs.Talk(0), "0x0084 close Eagon dialogue before opening Atlas");
-            }
+            if (NpcDialogue.ForOption(player).TryClose() is not { } closed) return true;
+            await closed.SendClose("0x0084 close Eagon dialogue before opening Atlas");
             await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 0),
-                $"0x007b open Atlas for Astrolabe/Memory Thread application (NPCTalk {option.Row})");
+                $"0x007b open Atlas for Astrolabe/Memory Thread application (NPCTalk {option.Row})", still: closed.Current);
             return true;
         }
         if (string.Equals(option.Category, "OpenAtlasMissionVault", StringComparison.OrdinalIgnoreCase)
             || option.Row == 3729)
         {
+            var dialogue = NpcDialogue.ForOption(player);
+            if (!dialogue.Current()) return true;
             await OpenNextMemoryVault(player);
-            if (player.TalkingTo != 0)
-                await Send(player, InstanceNpcs.Talk(player.TalkingTo),
-                    "0x0084 refresh Eagon dialogue after Memory Vault");
+            await Send(player, InstanceNpcs.Talk(dialogue.Id),
+                "0x0084 refresh Eagon dialogue after Memory Vault", still: dialogue.CanList);
             return true;
         }
         return false;
@@ -1094,7 +1090,8 @@ public static class AstrolabesAndVaults
 
         Item? Gem()
         {
-            var pool = items.All.Where(type => ItemDrops.Droppable(type)
+            var obtainable = GemSources.DropPool(items);
+            var pool = items.All.Where(type => ItemDrops.Droppable(type) && obtainable.Contains(type.Row)
                 && items.Gem(type) is { MaxLevel: >= 20, IsSupport: false }).ToArray();
             if (pool.Length == 0) return null;
             var type = pool[rng.Next(pool.Length)];
@@ -1113,15 +1110,23 @@ public static class AstrolabesAndVaults
             return ItemCatalog.Create(pool[rng.Next(pool.Length)], random: rng) with { ItemLevel = level };
         }
 
+        // The Zealot's Vault is where the two drop-restricted supports come from, beside gems, uniques and lenses.
+        Item? ZealotReward() => rng.Next(4) switch
+        {
+            0 => Named(rng.Next(2) == 0 ? "Metadata/Items/Gems/SupportGemGreaterMultistrike" : "Metadata/Items/Gems/SupportGemInvention"),
+            1 => Gem(),
+            2 => Named(CurrencyEffects.FacetorsLens) is { } lens
+                ? lens with { GemExperience = new[] { 350_000_000, 500_000_000, 750_000_000 }[rng.Next(3)] } : null,
+            _ => Unique(t => t.Id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) || t.Class is "Ring" or "Amulet" or "Jewel"),
+        };
+
         // The curio weights are server-side. Use the supported catalog and the existing unique weights.
         return vault.AreaId switch
         {
             "MapWorldsMemoryVault1" => (rng.Next(2) == 0
                 ? Unique(t => t.Id.StartsWith("Metadata/Items/Weapons/", StringComparison.Ordinal) || t.Class is "Ring" or "Amulet" or "Jewel")
                 : null) ?? Named("Metadata/Items/DivinationCards/DivinationCardDeck", 5),
-            "MapWorldsMemoryVault2" => (rng.Next(2) == 0 ? Gem()
-                : Unique(t => t.Id.StartsWith("Metadata/Items/Armours/", StringComparison.Ordinal) || t.Class is "Ring" or "Amulet" or "Jewel"))
-                ?? Named("Metadata/Items/Currency/CurrencyGemQuality", 5),
+            "MapWorldsMemoryVault2" => ZealotReward() ?? Named("Metadata/Items/Currency/CurrencyGemQuality", 5),
             "MapWorldsMemoryVault3" => (rng.Next(3) == 0 ? Named("Metadata/Items/Currency/CurrencyValdoPuzzleBox")
                 : rng.Next(2) == 0 ? Scarab() : Unique(_ => true))
                 ?? Named("Metadata/Items/Maps/MapKeyTier16"),

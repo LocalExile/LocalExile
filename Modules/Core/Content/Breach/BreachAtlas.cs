@@ -44,6 +44,8 @@ public sealed record BreachAtlas
     public int MonsterQuantityPct { get; init; }
     public int NumberOfMagicPacksPct { get; init; }
     public int NumberOfRarePacksPct { get; init; }
+    public int MapNumberOfMagicPacksPct { get; init; }
+    public int MapNumberOfRarePacksPct { get; init; }
     public int AdditionalRareMonsters { get; init; }
     public int MonstersLifePct { get; init; }
     public int MonstersDamagePct { get; init; }
@@ -146,6 +148,8 @@ public sealed record BreachAtlas
             MonsterQuantityPct = S(Stat.MapBreachMonsterQuantityPlusPct),
             NumberOfMagicPacksPct = S(Stat.MapBreachNumberOfMagicPacksPlusPct),
             NumberOfRarePacksPct = S(Stat.MapBreachNumberOfRarePacksPlusPct),
+            MapNumberOfMagicPacksPct = S(Stat.MapNumberOfMagicPacksPlusPct),
+            MapNumberOfRarePacksPct = S(Stat.MapNumberOfRarePacksPlusPct),
             AdditionalRareMonsters = Math.Max(0, S(Stat.MapBreachXAdditionalRareMonsters)),
             MonstersLifePct = S(Stat.MapBreachMonstersLifePlusPct),
             MonstersDamagePct = S(Stat.MapBreachMonstersDamagePlusPct),
@@ -291,14 +295,30 @@ public sealed record BreachAtlas
     }
 
     /// <summary>Rolls a Wombgift BaseItemType Id weighted by Atlas Wombgift-type chance stats and player fruit-find stats.</summary>
-    public string RollWombgiftBaseId(Player player, Random rng)
+    public string? RollWombgiftBaseId(Player player, Random rng) => RollWombgiftBaseId(player, BreachTables.AreaLevel(player), rng);
+
+    /// <summary>Rolls a Wombgift BaseItemType Id for <paramref name="level"/>, or null when none of the four types is
+    /// eligible. Weights follow the community sample (~44/24/19/13 Provisioning/Lavish/Ancient/Mysterious) and a type
+    /// needs its DropLevel to be eligible.</summary>
+    public string? RollWombgiftBaseId(Player player, int level, Random rng)
     {
         var ps = CharacterPlayerStats(player);
+        var catalog = ItemsFor(player);
         int P(uint stat) => ps.GetValueOrDefault(stat);
-        double wProvisioning = Math.Max(5, 36.0 * (1.0 + (ProvisioningWombgiftChancePct + P(Stat.BrequelEquipmentFruitFoundChancePlusPct)) / 100.0));
-        double wLavish = Math.Max(5, 32.0 * (1.0 + (LavishWombgiftChancePct + P(Stat.BrequelCurrencyFruitFoundChancePlusPct)) / 100.0));
-        double wAncient = Math.Max(3, 18.0 * (1.0 + (AncientWombgiftChancePct + P(Stat.BrequelUniqueFruitFoundChancePlusPct)) / 100.0));
-        double wMysterious = Math.Max(3, 14.0 * (1.0 + (MysteriousWombgiftChancePct + P(Stat.BrequelMiscFruitFoundChancePlusPct)) / 100.0));
+        bool Eligible(string id) => catalog.ById(id) is { Supported: true } type && type.DropLevel <= level;
+        bool provisioning = Eligible(BreachTables.ProvisioningWombgift);
+        bool lavish = Eligible(BreachTables.LavishWombgift);
+        bool ancient = Eligible(BreachTables.AncientWombgift);
+        bool mysterious = Eligible(BreachTables.MysteriousWombgift);
+        if (!provisioning && !lavish && !ancient && !mysterious) return null;
+        double wProvisioning = provisioning
+            ? Math.Max(5, 44.0 * (1.0 + (ProvisioningWombgiftChancePct + P(Stat.BrequelEquipmentFruitFoundChancePlusPct)) / 100.0)) : 0;
+        double wLavish = lavish
+            ? Math.Max(5, 24.0 * (1.0 + (LavishWombgiftChancePct + P(Stat.BrequelCurrencyFruitFoundChancePlusPct)) / 100.0)) : 0;
+        double wAncient = ancient
+            ? Math.Max(3, 19.0 * (1.0 + (AncientWombgiftChancePct + P(Stat.BrequelUniqueFruitFoundChancePlusPct)) / 100.0)) : 0;
+        double wMysterious = mysterious
+            ? Math.Max(3, 13.0 * (1.0 + (MysteriousWombgiftChancePct + P(Stat.BrequelMiscFruitFoundChancePlusPct)) / 100.0)) : 0;
         double total = wProvisioning + wLavish + wAncient + wMysterious;
         double roll = rng.NextDouble() * total;
         if ((roll -= wProvisioning) < 0) return BreachTables.ProvisioningWombgift;
@@ -307,15 +327,18 @@ public sealed record BreachAtlas
         return BreachTables.MysteriousWombgift;
     }
 
-    /// <summary>Rolls pack rarity honoring <c>map_breach_number_of_magic_packs_+%</c> and <c>map_breach_number_of_rare_packs_+%</c>.</summary>
+    /// <summary>Rolls pack rarity honoring Breach and general map magic/rare pack mods
+    /// (<c>map_breach_number_of_*_packs_+%</c> and <c>map_number_of_*_packs_+%</c>).</summary>
     public MonsterRarity RollPackRarity(Random rng)
     {
         double baseRare = 1.0 - BreachTables.NormalShare - BreachTables.MagicShare;
-        double rareChance = Math.Clamp(baseRare * Math.Max(0.2, 1.0 + NumberOfRarePacksPct / 100.0), 0.01, 0.35);
+        double rarePct = NumberOfRarePacksPct + MapNumberOfRarePacksPct;
+        double magicPct = NumberOfMagicPacksPct + MapNumberOfMagicPacksPct;
+        double rareChance = Math.Clamp(baseRare * Math.Max(0.2, 1.0 + rarePct / 100.0), 0.01, 0.35);
         // The capture's magic share already included its character's tree boosts; 13.7% base with a 31% magic-pack
         // stat gives the ~18% magic share seen in official 3.29.3 maps, matched by white/blue/yellow Breach runs.
         const double baseMagic = 0.137;
-        double magicChance = Math.Clamp(baseMagic * Math.Max(0.2, 1.0 + NumberOfMagicPacksPct / 100.0), 0.05, 0.55);
+        double magicChance = Math.Clamp(baseMagic * Math.Max(0.2, 1.0 + magicPct / 100.0), 0.05, 0.55);
         double u = rng.NextDouble();
         if (u < rareChance) return MonsterRarity.Rare;
         if (u < rareChance + magicChance) return MonsterRarity.Magic;

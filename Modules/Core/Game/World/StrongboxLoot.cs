@@ -24,6 +24,12 @@ public static class StrongboxLoot
     static readonly HashSet<string> ArmourClasses = new(StringComparer.Ordinal) { "Body Armour", "Helmet", "Gloves", "Boots", "Shield" };
     static readonly HashSet<string> JewelleryClasses = new(StringComparer.Ordinal) { "Ring", "Amulet", "Belt" };
 
+    // Our own bound on the same-base rares and the Sacrifice fragments of one box (the client's mods give at most 10
+    // and 5).
+    const int MaxGrandmasterExtras = 64;
+    // Our own bound on the Maelström Cell's full-stack cards (the client's mod gives at most 10).
+    const int MaxFullStackCards = 64;
+
     /// <summary>The scarab stats of the "of Scarabs" suffixes (chest_drop_additional_&lt;word&gt;_scarabs) and the
     /// BaseItemTypes family (Metadata/Items/Scarabs/Scarab&lt;family&gt;…) each names.</summary>
     static readonly Dictionary<string, string> ScarabFamilies = new(StringComparer.Ordinal)
@@ -172,7 +178,7 @@ public static class StrongboxLoot
             * Math.Max(0, rules.ItemDropMultiplier);
         // Items that ignore quantity bonuses keep a chance of 1 / (area and box quantity), without the base count.
         double nonPartyQuantity = scale.Quantity(boxIiqPct) / scale.Party.Quantity * Math.Max(0, rules.ItemDropMultiplier);
-        int count = Math.Max(1, (int)Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0));
+        int count = (int)Math.Clamp(Math.Floor(quantity) + (rng.NextDouble() < quantity - Math.Floor(quantity) ? 1 : 0), 1, ItemDrops.MaxContainerItems);
         // The box's "more rarity" on top of its hidden rarity, multiplied by Area/Map IIR (never Player IIR).
         double moreRarity = 1 + boxStat("chest_item_rarity_+%_final_from_mod") / 100.0;
         int boxIirPct = (int)Math.Round((100 + boxStat("chest_hidden_item_rarity_+%") + boxStat("chest_item_rarity_+%")) * moreRarity) - 100;
@@ -184,14 +190,13 @@ public static class StrongboxLoot
         var chances = ItemDrops.WithIncreasedRarity(baseChances, increasedRarity, rules.EquipmentRarityMultiplier);
         double uniqueDropScale = SystemSettings.Default.DropUniqueChanceMultiplier * SystemSettings.Default.DropMultiplier("unique_rarity");
         var result = new List<ItemDrops.Drop>();
-        int mapTier = Stat("map_tier");
         bool supportsOnly = boxStat("chest_drops_only_support_gems") != 0;
         ItemCatalog.BaseType[] bases = box.Kind switch
         {
             Contents.Armour => Bases(t => ArmourClasses.Contains(t.Class)),
             Contents.Weapon => Bases(t => t.Components.Contains("Weapon")),
             Contents.Jewellery => Bases(t => JewelleryClasses.Contains(t.Class)),
-            Contents.Jewel => [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class is "Jewel" or "AbyssJewel")],
+            Contents.Jewel => [.. catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class == "Jewel")],
             Contents.Flask => boxStat("chest_drops_only_hybrid_flasks") != 0
                 ? catalog.All.Where(t => ItemDrops.Droppable(t) && t.DropLevel <= level && t.Class == "HybridFlask").ToArray() is { Length: > 0 } hybrids
                     ? hybrids
@@ -235,6 +240,14 @@ public static class StrongboxLoot
         for (int i = 0; i < normal; i++) if (ExtraItem(ItemRarity.Normal) is { } d) result.Add(d);
         for (int i = 0; i < magic; i++) if (ExtraItem(ItemRarity.Magic) is { } d) result.Add(d);
         for (int i = 0; i < rare; i++) if (ExtraItem(ItemRarity.Rare) is { } d) result.Add(d);
+        // "Additional Rare Items of the same type" (Grandmaster's Trove): one base, picked once for the box.
+        if (boxStat("chest_drops_extra_rare_items_of_same_base_type") is int sameBaseCount and > 0
+            && Bases(_ => true) is { Length: > 0 } anyBase)
+        {
+            ItemCatalog.BaseType[] sameBase = [ItemDrops.PickLevelWeighted(anyBase, level, rng)];
+            for (int i = 0; i < Math.Min(sameBaseCount, MaxGrandmasterExtras); i++)
+                if (Equipment(sameBase, ItemRarity.Rare) is { } d) result.Add(d);
+        }
         int uniques = boxStat("chest_drop_additional_unqiue_items"), poolUniques = boxStat("chest_drop_additional_number_of_uniques_of_drop_pool_types");
         for (int i = 0; i < uniques; i++) if (Unique(_ => true) is { } d) result.Add(d);
         for (int i = 0; i < poolUniques; i++) if (Unique(KindClass) is { } d) result.Add(d);
@@ -252,6 +265,20 @@ public static class StrongboxLoot
         AddCards(catalog, level, rng, result, boxStat("chest_drop_additional_unique_item_divination_cards"), r => r.Kind == "unique");
         AddCards(catalog, level, rng, result, boxStat("chest_drop_additional_corrupted_item_divination_cards"), r => r.Corrupted);
         AddCards(catalog, level, rng, result, boxStat("chest_drop_additional_currency_item_divination_cards"), r => r.Kind == "currency");
+        // The Maelström Cell: X cards whose full stack (CurrencyItems.StackSize) is its rolled number. Never boss-only
+        // cards; boss_drop_card and source-limited ones only when the card area, resolved as for monster kills, lists
+        // them. Cards tied to other maps stay: without them the areas checked had no card with a full stack of 10 or
+        // 11. Its "additional Shaper or Elder cards" line has no count in the client's tables, so it adds nothing.
+        if (boxStat("chest_drop_X_divination_cards") is int stackCards and > 0)
+        {
+            int fullStack = boxStat("chest_drop_divination_cards_with_full_stack_number_X");
+            var map = MapRunOf(player);
+            var cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, stats, rng);
+            var allowed = drops.CardIdsAllowedIn(cardArea,
+                map?.Area.Tier ?? 0, map?.Area.SecondaryDivinationCardArea);
+            AddCards(catalog, level, rng, result, Math.Min(stackCards, MaxFullStackCards),
+                r => allowed.Contains(r.Card) && catalog.Find(r.Card)?.MaxStack == fullStack);
+        }
         for (int i = 0; i < boxStat("chest_drop_additional_divination_cards_from_current_world_area"); i++)
         {
             if (RollAreaCard() is { } areaCard) result.Add(areaCard);
@@ -274,6 +301,11 @@ public static class StrongboxLoot
             var type = vaal[rng.Next(vaal.Length)];
             result.Add(new(ItemCatalog.Create(type) with { ItemLevel = 1, Corrupted = true }, type));
         }
+        // Sacrifice fragments, each of the four at an equal chance (as Izaro's chests give them).
+        for (int i = 0; i < Math.Min(boxStat("chest_drops_extra_vaal_fragments"), MaxGrandmasterExtras); i++)
+            if (catalog.Find($"Metadata/Items/MapFragments/CurrencyVaalFragment1_{rng.Next(1, 5)}")
+                is { Supported: true } sacrifice)
+                result.Add(new(ItemCatalog.Create(sacrifice), sacrifice));
         foreach (var (word, family) in ScarabFamilies)
             for (int i = 0; i < boxStat($"chest_drop_additional_{word}_scarabs"); i++)
                 if (Scarab(family) is { } d) result.Add(d);
@@ -345,9 +377,15 @@ public static class StrongboxLoot
         result.AddRange(copies.Select(c => mirrored && c.Type.MaxStack <= 1 ? c with { Item = c.Item with { Mirrored = true } } : c));
         return result;
 
-        ItemDrops.Drop? RollAreaCard() =>
-            drops.Card(rng, level, player.Layout.Id, mapTier, factors: null, context: boxContext)
-            ?? drops.Card(rng, level, factors: null, context: boxContext);
+        // Area cards use the pool monster kills use: a Scrying Orb puts its source map's in place of the map's own.
+        ItemDrops.Drop? RollAreaCard()
+        {
+            var map = MapRunOf(player);
+            var cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, map, stats, rng);
+            return drops.Card(rng, level, cardArea, map?.Area.Tier ?? 0, factors: null, context: boxContext,
+                    secondaryArea: map?.Area.SecondaryDivinationCardArea)
+                ?? drops.Card(rng, level, factors: null, context: boxContext);
+        }
 
         ItemDrops.Drop? One()
         {
@@ -405,13 +443,13 @@ public static class StrongboxLoot
                     return uniqueDrop;
                 if (type.Class.EndsWith("Flask", StringComparison.Ordinal))
                     rarity = rolledUnique || rng.NextDouble() < chances.Magic ? ItemRarity.Magic : ItemRarity.Normal;
-                else if (type.Class is "Jewel" or "AbyssJewel")
+                else if (type.Class == "Jewel")
                     rarity = rolledUnique || rng.NextDouble() < chances.Rare ? ItemRarity.Rare : ItemRarity.Magic;
                 else
                     rarity = rolledUnique || rng.NextDouble() < chances.Rare ? ItemRarity.Rare
                         : rng.NextDouble() < chances.Magic ? ItemRarity.Magic : ItemRarity.Normal;
             }
-            else if (rarity == ItemRarity.Normal && type.Class is "Jewel" or "AbyssJewel")
+            else if (rarity == ItemRarity.Normal && type.Class == "Jewel")
             {
                 rarity = ItemRarity.Magic;
             }
@@ -439,7 +477,7 @@ public static class StrongboxLoot
             Contents.Armour => ArmourClasses.Contains(t.Class),
             Contents.Weapon => t.Components.Contains("Weapon"),
             Contents.Jewellery => JewelleryClasses.Contains(t.Class),
-            Contents.Jewel => t.Class is "Jewel" or "AbyssJewel",
+            Contents.Jewel => t.Class == "Jewel",
             Contents.Flask => t.Class.EndsWith("Flask", StringComparison.Ordinal) || t.Class == "Tincture",
             Contents.Map => t.Class is "Map" or "MapKey",
             _ => true,

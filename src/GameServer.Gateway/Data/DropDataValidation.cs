@@ -8,11 +8,13 @@ using GameServer.Storage;
 public static class DropDataValidation
 {
     /// <summary>Reads and checks every drop and unique-weight table of <paramref name="store"/>; publishes nothing.</summary>
-    public static void Validate(GameDataStore store)
+    public static void Validate(GameDataStore store) => Validate(store, DropTableData.Load(store));
+
+    internal static void Validate(GameDataStore store, DropTableData data)
     {
         Weights(store.LoadUniqueWeights(), "unique_weights");
         Weights(store.LoadUniqueWeightOverrides(), "unique_weight_overrides");
-        Drops(store);
+        Drops(data);
     }
 
     public static void Weights(IEnumerable<GameDataStore.UniqueWeightRow> rows, string table)
@@ -25,55 +27,57 @@ public static class DropDataValidation
         }
     }
 
-    public static void Drops(GameDataStore store)
+    public static void Drops(GameDataStore store) => Drops(DropTableData.Load(store));
+
+    internal static void Drops(DropTableData data)
     {
-        foreach (var r in store.LoadCurrencyWeights())
+        foreach (var r in data.CurrencyWeights)
         {
             string key = $"currency_id={r.CurrencyId}";
             Weight("drop_currency_weights", key, "weight", r.Weight);
             Level("drop_currency_weights", key, "drop_level", r.DropLevel, 1);
             Confidence("drop_currency_weights", key, r.Confidence);
         }
-        foreach (var r in store.LoadCurrencySources())
+        foreach (var r in data.CurrencySources)
         {
             string key = $"currency_id={r.CurrencyId}, source={r.SourceKind}/{r.SourceId}";
             Weight("drop_currency_sources", key, "weight", r.Weight);
             Level("drop_currency_sources", key, "drop_level", r.DropLevel, 1);
             Confidence("drop_currency_sources", key, r.Confidence);
         }
-        foreach (var r in store.LoadBossItems())
+        foreach (var r in data.BossItems)
         {
             string key = $"boss_id={r.BossId}, item_id={r.ItemId}";
             Chance("drop_boss_items", key, "chance", r.Chance, nullable: true);
             Chance("drop_boss_items", key, "override chance", r.OverrideChance, nullable: true);
             Confidence("drop_boss_items", key, r.Confidence);
         }
-        foreach (var r in store.LoadCardAreas())
+        foreach (var r in data.CardAreas)
         {
             string key = $"area_id={r.AreaId}, card_id={r.CardId}";
             Level("drop_card_areas", key, "min_map_tier", r.MinMapTier, 0, 16);
             Confidence("drop_card_areas", key, r.Confidence);
         }
-        foreach (var r in store.LoadCardSources())
+        foreach (var r in data.CardSources)
         {
             string key = $"card_id={r.CardId}, source={r.SourceKind}/{r.SourceId}";
             if (r.MinMapTier is { } tier) Level("drop_card_sources", key, "min_map_tier", tier, 0, 16);
             Level("drop_card_sources", key, "drop_level", r.DropLevel, 0); // 0 = any level
             Confidence("drop_card_sources", key, r.Confidence);
         }
-        foreach (var r in store.LoadItemWeights())
+        foreach (var r in data.ItemWeights)
         {
             string key = $"category={r.Category}, item_id={r.ItemId}";
             Weight("drop_item_weights", key, "weight", r.Weight);
             Confidence("drop_item_weights", key, r.Confidence);
         }
-        foreach (var r in store.LoadBossPools())
+        foreach (var r in data.BossPools)
         {
             string key = $"boss_id={r.BossId}, group={r.PoolGroup}, item_id={r.ItemId}";
             Weight("drop_boss_pools", key, "weight_or_chance", r.WeightOrChance);
             Confidence("drop_boss_pools", key, r.Confidence);
         }
-        foreach (var r in store.LoadRewardPools())
+        foreach (var r in data.RewardPools)
         {
             string key = $"pool_id={r.PoolId}, entry_id={r.EntryId}";
             Weight("drop_reward_pools", key, "weight", r.Weight);
@@ -84,23 +88,23 @@ public static class DropDataValidation
         }
         // The snapshot keys unique_drop_levels by name ignoring case, while the table key is case-sensitive.
         var uniqueNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in store.LoadUniqueDropLevels())
+        foreach (var r in data.UniqueDropLevels)
         {
             if (!uniqueNames.Add(r.Name))
                 Fail("unique_drop_levels", $"name={r.Name}", "name", r.Name, "duplicates another name when case is ignored");
             Level("unique_drop_levels", $"name={r.Name}", "min_drop_level", r.MinDropLevel, 1);
             Confidence("unique_drop_levels", $"name={r.Name}", r.Confidence);
         }
-        Constants(store);
-        BossPolicies(store);
+        Constants(data.LootConstants);
+        BossPolicies(data);
     }
 
     /// <summary>Every pool/item row names a boss in <c>drop_bosses</c>, and a <c>per_boss</c> or <c>pinnacle</c> boss has
     /// enabled rows (otherwise it would silently roll the global pool); <c>global</c>, <c>campaign</c> and <c>unique_map</c>
     /// bosses may have rows.</summary>
-    static void BossPolicies(GameDataStore store)
+    static void BossPolicies(DropTableData data)
     {
-        var bosses = store.LoadBosses();
+        var bosses = data.Bosses;
         var known = new Dictionary<string, GameDataStore.BossRow>(bosses.Count, StringComparer.Ordinal);
         foreach (var b in bosses)
         {
@@ -109,13 +113,13 @@ public static class DropDataValidation
                 Fail("drop_bosses", $"boss_id={b.BossId}", "pool_policy", b.PoolPolicy, "must be per_boss, global, campaign, unique_map or pinnacle");
         }
         var withRows = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var r in store.LoadBossPools())
+        foreach (var r in data.BossPools)
         {
             if (!known.ContainsKey(r.BossId))
                 Fail("drop_boss_pools", $"boss_id={r.BossId}, group={r.PoolGroup}, item_id={r.ItemId}", "boss_id", r.BossId, "is not in drop_bosses");
             if (r.Enabled) withRows.Add(r.BossId);
         }
-        foreach (var r in store.LoadBossItems())
+        foreach (var r in data.BossItems)
         {
             if (r.Source == "operator override") { withRows.Add(r.BossId); continue; } // override-only pair, owned by the operator
             if (!known.ContainsKey(r.BossId))
@@ -127,9 +131,8 @@ public static class DropDataValidation
                 Fail("drop_bosses", $"boss_id={b.BossId}", "pool_policy", b.PoolPolicy, "needs enabled drop_boss_pools or drop_boss_items rows");
     }
 
-    static void Constants(GameDataStore store)
+    static void Constants(IReadOnlyList<GameDataStore.LootConstantRow> rows)
     {
-        var rows = store.LoadLootConstants();
         var values = new Dictionary<string, double>(rows.Count, StringComparer.Ordinal);
         foreach (var r in rows) values[r.Key] = r.Value;
         foreach (var r in rows)

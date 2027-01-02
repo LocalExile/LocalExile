@@ -48,7 +48,7 @@ internal static class DeepwaterEncounters
         public HashSet<uint> Guards { get; } = [];
         public List<AreaPopulation.Spawn> Pending { get; } = [];
         /// <summary>The characters who opened it (one buff grant per instance and character: DeepwaterBuffs).</summary>
-        public HashSet<string> Granted { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Granted { get; } = new(Saves.SaveNames);
         /// <summary>A Coral Nest whose coral has shattered (its chest is created with <c>buff</c> 1, the shatter's end).</summary>
         public bool Shattered { get; set; }
         /// <summary>Who started it: a Coral Nest opens itself when its guards are dead, and the buff is theirs.</summary>
@@ -351,7 +351,8 @@ internal static class DeepwaterEncounters
         if (!await global::Game.SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
             $"0x02bb Allflame encounter 0x{id:x} {type.Split('/')[^1]} at ({x}, {y}){(opened ? " (opened)" : "")}")) return;
         await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
-        if (info.Blocking) player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking) player.SetObjectBlocker(id, x, y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(type));
     }
 
     static async Task SendStates(Player player, string type, uint id, StateMachineData? states, string what)
@@ -366,11 +367,11 @@ internal static class DeepwaterEncounters
     // Every member sees the encounter's states now (the chest and its parts).
     static async Task Broadcast(Player player, Encounter e, string what)
     {
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
-        {
-            await SendStates(member, e.Type, e.Id, ChestStates(e), what);
-            foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), what);
-        });
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), e.Id,
+            member => SendStates(member, e.Type, e.Id, ChestStates(e), what));
+        foreach (var p in e.Parts)
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id,
+                member => SendStates(member, p.Type, p.Id, PartStates(e, p), what));
     }
 
     // ---- start ----
@@ -389,10 +390,9 @@ internal static class DeepwaterEncounters
         module.Log($"{CharacterName(player)}: Allflame {e.Kind} 0x{e.Id:x} at ({e.X}, {e.Y}) starts, {e.Pending.Count} guards");
         if (e.Kind == EncounterKind.CoralNest)
         {
-            await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
-            {
-                foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), "started");
-            });
+            foreach (var p in e.Parts)
+                await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id,
+                    member => SendStates(member, p.Type, p.Id, PartStates(e, p), "started"));
             await SwapOpened(player, area, e, "shatter");
         }
         else
@@ -676,7 +676,7 @@ internal static class DeepwaterEncounters
     {
         if (e.Starter is { } starter)
             foreach (var member in DeepwaterLoot.Members(player))
-                if (string.Equals(CharacterName(member), starter, StringComparison.OrdinalIgnoreCase)) return member;
+                if (Saves.SaveNames.Equals(CharacterName(member), starter)) return member;
         return player;
     }
 
@@ -690,10 +690,10 @@ internal static class DeepwaterEncounters
         e.Phase = Phase.Opened;
         e.Granted.Add(CharacterName(player));
         Keep(player, area);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
-        {
-            foreach (var p in e.Parts) await SendStates(member, p.Type, p.Id, PartStates(e, p), "opened");
-        });
+        foreach (var p in e.Parts)
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), p.Id,
+                member => SendStates(member, p.Type, p.Id, PartStates(e, p), "opened"));
+        bool alreadyShattered = e.Kind == EncounterKind.CoralNest && e.Shattered;
         if (e.Kind != EncounterKind.CoralNest) await SwapOpened(player, area, e, "open");
         else if (!e.Shattered)
         {
@@ -704,7 +704,11 @@ internal static class DeepwaterEncounters
         var drops = Loot(player, e);
         module.Log($"{CharacterName(player)}: Allflame {e.Kind} 0x{was:x} opened (now 0x{e.Id:x}): {string.Join(", ", drops.Select(d => d.Type.Name))}");
         int size = QuestObjectTypes.Find(e.Type)?.Size ?? 1;
-        await DeepwaterLoot.Drop(player, e.X, e.Y, size, $"Allflame {e.Kind} 0x{e.Id:x}", drops);
+        double dropDelay = alreadyShattered
+            ? ChestAnimations.ChestDropDelaySeconds
+            : ChestAnimations.AllflameOpenDropDelaySeconds;
+        await DeepwaterLoot.Drop(player, e.X, e.Y, size, $"Allflame {e.Kind} 0x{e.Id:x}", drops,
+            dropDelay, ChestAnimations.ChestFountainIntervalSeconds);
         await DeepwaterBuffs.Grant(module, player, e.Kind);
     }
 
@@ -730,7 +734,7 @@ internal static class DeepwaterEncounters
             && !LeagueFor(player).HardMode
             && CampaignLinkedDrops.TryGetValue(player.Layout.Id, out var guarantee))
         {
-            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var seen = new HashSet<string>(Saves.SaveNames);
             foreach (var member in DeepwaterLoot.Members(player).Prepend(player))
             {
                 string name = CharacterName(member);
@@ -776,7 +780,7 @@ internal static class DeepwaterEncounters
         if (rolled is null)
         {
             var fallback = catalog.All
-                .Where(t => t.Supported && t.CanBeMirrored && t.DropLevel <= level
+                .Where(t => ItemDrops.Droppable(t) && t.CanBeMirrored && t.DropLevel <= level
                     && t.Components.Contains("Sockets") && !t.HasOneSocket
                     && (bodyArmourOnly ? t.Class == "Body Armour" : t.Class is "Body Armour" or "Helmet" or "Gloves" or "Boots"))
                 .ToList();

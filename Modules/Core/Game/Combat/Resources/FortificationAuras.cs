@@ -38,9 +38,10 @@ public static partial class Game
         public bool HasExpiry;
     }
 
-    sealed class CachedItemKingmaker(ModCatalog mods, KingmakerAura aura)
+    sealed class CachedItemKingmaker(ModCatalog mods, long modsRevision, KingmakerAura aura)
     {
         public readonly ModCatalog Mods = mods;
+        public readonly long ModsRevision = modsRevision;
         public readonly KingmakerAura Aura = aura;
     }
 
@@ -49,14 +50,15 @@ public static partial class Game
         public PlayerInventories? Items;
         public long Changes;
         public HashSet<uint>? Inactive;
-        public int InactiveCount;
         public ModCatalog? Mods;
+        public long ModsRevision;
         public KingmakerAura Aura;
     }
 
-    sealed class CachedItemGarb(ModCatalog mods, bool grants)
+    sealed class CachedItemGarb(ModCatalog mods, long modsRevision, bool grants)
     {
         public readonly ModCatalog Mods = mods;
+        public readonly long ModsRevision = modsRevision;
         public readonly bool Grants = grants;
     }
 
@@ -65,8 +67,8 @@ public static partial class Game
         public PlayerInventories? Items;
         public long Changes;
         public HashSet<uint>? Inactive;
-        public int InactiveCount;
         public ModCatalog? Mods;
+        public long ModsRevision;
         public bool Grants;
     }
 
@@ -79,7 +81,9 @@ public static partial class Game
     static bool ReadGarbActionSpeedFloor(Item item, ModCatalog mods)
     {
         if (item.Mods.Count == 0) return false;
-        if (ItemGarbAuras.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods))
+        long modsRevision = mods.Revision;
+        if (ItemGarbAuras.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods)
+            && cached.ModsRevision == modsRevision)
             return cached.Grants;
         bool grants = false;
         foreach (var mod in item.Mods)
@@ -93,7 +97,7 @@ public static partial class Game
                 }
             if (grants) break;
         }
-        ItemGarbAuras.AddOrUpdate(item, new CachedItemGarb(mods, grants));
+        ItemGarbAuras.AddOrUpdate(item, new CachedItemGarb(mods, modsRevision, grants));
         return grants;
     }
 
@@ -126,12 +130,11 @@ public static partial class Game
         var items = ItemsOf(player);
         var mods = ItemsFor(player).Mods;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-        int inactiveCount = inactive?.Count ?? 0;
-        long changes = items.Changes;
+        long changes = items.Changes, modsRevision = mods.Revision;
         var entry = cache.GetOrCreateValue(player);
         if (ReferenceEquals(entry.Items, items) && entry.Changes == changes
-            && ReferenceEquals(entry.Inactive, inactive) && entry.InactiveCount == inactiveCount
-            && ReferenceEquals(entry.Mods, mods))
+            && SameInactiveItems(entry.Inactive, inactive)
+            && ReferenceEquals(entry.Mods, mods) && entry.ModsRevision == modsRevision)
             return entry.Grants;
 
         bool grants = false;
@@ -149,8 +152,8 @@ public static partial class Game
         entry.Items = items;
         entry.Changes = changes;
         entry.Inactive = inactive;
-        entry.InactiveCount = inactiveCount;
         entry.Mods = mods;
+        entry.ModsRevision = modsRevision;
         entry.Grants = grants;
         return grants;
     }
@@ -292,10 +295,12 @@ public static partial class Game
     static bool ReadPerquilsToe(Item item, ModCatalog mods)
     {
         if (item.Mods.Count == 0) return false;
-        if (ItemPerquilsToes.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods))
+        long modsRevision = mods.Revision;
+        if (ItemPerquilsToes.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods)
+            && cached.ModsRevision == modsRevision)
             return cached.Grants;
         bool grants = ItemModStats.ModifierStatValue(item, mods, Stat.LocalDisplayNearbyAlliesExtraDamageRolls) > 0;
-        ItemPerquilsToes.AddOrUpdate(item, new CachedItemGarb(mods, grants));
+        ItemPerquilsToes.AddOrUpdate(item, new CachedItemGarb(mods, modsRevision, grants));
         return grants;
     }
 
@@ -466,7 +471,9 @@ public static partial class Game
     static KingmakerAura ReadKingmaker(Item item, ModCatalog mods)
     {
         if (item.Mods.Count == 0) return default;
-        if (ItemKingmakers.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods))
+        long modsRevision = mods.Revision;
+        if (ItemKingmakers.TryGetValue(item, out var cached) && ReferenceEquals(cached.Mods, mods)
+            && cached.ModsRevision == modsRevision)
             return cached.Aura;
         int fortify = 0, critMulti = 0, iir = 0;
         bool culling = false;
@@ -491,7 +498,7 @@ public static partial class Game
                 }
         }
         var aura = new KingmakerAura(fortify, culling, critMulti, iir);
-        ItemKingmakers.AddOrUpdate(item, new CachedItemKingmaker(mods, aura));
+        ItemKingmakers.AddOrUpdate(item, new CachedItemKingmaker(mods, modsRevision, aura));
         return aura;
     }
 
@@ -532,12 +539,11 @@ public static partial class Game
         var items = ItemsOf(player);
         var mods = ItemsFor(player).Mods;
         var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
-        int inactiveCount = inactive?.Count ?? 0;
-        long changes = items.Changes;
+        long changes = items.Changes, modsRevision = mods.Revision;
         var entry = OwnKingmakerCache.GetOrCreateValue(player);
         if (ReferenceEquals(entry.Items, items) && entry.Changes == changes
-            && ReferenceEquals(entry.Inactive, inactive) && entry.InactiveCount == inactiveCount
-            && ReferenceEquals(entry.Mods, mods))
+            && SameInactiveItems(entry.Inactive, inactive)
+            && ReferenceEquals(entry.Mods, mods) && entry.ModsRevision == modsRevision)
             return entry.Aura;
 
         KingmakerAura aura = default;
@@ -549,8 +555,8 @@ public static partial class Game
         entry.Items = items;
         entry.Changes = changes;
         entry.Inactive = inactive;
-        entry.InactiveCount = inactiveCount;
         entry.Mods = mods;
+        entry.ModsRevision = modsRevision;
         entry.Aura = aura;
         return aura;
     }

@@ -210,7 +210,7 @@ public static partial class Game
             else
             {
                 timeless = null;
-                foreach (var jewel in items.Items(PlayerInventories.PassiveJewels).OrderBy(i => i.X))
+                foreach (var jewel in items.Items(PlayerInventories.PassiveJewels).Where(i => !Passives.IsAtlasJewelSlot(i.X)).OrderBy(i => i.X))
                     if (jewel.Item.Identified && TimelessJewelCatalog.Read(jewel.Item, mods) is { } spec)
                         (timeless ??= []).Add((jewel.X, spec));
                 memo.Timeless = timeless;
@@ -512,6 +512,7 @@ public static partial class Game
             if (!success) return false;
             if (SingleUseCooldown.ForSkill(skills, Stats, grant.Effect, grant.Level, CharacterPlayerStats(recipient), own)
                 is not { } plan) return false;
+            plan = WithAreaCooldown(recipient, plan, CharacterPlayerStats(recipient));
             var state = CooldownStateLocked(recipient, grant.Effect, plan, now);
             if (!state.TryUse(now, plan)) return false;
             recipient.SkillReadyAt[grant.Effect] = now + state.RemainingSeconds;
@@ -608,7 +609,7 @@ public static partial class Game
             if (now >= player.Walk.ArrivesAt) run = 0;
             return 0;
         }
-        var rig = SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject;
+        var rig = VisualClassFor(player).AnimatedObject;
         int steps = PassiveGrantedSkills.Footsteps(before, run, Animations.RunClip(rig, AnimationWeaponProfileFor(player)));
         if (now >= player.Walk.ArrivesAt) run = 0;
         return steps;
@@ -731,6 +732,14 @@ public static partial class Game
             int staffSpell = Merged(Stat.SpellStaffDamagePlusPct) is int staff and not 0
                 && WeaponTypeDamage.FamilyOf(WeaponFor(player).ItemClass) == "staff" ? staff : 0;
             var poacherType = AddedDamageTarget(Merged) ?? DamageType.Physical;
+            // The ailment rows already hold Covered in Spiders' less damage (AilmentPanelStats.SupportMore).
+            var ailmentContext = Player(Stat.CoveredInSpidersDamagePlusPctFinal) == 0 ? context : context with
+            {
+                ActualCaster = playerStats.Where(v => v.Key != Stat.CoveredInSpidersDamagePlusPctFinal)
+                    .ToDictionary(v => v.Key, v => v.Value),
+            };
+            double fireFactor = ailmentContext.OverTime(new(DamageType.Fire, 1, 1)).DamagePerSecond;
+            double chaosFactor = ailmentContext.OverTime(new(DamageType.Chaos, 1, 1)).DamagePerSecond;
             AreaSkillDamageProfile Profile(long increased, int webs = 0, DamageRange addedPhysical = default)
             {
                 increased += SpiderDamageIncrease(Merged, webs);
@@ -742,8 +751,6 @@ public static partial class Game
                 var rows = AilmentPanelStats.Compute(new("spell", Spell: true) { CapturePoisonAgainstVines = true }, woven, conversion, Merged, increased);
                 var ignite = IgniteSettingsFrom(rows, "spell", Merged, player);
                 var poison = PoisonSettingsFrom(rows, "spell", Merged, player: player);
-                double fireFactor = context.OverTime(new(DamageType.Fire, 1, 1)).DamagePerSecond;
-                double chaosFactor = context.OverTime(new(DamageType.Chaos, 1, 1)).DamagePerSecond;
                 return new(hit,
                     ignite with { Min = ignite.Min * fireFactor, Max = ignite.Max * fireFactor,
                         CriticalMin = ignite.CriticalMin * fireFactor, CriticalMax = ignite.CriticalMax * fireFactor },
@@ -785,7 +792,8 @@ public static partial class Game
                 var profile = webs > 0 || !added.IsZero
                     ? Profile(blinded ? additionalIncreased : 0, webs, added)
                     : blinded ? blindedProfile : normalProfile;
-                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, AreaTime(player)) ? MonsterBlockedDamagePct(m) : -1;
+                int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, AreaTime(player), own, playerStats,
+                    player.Id) ? MonsterBlockedDamagePct(m) : -1;
                 if (blockedPct == 0) continue;
                 var targetRoll = damageRoll.Against(m, hitAt);
                 var rolled = targetRoll.RollBeforeCritical(profile.Hit, AreaRng(player), criticalDoubleDamage, out var lightningLuck);

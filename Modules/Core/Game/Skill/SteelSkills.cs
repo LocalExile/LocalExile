@@ -64,7 +64,8 @@ public static partial class Game
                         if (ReferenceEquals(peer.Area, area) && peer.IncomingHitEpoch == target.Epoch
                             && Dist(at, peer.Walk.Position(AreaTime(peer))) <= SteelReflectionRadius
                             && !InGracePeriod(peer))
-                            ApplyImmediateSelfHitLocked(peer, damage, Math.Max(now, AreaTime(peer)), "Call of Steel", reflectedPhysical: true);
+                            ApplyImmediateSelfHitLocked(peer, damage, Math.Max(now, AreaTime(peer)), "Call of Steel",
+                                reflectedPhysical: true, source: monster);
                         return Task.CompletedTask;
                     }));
                 }
@@ -125,6 +126,8 @@ public static partial class Game
     {
         public int Shards, Refill;
         public SteelwormState? Steelworm;
+        public Player.AreaRegistration? WardOwner;
+        public Buff? WardDisplay;
         public readonly List<(long Expires, int Block)> Wards = [];
     }
 
@@ -182,7 +185,7 @@ public static partial class Game
     public static bool CompanionCanCallSteel(Player player, SpawnedMonster source, (int X, int Y) center, double now)
     {
         int radius = SkillArea.Radius(SteelCollectionRadius, key => source.Effects[key], spell: false);
-        return player.Area.Monsters.Values.Any(m => m.Hostile && m.OwnerId is null && !m.WorldHidden
+        return player.Area.Monsters.Values.Any(m => m.Hostile && m.OwnerId is null && !m.WorldHidden && !m.NonTargetable
             && m.Impale.LiveStacks(now) > 0 && Dist(m.Walk.Position(now), center) <= radius);
     }
 
@@ -198,7 +201,7 @@ public static partial class Game
         int collection = SkillArea.Radius(SteelCollectionRadius, AreaStat, spell: false);
         int blast = SkillArea.Radius(SteelReflectionRadius, BlastStat, spell: false);
 
-        var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && m.OwnerId is null && !m.WorldHidden)
+        var enemies = player.Area.Monsters.Values.Where(m => m.Hostile && m.OwnerId is null && !m.WorldHidden && !m.NonTargetable)
             .Select(m => (Monster: m, Position: m.Walk.Position(now)))
             .Where(m => Dist(m.Position, center) <= collection + blast).ToArray();
         double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.SteelStealReflectDamagePlusPct) / 100d);
@@ -300,11 +303,10 @@ public static partial class Game
         }
         if (player.Frames.Running)
         {
-            long frames = (long)Math.Ceiling(SteelwormBuffSeconds * 1000 / Program.FrameMs);
-            InArea(player, owner => owner.Timers.After(owner.Frame, frames, _ =>
+            AfterSeconds(player, SteelwormBuffSeconds, () =>
             {
-                if (CurrentGameWork && !player.Closed && ReferenceEquals(player.Area, area)) Expire();
-            }, owner: entity, source: CombatLifetime));
+                if (ReferenceEquals(player.Area, area)) Expire();
+            });
         }
         else session.Runtime.Schedule(expires, () => { if (session.Active) Expire(); });
     }
@@ -418,7 +420,15 @@ public static partial class Game
         var session = context.Session;
         int block = context.Own(Stat.AdditionalBlockChanceAgainstProjectilesPctPerSteelCharge);
         double duration = SkillDurationModifiers.Seconds(context.Own(Stat.BaseSkillEffectDuration), context.PlayerStat, context.Own);
-        if (block <= 0 || duration <= 0) return;
+        var owner = player.Registration.Entity;
+        if (block <= 0 || duration <= 0 || !player.CanPublishToArea) return;
+        // Shards belong to the player. Only wards whose expiry timers survived can stack.
+        if (state.WardOwner != owner)
+        {
+            state.WardOwner = owner;
+            state.WardDisplay = null;
+            state.Wards.Clear();
+        }
         long now = session.Runtime.Now;
         state.Wards.RemoveAll(ward => ward.Expires <= now);
         if (state.Wards.Count >= SteelWardLimit)
@@ -430,33 +440,33 @@ public static partial class Game
         }
         long expires = now + ProjectileRuntime.Time(duration);
         state.Wards.Add((expires, block));
-        PresentSteelWard(player, state);
+        PresentSteelWard(player, state, granted: true);
         void Expire()
         {
-            if (state.Wards.RemoveAll(ward => ward.Expires <= expires) > 0) PresentSteelWard(player, state);
+            if (state.WardOwner == owner && player.Registration.Entity == owner
+                && state.Wards.RemoveAll(ward => ward.Expires <= expires) > 0) PresentSteelWard(player, state);
         }
         if (player.Frames.Running)
         {
             // A failed area transfer retires projectiles but keeps the connection and its area buffs.
             // The area's timer still clears this ward when its duration ends.
             var area = player.Area;
-            long frames = Math.Max(1, (long)Math.Ceiling(duration * 1000 / Program.FrameMs));
-            InArea(player, owner => owner.Timers.After(owner.Frame, frames, _ =>
+            AfterSeconds(player, duration, () =>
             {
-                if (CurrentGameWork && !player.Closed && ReferenceEquals(player.Area, area)) Expire();
-            }, owner: new EntityId(player.Id), source: CombatLifetime));
+                if (ReferenceEquals(player.Area, area)) Expire();
+            }, cancelled: () => CancelSteelWards(area, player.Id, state, owner), recipient: owner);
         }
         else session.Runtime.Schedule(expires, () => { if (session.Active) Expire(); });
     }
 
-    static void PresentSteelWard(Player player, SteelState state)
+    static void PresentSteelWard(Player player, SteelState state, bool granted = false)
     {
         var area = player.Area;
+        var owner = state.WardOwner ??= player.Registration.Entity;
         int stacks = state.Wards.Count;
         if (stacks == 0)
         {
-            area.Buffs.Clear(player.Id, SteelWardBuff, player.Id);
-            area.RemoveStatBuff(new EntityId(player.Id), state);
+            RemoveSteelWard(area, player.Id, state, owner);
             return;
         }
         int total = ActorScale.Saturate(state.Wards.Sum(ward => (long)ward.Block));
@@ -464,9 +474,27 @@ public static partial class Game
         long maxExpires = state.Wards.Max(ward => ward.Expires);
         double remaining = (maxExpires - nowTicks) / (double)ProjectileRuntime.QuantaPerSecond;
         var stats = new Dictionary<uint, int> { [Stat.AdditionalBlockChanceAgainstProjectilesPct] = total };
-        area.SetStatBuff(new EntityId(player.Id), state, stats);
-        area.Buffs.Set(player.Id, BuffRows.Spec(SteelWardBuff, player.Id, stats,
-            remaining > 0 ? remaining : (double?)null) with { Stacks = (ushort)stacks });
+        area.SetStatBuffForEntity(new(player.Id), owner, state, stats);
+        var display = BuffRows.Spec(SteelWardBuff, player.Id, stats,
+            remaining > 0 ? remaining : (double?)null) with { Stacks = (ushort)stacks };
+        // Partial expiry must not reclaim a key that another effect has since replaced.
+        if (state.WardDisplay is { } previous && area.Buffs.TryReplaceIfCurrent(player.Id, previous, display)
+            || granted && area.Buffs.TrySetTimedGrant(player, display, owner))
+            state.WardDisplay = display;
+    }
+
+    static void CancelSteelWards(GameArea area, uint id, SteelState state, Player.AreaRegistration owner)
+    {
+        if (state.WardOwner != owner || state.Wards.Count == 0) return;
+        state.Wards.Clear();
+        RemoveSteelWard(area, id, state, owner);
+    }
+
+    static void RemoveSteelWard(GameArea area, uint id, SteelState state, Player.AreaRegistration owner)
+    {
+        if (state.WardDisplay is { } display) area.Buffs.ClearIfCurrent(id, display);
+        state.WardDisplay = null;
+        area.RemoveStatBuff(new(id), state, owner);
     }
 
     static void ClearSteelBuffsOnDeath(Player player)
@@ -475,8 +503,6 @@ public static partial class Game
         using var mutation = ProjectileMutation(player, advance: false);
         state.Refill++;
         ClearSteelwormLocked(player, state);
-        if (state.Wards.Count == 0) return;
-        state.Wards.Clear();
-        PresentSteelWard(player, state);
+        if (state.WardOwner is { } owner) CancelSteelWards(player.Area, player.Id, state, owner);
     }
 }

@@ -154,7 +154,7 @@ public sealed partial class UltimatumModule
     async Task<bool> MoveStake(Player p, byte[] message)
     {
         if (message.Length != InstanceItems.LeagueWindowMoveLength || message[6] > 1 || message[7] > 1
-            || p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.Trade is not null || p.Sale is not null
+            || p.Closed || p.LeavingArea || p.PlayerLife == 0 || p.Trade is not null || Volatile.Read(ref p.Sale) is not null
             || Of(p) is not { Inscription: { } trial, Run.Current: UltimatumRun.Stage.Waiting } live || !Owner(p, live))
             return true;
         var move = InstanceItems.ReadLeagueWindowMove(message);
@@ -212,13 +212,17 @@ public sealed partial class UltimatumModule
     static void ReturnStake(Player p)
     {
         var items = ItemsOf(p);
-        if (items.Items(SacrificeSlot).Count == 0) return;
+        var prefStake = items.Items(SacrificeSlot).FirstOrDefault();
+        if (prefStake is null || ShapeOf(prefStake.Item) is null) return;
+        var prefLimits = PlayerInventories.ResolveStackLimits(prefStake.Item, ShapeOf);
         Saves.Atomically(() =>
         {
             if (items.Items(SacrificeSlot) is not [var stake] || stake.Item.StackSize == 0 || ShapeOf(stake.Item) is null
+                || stake.Item.TypeHash != prefStake.Item.TypeHash
+                || stake.Item.Components.Contains("Stack") != prefStake.Item.Components.Contains("Stack")
                 || items.Remove(SacrificeSlot, stake.Id) is not { } removed) return;
             // A split currency stack can fit back into its source even without a free cell.
-            if (items.TryReceive([removed.Item], ShapeOf) is not null) return;
+            if (items.TryReceive([removed.Item], ShapeOf, [prefLimits]) is not null) return;
             if (items.Items(PlayerInventories.Cursor).Count == 0)
                 items.Put(PlayerInventories.Cursor, removed with { X = 0, Y = 0 });
             else items.Put(SacrificeSlot, removed);
@@ -228,7 +232,7 @@ public sealed partial class UltimatumModule
     // Never displace a live cursor, interrupt a trade or retract a new trial's sacrifice.
     static async Task RecoverStake(Player p)
     {
-        if (p.Layout.Id == Arena || p.Closed || p.LeavingArea || p.Trade is not null || p.Sale is not null) return;
+        if (p.Layout.Id == Arena || p.Closed || p.LeavingArea || p.Trade is not null || Volatile.Read(ref p.Sale) is not null) return;
         var items = ItemsOf(p);
         if (items.Items(SacrificeSlot) is not [var stake] || items.Items(PlayerInventories.Cursor).Count != 0
             || ItemMoves.MoveToSlot(items, SacrificeSlot, stake.Id, false, ShapeOf) is not { } moved) return;
@@ -244,7 +248,7 @@ public sealed partial class UltimatumModule
     async Task AcceptTrial(Player p, Live live, UltimatumTrialData trial, InstanceUltimatum.Choice choice)
     {
         if (choice is not { Index: 0, Confirmed: true } || !Owner(p, live)
-            || live.Run.Current != UltimatumRun.Stage.Waiting || p.Trade is not null || p.Sale is not null
+            || live.Run.Current != UltimatumRun.Stage.Waiting || p.Trade is not null || Volatile.Read(ref p.Sale) is not null
             || Distance(p.Walk.Position(AreaTime(p)), (live.X, live.Y)) > Radius(p, live)) return;
         var items = ItemsOf(p);
         var paid = Saves.Atomically<(uint Id, CharacterSaves.SavedItem[] Prizes)?>(() =>
@@ -263,10 +267,13 @@ public sealed partial class UltimatumModule
 
         // Commit the state before sending anything. No choice, withdrawal or reconnect can pay
         // again. The bank is inaccessible during combat and is discarded on a failed challenge.
-        live.Run.BeginInscription(trial.Modifiers);
-        live.Party.Join(live.Owner, live.Preview, wager.Prizes);
-        foreach (var peer in Clients(p).Where(peer => peer != p && peer.PlayerLife > 0))
-            live.Party.Join(CharacterName(peer), live.Preview);
+        lock (live.Checkpoint)
+        {
+            live.Run.BeginInscription(trial.Modifiers);
+            live.Party.Join(live.Owner, live.Preview, wager.Prizes);
+            foreach (var peer in Clients(p).Where(peer => peer != p && peer.PlayerLife > 0))
+                live.Party.Join(CharacterName(peer), live.Preview);
+        }
         Keep(p, live);
         await CloseMapEntrances(p);
         try
@@ -274,7 +281,7 @@ public sealed partial class UltimatumModule
             await PlayerOf(p).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(SacrificeSlot),
                 items.NextRevision(SacrificeSlot), [wager.Id], []));
         }
-        catch (Exception e) when (Disconnected(p, e)) { await EndFight(p, live); return; }
+        catch (Exception e) when (IsOutputFailure(p, e)) { await EndFight(p, live); return; }
         await StartWave(p, live);
         await Publish(p, live);
     }

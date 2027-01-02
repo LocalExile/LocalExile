@@ -91,13 +91,15 @@ WorldAreas HASH16 (that is C→S 0x00e7, node pick).
 ## 5. What the server does
 
 `Modules/Core/World/Atlas/AtlasProgress.cs` loads AtlasNode rows that are on the Atlas (`IsNormalMap` or
-`IsUniqueMap`, not `NotOnAtlas`, row &lt; 170). A map is completed when its WorldAreas boss, or any unique, dies in
-its Area1/Area2. The AtlasNode Ids are saved per character (module data `completed`).
+`IsUniqueMap`, or backed by `MapDeviceRecipes`, not `NotOnAtlas`). The 22-byte masks cover `row < 170`; appended
+non-anomaly rows (`row >= 170`, `__col37` not in `1..Quests.League.Count`) are also loaded and replayed individually
+via 0x1a4. A map is completed when its WorldAreas boss, or any unique, dies in its Area1/Area2. The AtlasNode Ids are
+saved per character (module data `completed`).
 
 | When | Message | Why |
 |---|---|---|
-| Area enter, next to 0x3d | one filled 0x1a3 (`FullMessage`) | replace both masks before the HUD; no completion toast |
-| First completion | 0x1a4 flags `0x02` and one `Tell` | event, not a restore |
+| Area enter, next to 0x3d | one filled 0x1a3 (`FullMessage`), then 0x1a4 for saved `row >= 170` nodes | replace masks and replay past-mask completions before the HUD; no completion toast |
+| First completion | 0x1a4 flags `0x02` and one `Tell` (for `row >= 170`, `0x1a3` with other replays precedes that `0x1a4`) | event, not a restore |
 | `/atlas_complete <one>` | 0x1a4 and one `Tell` | same as a first completion |
 | `/atlas_complete all` | save only, one `Tell` | a filled 0x1a3 after 0x21 announced every map (live 2026-11-01) |
 | `/atlas_reset` | empty 0x1a3 | clear the two sets |

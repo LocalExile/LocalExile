@@ -12,6 +12,14 @@ public static partial class Game
     const int SnareBaseRadius = 28;
     const int MercenaryEnsnaringArrow = 10872;
 
+    const int MeleeSpiderWebAttach = 6871, ExpeditionSpiderWebAttach = 6872;
+    // MiscAnimated 5425 (WebEnsnaringArrowStuckInGround) and MiscBeams 446, a 300-unit tether like 229.
+    const string WebSnareAo = "Metadata/Effects/Spells/monsters_effects/Act2_FOUR/MeleeSpider/snare_decal.ao";
+    const ushort WebSnareBeamRow = 446;
+
+    static bool IsWebSnare(int? effect) => effect is MeleeSpiderWebAttach or ExpeditionSpiderWebAttach;
+    static bool TethersThePlayer(int? effect) => effect == ExileEnsnaringArrow || IsWebSnare(effect);
+
     static bool IsEnsnaringArrow(string? effect) =>
         effect is "EnsnaringArrow" or "EnsnaringArrowAltX" or "EnsnaringArrowAltY" or "EnsnaringArrowRoyale";
 
@@ -50,7 +58,7 @@ public static partial class Game
         public readonly ushort BuffRow = buffRow;
         public readonly ushort BuffTag = buffTag;
         int ended, removed;
-        public bool AnchorCreated, BeamCreated;
+        public bool BeamCreated;
 
         public bool Ended => Volatile.Read(ref ended) != 0;
         public void End() => Interlocked.Exchange(ref ended, 1);
@@ -108,18 +116,25 @@ public static partial class Game
         double snareSampleAt = double.NaN;
         ProjectileVector snareMoveDirection;
 
-        sealed record HostileSnare(uint Anchor, uint Beam, (int X, int Y) At)
+        sealed record HostileSnare(uint Anchor, uint Beam, (int X, int Y) At, bool Web)
         {
             public volatile bool Ended;
+            public volatile bool Timed; // its debuff is on the player and ends by itself
         }
         readonly List<HostileSnare> hostileSnares = [];
 
         internal void AttachHostileSnare(ProjectileDamage contact, HostileProjectileOffense shot)
         {
-            if (contact.IsArea || shot.Attack.Effect != ExileEnsnaringArrow || Player.PlayerLife == 0) return;
-            ushort row = BuffRows.Find("tethered_debuff");
-            if (row == 0 || NativeMonsterSkillStats(SkillsFor(Player), ExileEnsnaringArrow, shot.Monster.Level) is not { } own)
+            if (contact.IsArea || shot.Attack.Effect is not { } effect || !TethersThePlayer(effect)
+                || Player.PlayerLife == 0)
                 return;
+            bool web = IsWebSnare(effect);
+            ushort row = BuffRows.Find(web ? "spider_web_tether" : "tethered_debuff");
+            if (row == 0 || NativeMonsterSkillStats(SkillsFor(Player), effect, shot.Monster.Level) is not { } own)
+                return;
+            // A web lasts its base_skill_effect_duration; the Exile's ballista rope has none.
+            double seconds = web ? own.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d : 0;
+            if (web && seconds <= 0) return;
             int limit = Math.Clamp(own.GetValueOrDefault(Stat.TetheringArrowDisplayRopeLimit), 1, 3);
             int slow = own.GetValueOrDefault(Stat.TetheredMovementSpeedPlusPctFinalPerRope);
             if (slow >= 0) return;
@@ -133,20 +148,45 @@ public static partial class Game
             if (TraceTerrain(from, from + offset) is { } wall) offset *= Math.Max(0, wall.Fraction - .05);
             var point = from + offset;
             var at = ((int)Math.Round(point.X), (int)Math.Round(point.Y));
-            while (hostileSnares.Count >= limit) RemoveHostileSnare(hostileSnares[0]);
-            var rope = new HostileSnare(Player.TakeObjectId(), Player.TakeObjectId(), at);
+            while (hostileSnares.Count(old => old.Web == web) >= limit)
+                RemoveHostileSnare(hostileSnares.First(old => old.Web == web));
+            var rope = new HostileSnare(Player.TakeObjectId(), Player.TakeObjectId(), at, web);
+            ushort beamRow = web ? WebSnareBeamRow : SnareBeamRow;
             hostileSnares.Add(rope);
             Player.TrackProjectileObject(rope.Anchor);
             Player.TrackProjectileObject(rope.Beam);
-            Create(rope.Anchor, () => InstanceEntities.CreateObject(rope.Anchor, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(at.Item1, at.Item2, SnareArrowAo).Blob()), wake: true);
-            Create(rope.Beam, () => InstanceEntities.CreateObject(rope.Beam, InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
-                new BeamEffectObject(at.Item1, at.Item2, rope.Anchor, (float)from.X * BeamEffectObject.WorldPerCell,
-                    (float)from.Y * BeamEffectObject.WorldPerCell, Player.Id, SnareBeamRow).Blob()), wake: true);
-            Enqueue(() => Active && !rope.Ended
-                ? HoldPlayerDebuff(Player, rope, row, shot.MonsterId,
-                    new Dictionary<uint, int> { [Stat.TetheredMovementSpeedPlusPctFinal] = slow })
-                : Task.CompletedTask);
+            Create(rope.Anchor, () =>
+            {
+                if (rope.Ended) return null;
+                return InstanceEntities.CreateObject(rope.Anchor,
+                    InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.Item1, at.Item2, web ? WebSnareAo : SnareArrowAo).Blob());
+            }, wake: true);
+            Create(rope.Beam, () =>
+            {
+                if (rope.Ended) return null;
+                return InstanceEntities.CreateObject(rope.Beam,
+                    InstanceEntities.ObjectTypeHash(BeamEffectObject.TypePath),
+                    new BeamEffectObject(at.Item1, at.Item2, rope.Anchor,
+                        (float)from.X * BeamEffectObject.WorldPerCell,
+                        (float)from.Y * BeamEffectObject.WorldPerCell, Player.Id, beamRow).Blob());
+            }, wake: true);
+            Enqueue(async () =>
+            {
+                if (!Active || rope.Ended) return;
+                var stats = new Dictionary<uint, int> { [Stat.TetheredMovementSpeedPlusPctFinal] = slow };
+                if (!web)
+                    await HoldPlayerDebuff(Player, rope, row, shot.MonsterId, stats);
+                // Timed like any debuff on the player, so a faster expiry shortens it; the rope goes with it (Check).
+                else if (await ApplyPlayerDebuff(Player, row, shot.MonsterId, stats, seconds, rope))
+                {
+                    rope.Timed = true;
+                    if (rope.Ended)
+                        await ReleasePlayerDebuff(Player, rope);
+                }
+                else if (Active && !rope.Ended)
+                    RemoveHostileSnare(rope);
+            });
 
             long interval = ProjectileRuntime.Time(.1);
             Runtime.Schedule(Runtime.Now + interval, Check);
@@ -156,7 +196,11 @@ public static partial class Game
                 if (rope.Ended) return;
                 double time = Math.Max(AreaTime(Player), Runtime.Now / (double)ProjectileRuntime.QuantaPerSecond);
                 var playerAt = Player.Walk.Position(time);
-                if (!Active || Player.PlayerLife == 0 || (Vector(playerAt) - Vector(rope.At)).Length > radius)
+                if (!Active || Player.PlayerLife == 0 ||
+                    (Vector(playerAt) - Vector(rope.At)).Length > radius
+                    || rope.Timed && !(DebuffsOf.TryGetValue(Player, out var set)
+                        && set.Active.Exists(held => ReferenceEquals(held.Holder, rope) &&
+                            held.Until > AreaTime(Player))))
                 {
                     RemoveHostileSnare(rope);
                     return;
@@ -165,8 +209,9 @@ public static partial class Game
                 {
                     lastEnd = playerAt;
                     WorldRecords(rope.Beam, () => [InstanceEntities.BeamUpdate(rope.Beam,
-                        new BeamEffectObject(rope.At.X, rope.At.Y, rope.Anchor, playerAt.X * BeamEffectObject.WorldPerCell,
-                            playerAt.Y * BeamEffectObject.WorldPerCell, Player.Id, SnareBeamRow))]);
+                        new BeamEffectObject(rope.At.X, rope.At.Y, rope.Anchor,
+                            playerAt.X * BeamEffectObject.WorldPerCell,
+                            playerAt.Y * BeamEffectObject.WorldPerCell, Player.Id, beamRow))]);
                 }
                 Runtime.Schedule(Runtime.Now + interval, Check);
             }
@@ -174,22 +219,24 @@ public static partial class Game
 
         void RemoveHostileSnare(HostileSnare rope)
         {
-            rope.Ended = true;
-            hostileSnares.Remove(rope);
-            if (!Active)
+            // Serialize against Advance/Invalidate (both hold the gate); the Enqueue lambda reaches here off it.
+            // Reentrant Lock: ClearEnsnares already holds it, so this nests safely. No await inside.
+            lock (LevelUpdatesFor(Player).Gate)
             {
-                _ = AreaFrames.Start(() => ReleasePlayerDebuff(Player, rope));
-                RetireSkillEffectObject(rope.Anchor);
-                RetireSkillEffectObject(rope.Beam);
-                return;
-            }
-            Enqueue(() => ReleasePlayerDebuff(Player, rope));
-            foreach (uint visual in new[] { rope.Beam, rope.Anchor })
-                WorldRecords(visual, () =>
+                if (rope.Ended) return;
+                rope.Ended = true;
+                hostileSnares.Remove(rope);
+                if (!Active)
                 {
-                    Player.UntrackProjectileObject(visual);
-                    return [InstanceProtocol.RemoveObject(visual)];
-                }, remove: true);
+                    _ = AreaFrames.Start(() => ReleasePlayerDebuff(Player, rope));
+                    RetireSkillEffectObject(rope.Anchor);
+                    RetireSkillEffectObject(rope.Beam);
+                    return;
+                }
+                Enqueue(() => ReleasePlayerDebuff(Player, rope));
+                RemoveTrackedObject(rope.Beam);
+                RemoveTrackedObject(rope.Anchor);
+            }
         }
 
         void ClearEnsnares()
@@ -219,8 +266,8 @@ public static partial class Game
                     lock (ropes) ropes.Remove(rope);
                 if (rope.ClaimRemoval() && rope.BuffRow != 0)
                     Player.Area.Buffs.Clear(rope.TargetId, rope.BuffRow, rope.SourceId, tag: rope.BuffTag);
-                Player.UntrackProjectileObject(rope.AnchorId);
-                Player.UntrackProjectileObject(rope.BeamId);
+                RetireSkillEffectObject(rope.BeamId);
+                RetireSkillEffectObject(rope.AnchorId);
             }
         }
 
@@ -311,7 +358,6 @@ public static partial class Game
             Create(anchorId, () =>
             {
                 if (rope.Ended) return null;
-                rope.AnchorCreated = true;
                 return InstanceEntities.CreateObject(anchorId,
                     InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
                     new EffectObject(x, y, demonic ? DemonicSnareArrowAo : SnareArrowAo).Blob());
@@ -407,24 +453,9 @@ public static partial class Game
             rope.End();
             if (!rope.ClaimRemoval()) return;
             if (rope.BuffRow != 0) Player.Area.Buffs.Clear(rope.TargetId, rope.BuffRow, rope.SourceId, tag: rope.BuffTag);
-            if (!Active)
-            {
-                lock (activeSnares) activeSnares.Remove(rope);
-                Player.UntrackProjectileObject(rope.AnchorId);
-                Player.UntrackProjectileObject(rope.BeamId);
-                return;
-            }
-            WorldRecords(rope.BeamId, () =>
-            {
-                Player.UntrackProjectileObject(rope.BeamId);
-                return rope.BeamCreated ? [InstanceProtocol.RemoveObject(rope.BeamId)] : null;
-            }, remove: true);
-            WorldRecords(rope.AnchorId, () =>
-            {
-                lock (activeSnares) activeSnares.Remove(rope);
-                Player.UntrackProjectileObject(rope.AnchorId);
-                return rope.AnchorCreated ? [InstanceProtocol.RemoveObject(rope.AnchorId)] : null;
-            }, remove: true);
+            lock (activeSnares) activeSnares.Remove(rope);
+            RemoveTrackedObject(rope.BeamId);
+            RemoveTrackedObject(rope.AnchorId);
         }
     }
 }

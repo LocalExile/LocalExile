@@ -308,6 +308,50 @@ lines behind `Game_TRACE=hits` (skill summaries and kill lines stay on; see [deb
 `Game_TRACE=hits` log multiset matched after timestamp/clock normalization (2,563 lines). `statflips` keeps 0 cache
 misses in both stages; `skills` life ticks rebuild ~0.002 % of calls (228 µs / 129 KB per call).
 
+## PR #2524 review measurements (2026-12-22, final rebased tree)
+
+### Live client CPU pair (earlier round, kept separate)
+
+The matched live-client pair from round 1 (`0d4099c5d` vs `f51508729`, `artifacts/perf-review-2026-12-20/`) remains
+separate from the final-tree measurements below: 65 s fights reported 4.50 -> 4.40 `stat-builds`/s and 0.15% -> 0.12%
+CPU. It predates the later follow-up commits and is not presented as final-tree evidence.
+
+### In-process Release benchmark pair (six alternating runs per side)
+
+Release builds of `upstream/main` `36df93568` (before) and the final PR code tree `2b1ce2eb6` (after; the following
+commit is documentation only) on the same host. `fight` and `juiced` are six alternating runs per side; `stats`,
+`statflips` and `sweep` are one run per side (`artifacts/perf-review-2026-12-22/`). Run-to-run noise is visible in both
+sides; the `juiced` CPU median is lower on the head, while the six-run `fight` Stats median is within the run spread.
+
+| Measure | Before (`36df93568`) | After (`2b1ce2eb6`) |
+|---|---:|---:|
+| `juiced` 37-module T16 combat: stat builds (240 frames, ~7.91 s, six runs) | 131 / 130 / 132 / 130 / 128 / 135, median 130.5 | 129 / 130 / 128 / 128 / 125 / 129, median 128.5 |
+| `juiced`: stat-builds CPU (six runs) | 3.018% / 3.170% / 3.014% / 3.131% / 2.993% / 3.399%, median 3.075% | 2.509% / 2.478% / 2.467% / 2.721% / 2.548% / 2.556%, median 2.529% |
+| `juiced`: allocated MB (six runs, range; median) | 314.9–347.1 MB, median 321.9 MB | 289.1–325.9 MB, median 296.2 MB |
+| `juiced`: frames > 33 ms (six runs) | 6 / 8 / 7 / 7 / 6 / 11, median 7 | 5 / 6 / 7 / 7 / 5 / 8, median 6.5 |
+| `stats`: `CharacterPlayerStats` | 224.7 µs, 110.828 KB | 226.9 µs, 110.825 KB |
+| `statflips`: poison / moving (cache misses 0 both) | 262.5 / 216.6 µs | 300.3 / 226.4 µs |
+| `sweep` median 100 / 300 / 500 monsters | 5.52 / 14.30 / 21.41 ms | 5.91 / 13.78 / 34.88 ms |
+| `sweep` allocated MB 100 / 300 / 500 | 0.450 / 0.682 / 0.910 MB | 0.448 / 0.726 / 0.912 MB |
+| `fight`: Stats phase per frame (six runs) | 1386.0 / 1487.6 / 1379.7 / 1457.9 / 1313.6 / 1327.7 µs, median 1382.9 µs; 219.946 KB | 1470.4 / 1423.0 / 1392.5 / 1505.2 / 1339.3 / 1316.5 µs, median 1407.8 µs; 219.211 KB |
+| `fight`: full skill-list builds / skill updates | 1 / 3960 | 1 / 3960 |
+
+### Legion shell final-code DoT and re-arm evidence
+
+The temporary harness on the final code (`artifacts/pr2524-review6-harness-2026-12-22.log`) seeds a pre-existing DoT
+on both a production-marked broken shell and a 1,000,000,000-life control, runs `Game.BurnIgnited`, and checks the
+shell remains at life 1 / not dead while the control loses life, then clears/re-marks the shell twice
+(`PASS round6 Legion broken shell DoT guard with high-life control and re-arm on final code`). The historical live
+16/16 probe (`artifacts/legion-stasis-broken-target-live-2026-12-18.log`) predates the final DoT guards and is kept as
+earlier-round evidence only.
+
+Dense-crit output batching: a temporary in-process `ProjectileSession` probe scheduled 4000 critical contacts (12001
+output intents, including the coalesced charge presentation) in one `AdvanceTo` step. Before batching (8192-slot
+channel of per-intent entries) this volume closed the connection; with one ordered batch per step the step took
+6.7 ms, the connection stayed open, `queuedOutputIntents` held 11997 while the consumer processed the batch (the
+channel itself held one batch), and it drained to 0 with the connection still open. The original live failure log is
+in `artifacts/projectile-output-backlog-2026-12-18.log`.
+
 ## Lockstep responsiveness (2026-12-17)
 
 `dotnet run -c Release --project scripts/perf/PerfBench -- lockstep` (default 8 s / 2 s warm-up per phase, 4 x 60-frame
@@ -527,3 +571,184 @@ Poison stat flips took 11.9% longer in the single pair. Both builds reported zer
   builds it three times every 250 ms (life rate, mana rate, recovery stats). The snapshot configures leech and
   fortification as it goes, so reusing one needs an invalidation scheme for every stat source, not a cache.
 - **The Gateway's memory** is now mostly game data ("Game data in memory" above); Patch is a bare ASP.NET host (18 MB).
+
+## Combat, stats, AI, and content hot paths (2026-12-22)
+
+Release `PerfBench` runs on the same host (one scenario per process) comparing `origin/main` (`36df93568d`) against
+`perf/combat-stats-ai-content-hotpaths` (`b3b236833c`, all 12 scenarios measured on this commit):
+
+| Scenario / metric | Before (`36df93568d`) | After (`b3b236833c`) |
+|---|---:|---:|
+| `stats`: `CharacterPlayerStats` per call | 297.235 µs / 110.829 KB | 143.953 µs / 74.714 KB |
+| `statflips`: poison / moving per call (0 misses both) | 274.969 / 220.527 µs (114.25 / 114.15 KB) | 184.612 / 150.775 µs (76.74 / 76.65 KB) |
+| `poolflips`: steady / pools / attributes (0 % rebuilds) | 224.976 / 216.007 / 207.428 µs | 156.847 / 146.314 / 146.854 µs |
+| `fight`: Stats phase per frame | 1,149.437 µs / 220.051 KB | 800.601 µs / 105.818 KB |
+| `fight`: full `PlayerSkills` per call | 8,425.738 µs / 4,801.387 KB | 7,608.211 µs / 3,874.750 KB |
+| `sweep`: 100 / 300 / 500 monsters (median) | 4.817 / 11.619 / 18.013 ms | 5.044 / 12.033 / 18.278 ms |
+| `sweep`: 100 / 300 / 500 monsters allocated | 0.452 / 0.682 / 0.909 MB | 0.427 / 0.635 / 0.935 MB |
+| `sweep`: `SupportedHit` / `CritChance` / `CritMult` | 949.5 / 829.5 / 732.9 µs | 774.2 / 654.4 / 566.5 µs |
+| `planner`: `PlanMonsterAi` per step | 475.650 µs / 25.563 KB | 409.294 µs / 11.013 KB |
+| `planner`: blocker frame per step | 51.155 µs | 46.930 µs |
+| `idle`: CPU / allocated per second | 35.443 ms/s / 605.227 KB/s | 35.498 ms/s / 506.120 KB/s |
+| `busy`: CPU / allocated per game second (0 Gen0/Gen2 GCs) | 124.051 ms/s / 1.342 MB/s | 81.860 ms/s / 1.144 MB/s |
+| `boss`: CPU / allocated / frame step avg / peak | 174.06 ms/s / 1.404 MB/s / 0.61 / 46.93 ms | 144.843 ms/s / 1.236 MB/s / 0.356 / 34.791 ms |
+| `killburst` (`STRICT=1`): survive / shatter frame max | 39.395 / 37.100 ms | 26.808 / 27.313 ms |
+| `killburst` (`STRICT=1`): survive / shatter allocated | 25.15 / 27.14 MB | 19.14 / 22.40 MB |
+| `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 2.262 % / 2.184 % | 0.676 % / 1.310 % |
+| `juiced`: frame p50 / p95 / p99 / max | 11.773 / 29.194 / 90.223 / 213.321 ms | 6.501 / 20.269 / 32.514 / 170.363 ms |
+| `juiced`: frames > 33 ms / allocated / Gen2 GCs | 9 / 329.529 MB / 1 | 2 / 270.283 MB / 0 |
+| `juiced`: walking p50 / p95 / AI max | 9.954 / 22.058 / 24.643 ms | 5.722 / 15.637 / 11.692 ms |
+| `juiced`: repeat burst / Legion activation max | 105.355 / 90.223 ms | 55.436 / 28.824 ms |
+| `juiced`: stat-builds time (CPU) / `CharacterStatSources` calls | 265.793 ms (3.359 %) / 723 | 169.525 ms (2.141 %) / 601 |
+| `lockstep`: idle alloc/frame / CPU / frame total p50 / p99 | 71.262 KB / 335.364 ms/s / 0.440 / 3.634 ms | 73.115 KB / 310.692 ms/s / 0.217 / 2.434 ms |
+| `lockstep`: fight alloc/frame / CPU / frame total p50 / p99 | 316.850 KB / 124.890 ms/s / 0.784 / 6.711 ms | 185.983 KB / 97.353 ms/s / 0.409 / 4.881 ms |
+
+Parity checks: `fight` produced identical `0x02bc`/`0x01b4` wire bytes (`lists=1 deltas=3960 bytes=92401`, SHA-256
+`0F94A6B52AB15389F55937CB672A74134FAB44BBD57EA8E0AC3CB6D7D930DFA2`), and `Game_STATS_FRAME_VERIFY=1` reported 0 stat
+discrepancies across `stats`, `statflips`, `poolflips`, `fight`, `busy`, `boss`, `killburst`, and `juiced`. All `juiced`
+encounter counts remained unchanged (190 hits, 96 kills/shatters, 209 Legion army, 16 Breach, 3 Abyss, 12 Harbinger, 23
+strongbox guards, 24 Beyond packs, 96 Delirium kills).
+
+What changed:
+- **Stats & skills**: lazy condition-flag/amount validation on `EquipmentStatSources` cache hits, single-pass
+  `PlayerTailInputs`, per-item weapon stat caching, static `uint[]` stat ID tables, dense reader masks, compact write
+  slots, and monotonic `Version` tracking in `StatGraph`, shared-base overlays in `GrantedSkill.Stats`, incremental
+  `ActiveSkillSet` updates, cached/indexed `GemSupports` lookups, memoized fast-path ID/aura-bit lookup caches in
+  `StatConditions`, and sleep-when-idle gates on 30 Hz player loops.
+- **Combat & loot**: framed `AreaDelta.Add` fast path in `SendWorldRecord`, cached `HitAilmentContext` on projectile
+  volleys and Herald bursts, lazily allocated effects list with inline spread/shown slots in `MonsterElementalAilments`,
+  version-guarded projectile/Herald offense caches and `ChargeSession` fast guards, indexed `EffectRules` and
+  passive/curse caching, dense tag bitsets in `ModCatalog`, tag-signature-keyed `ItemRolls` pools, cumulative
+  `ItemDrops` weight tables, hash-indexed `UniqueCatalog` lookups, and pre-filtered Domain-3 `MonsterModCatalog`
+  affixes.
+- **Spatial, AI & content**: flat open-addressed `BlockerSet`, incremental blocker frame reuse, devirtualized
+  `ClientPathfinder` with coarse-edge caching, generation-stamped `MonsterSurround` grids, O(1)-backed `MonsterTable` /
+  `ProjectileRuntime`, spatial sweep retention for Chain/Split/Repeat, chunked `HostileGrounds` / `CorpseGrid`,
+  time-sliced Legion stasis spawns, cached `SimulacrumRewards` pools, dirty-flagged `DeliriumMirrorEncounter`
+  checkpoints, `bulk: true` wave spawns (including `Expedition` and `Abyss`), eager `PlayerEntered` state init in
+  `MtxStatisticTracking`, and O(1)/spatial guards across Beyond, Strongboxes, Harbinger, Breach, Blight, Mercenary,
+  Deepwater, Shrines, Valdo, Maven, Essence, and Elusive.
+
+## Stat sources with a gain-Elusive stat (2026-12-22)
+
+A character with any chance to gain Elusive (on critical strike, on kill or on reaching low life) never took the
+`EquipmentStatSources` fast match: its Elusive flag always asked for the full key comparison. The cached result now
+keeps the qualification (source, grant, low life threshold) it matched with, and the fast match uses the flag while the
+live state still has it. `PerfBench`, Release, three interleaved runs per build on a saved level 100 character with 9 %
+chance to gain Elusive on critical strike, medians:
+
+| Scenario / metric | Before (`5b4d919c59`) | After |
+|---|---:|---:|
+| `stats`: `CharacterPlayerStats` per call | 1,790.9 µs / 1,049.7 KB | 257.3 µs / 131.0 KB |
+| `statflips`: poison / moving per call | 1,740.5 / 1,546.0 µs | 267.3 / 212.6 µs |
+| `skills`: full `PlayerSkills` per call | 26,151.5 µs / 12,456.9 KB | 9,722.4 µs / 4,035.6 KB |
+| `sweep`: `SupportedHit` allocated per call | 1,348.1 KB | 276.7 KB |
+| `fight` (no Elusive): Stats phase per frame | 964.2 µs / 99.1 KB | 932.1 µs / 99.1 KB |
+
+`sweep` times vary too much between runs to compare on this character. Live `stat-builds` was not measured.
+
+## Flask uses and kept skills (2026-12-22)
+
+A flask use saved its spent charges at once, which raised `PlayerInventories.Changes` and dropped every answer kept for
+that count: the active skills, the supported skills and the frame stats. Flasks that use themselves did that several
+times a second in a fight. Charges are now spent through `ChangeUnsaved`, like the ones kills refill, and
+`EquipmentSnapshot` returns the same array while no worn item changed. No kept answer may read a flask's current
+charges. Same character, 300 flask uses, one in-process run per build (Before `9f34a82777`, After `2244e6dc39`), so
+treat the numbers as rough:
+
+| Per flask use | Before | After |
+|---|---:|---:|
+| The use itself (median) | 6.4 ms | 1.4 ms |
+| The Stats phase after it (median) | 4.4 ms | 0.9 ms |
+| Allocated | 3,570 KB | 418 KB |
+
+## Summoner hot paths, predictive movement, and projectile slicing (2026-12-22)
+
+Release `PerfBench` runs on the same host (one scenario per process) comparing `origin/main` (`52c6abe682`, single
+baseline run) against `fix/summoner-perf-predictive-movement-latency` (`069b594a53`, after Round 5 review fixes and
+removal of `GolemRefreshFastCache`; median and range over 3 runs per scenario; `stats`/`statflips` retained from
+`667bdc4e04` as unchanged). Subsequent hardening commits in Round 6 (`82623c04ad`), Round 7 (`9e74c65af8`), and Round 8
+(`b2d6b8d48c`) updated `Messages.cs`, `Projectiles.cs`, `AreaFrames.cs`, `GolemCombat.cs`, `MinionOutcomes.cs`,
+`PlayerMinions.cs`, `GolemSkills.cs`, `SummonMechanics.cs`, `SpectreChildren.cs`, `Summons.cs`, and `Combat.cs` without
+re-running `PerfBench`. PR #2565 review fixes (`8d3049453b`, `72d877804a`, `2bd283e150`) also updated `Messages.cs`, `ShieldCharge.cs`, `Combat.cs`,
+`SkillCastPipeline.cs`, `AreaBuffs.cs`, `OwnAuras.cs`, `ReceivedAuras.cs`, `GolemCombat.cs`, `GolemDamage.cs`,
+`SpectreChargeRoars.cs`, and `MinionLifetap.cs` without re-running `PerfBench`. Follow-up fixes (`e54e36f693` through
+`06ab03fe3f`, plus style-wrap cleanup `2b9659197a`) also updated `Combat.cs`, `Connection.cs`, `Messages.cs`,
+`ShieldCharge.cs`, `GolemCombat.cs`, `GolemDamage.cs`, `GolemSkills.cs`, `Golems.cs`, `MinionChargeClocks.cs`,
+`MinionUtility.cs`, `Monsters.cs`, and `SpectreReactions.cs` (preserving pause `ChannelEndId` / solo stall
+`ResumeHoldGraceChannelEnds`, deferring `PlayerSkillsChange` via `PendingMinionSkillRefreshes`, flushing Convocation
+recall teardowns, and tracking `PublishedFlinchGenerations` / `PendingFlinchTeardowns`) without re-running `PerfBench`. Units: `juiced` `MB` (and `killburst` prose `MB` rounded from raw `B`) are decimal (`10^6` B),
+while `PerfBench` `KB` figures (`stats`, `statflips`, `fight`, `lockstep`) are binary `1024`-based KiB (printed as `KB`
+by `PerfBench`):
+
+| Scenario / metric | Before (`52c6abe682`) | After (`069b594a53`, 3-run median) |
+|---|---:|---:|
+| `stats`: `CharacterPlayerStats` per call (`667bdc4e04`) | 153.82 µs / 73.526 KB | 162.174 (158.406–163.386) µs / 73.53 (73.53–73.532) KB |
+| `statflips`: poison per call (`667bdc4e04`, 0 misses) | 204.454 µs / 75.544 KB | 212.859 (211.409–218.738) µs / 75.544 (75.542–75.544) KB |
+| `statflips`: moving per call (`667bdc4e04`, 0 misses) | 160.852 µs / 75.466 KB | 169.903 (164.606–171.673) µs / 75.466 (75.466–75.467) KB |
+| `fight`: Stats phase per frame | 761.179 µs / 98.957 KB | 734.922 (719.307–744.574) µs / 94.965 (94.964–95.079) KB |
+| `fight`: full `PlayerSkills` per call | 8,454.913 µs / 3,868.215 KB | 8,660.61 (8,515.56–8,685.2) µs / 3,868.07 (3,867.86–3,868.15) KB |
+| `fight`: wire (`lists=1`, `deltas=3960`, `90.235 KB`) | identical counts/bytes | identical counts/bytes |
+| `killburst` (`STRICT=1`): survive frame max | 28.466 ms | 31.356 (29.447–31.586) ms |
+| `killburst` (`STRICT=1`): shatter frame max | 32.757 ms | 31.809 (29.726–32.731) ms |
+| `killburst` (`STRICT=1`): survive allocated | 17,799,392 B | 17,520,960 (17,520,192–17,532,696) B |
+| `killburst` (`STRICT=1`): shatter allocated | 21,517,376 B | 21,266,048 (21,263,384–21,266,752) B |
+| `killburst` (`STRICT=1`): survive / shatter stat-builds CPU | 0.772 % / 1.218 % | 0.908 (0.83–0.939) % / 1.37 (1.275–1.387) % |
+| `juiced`: frame p50 / p95 | 7.884 / 19.844 ms | 8.529 (8.4–9.289) / 20.242 (18.956–21.202) ms |
+| `juiced`: frame p99 / max | 33.824 / 189.773 ms | 41.876 (33.138–53.793) / 192.621 (184.938–199.2) ms |
+| `juiced`: frames > 33 ms / allocated | 4 / 224.942 MB | 3 (3–4) / 224.518 (222.009–225.275) MB |
+| `juiced`: repeat burst / Legion activation max | 73.883 / 33.824 ms | 78.062 (77.695–78.847) / 41.876 (33.138–53.793) ms |
+| `juiced`: stat-builds time (CPU) / `CharacterStatSources` | 138.029 ms (1.743 %) / 408 | 147.804 ms (1.867 %, 1.844–1.874 %) / 412 (409–413) |
+| `lockstep`: idle alloc/frame / CPU | 57.104 KB / 356.711 ms/s | 56.979 (50.925–57.008) KB / 343.377 (335.354–354.138) ms/s |
+| `lockstep`: idle frame total p50 / p99 | 0.259 / 2.988 ms | 0.344 (0.316–0.379) / 3.303 (3.108–3.383) ms |
+| `lockstep`: fight alloc/frame / CPU | 210.506 KB / 91.75 ms/s | 171.886 (168.265–199.183) KB / 94.019 (93.553–97.62) ms/s |
+| `lockstep`: fight frame total p50 / p99 | 0.525 / 5.126 ms | 0.562 (0.546–0.623) / 5.457 (4.835–5.672) ms |
+
+Parity checks: `juiced` encounter counts matched the `52c6abe682` baseline on all 3 runs (`190` hits, `96`
+kills/shatters, `209` Legion, `16` Breach, `3` Abyss, `12` Harbinger, `23` Strongbox guards, `24` Beyond packs, `96`
+Delirium kills, `33` ground drops: `16` first, `17` repeat). A clean-process baseline `PlayerSkillsChange` wire SHA-256
+(`841` bytes) matched identically between `52c6abe682` and `667bdc4e04`
+(`6F1F31786D63E0D936323CEDED03C56A04C631D5FB6528D96ED8C51A3BB71BE7`). Every `069b594a53` median allocation metric
+matched or improved vs baseline (unchanged `stats` retained from `667bdc4e04` was `73.526` → `73.53` KB): `fight` Stats
+(`98.957` → `94.965 KB/frame`), `lockstep` idle (`57.104` → `56.979 KB/frame`), `lockstep` fight (`210.506` →
+`171.886 KB/frame`, −18.3 %), `killburst` survive/shatter (`17.80` → `17.52 MB` / `21.52` → `21.27 MB`), and `juiced`
+(`224.942` → `224.518 MB`). `stat-builds` CPU moved slightly higher (`juiced`:
+`1.743 %` → `1.867 %` median; `killburst`: `0.772 % / 1.218 %` → `0.908 % / 1.37 %` median), down from Round 3
+(`2.116 %` and `1.066 % / 1.549 %`).
+
+30-minion summoner combat micro-benchmark (temporary Release harness, 30 allied minions + 10 hostile targets, 200 steps;
+binary `1024`-based MiB / KiB):
+
+| Metric | Before (`52c6abe682`) | After (`069b594a53`, 3-run median) |
+|---|---:|---:|
+| Elapsed (ms/step) | 747.75 ms (3.739 ms/step) | 683.41 (678.73–687.87) ms (3.417 ms/step) |
+| Allocated (KiB/step) | 67.54 MiB (345.8 KiB/step) | 47.03 MiB (240.8 KiB/step) |
+| `MonsterMotionRevision` delta | 1,204 | 70 |
+| `0x02bc` skill updates (unchanged idle kit) | 0 | 0 |
+
+Removing `GolemRefreshFastCache` in `069b594a53` improved the 30-minion micro-bench further versus `667bdc4e04`
+(`704.47 ms / 47.63 MiB` → `683.41 ms / 47.03 MiB`) while deleting 213 lines (`+1 / -213` net `-212` for the cache;
+`+2 / -215` total in `GolemSkills.cs` including `MinionStatIndex.Table` removal and comment) and reverting `AreaBuffs.cs`
+(`+1 / -7` net `-6`).
+
+The unchanged idle-kit micro-benchmark emits `0` skill updates in both runs and does not exercise active-cast `0x02bc`
+deduplication; a separate temporary end-to-end test through `GolemActionRecords` across 20 identical active casts (with
+deferred signature commit) emitted `1/20` skill updates alongside `20/20` `0x01ab` action starts.
+
+Note: `GolemMoveLocked` / `GolemMoveAtGate` enforce a server-side cap of 8 issued minion move orders per area frame
+(bypassed off-frame when `!InAreaFrame || !Frames.Running`, with Lockstep budget-deferred moves resetting `NextMove` to
+retry next frame) as a heuristic to prevent client 1024-node pathfinder budget starvation; it is not a retail protocol
+constant. Live-client verification against PoE 3.29.3c/d remains pending (benchmarks measured on headless Linux);
+the Windows 11 `WindowsTimerResolution` EcoQoS opt-out was confirmed on Windows 11 during PR review.
+
+## Trinity and stat diagnostics (2026-12-27)
+
+In the Release PerfBench `fight` scenario (24 skills, 400 frames), skill stat updates fell from 3,960 on
+`2fe21cc490` to 936 on `052869493c`. Each sent one full skill list. Total skill messages fell from 90.235 to
+18.798 KB. The benchmark checks the ring's buff stacks without a client.
+
+`Game_TRACE=combat` includes enemy debuffs, Rage, Soul Eater, Onslaught, Ward, Aspect of the Cat charge changes,
+Cyclone radius, timed buffs, automatic flask triggers, utility flask effects and flask charges from consumed corpses.
+These traces and stat diagnostics share a bounded queue.
+The worker reports dropped lines if the log writer falls behind.
+Its timestamps reflect when it writes the batch, so use the event's game time to compare it with an area frame.

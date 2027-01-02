@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
@@ -51,7 +52,6 @@ public static class DaressoKaomEncounters
     }
 
     const ushort DaressoEnrageBuff = 376; // daresso_enrage
-    const ushort DaressoHiddenBuff = 138; // hidden_monster
     const string EnrageStatsKey = "daresso_enrage_cycle";
     const string IcePrisonType = "Metadata/Effects/Spells/monsters_effects/act4/daresso/clone/ice/IcePrison";
     const string DaressoSwordTrapType = "Metadata/Monsters/Daemon/DaressoSwordTrap";
@@ -62,6 +62,7 @@ public static class DaressoKaomEncounters
     internal const string SwordTornadoArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/sword_ground/swordtornado_02/swordtornado.ao";
     const string DaressoReaveArt = "Metadata/Effects/Spells/monsters_effects/act4/Daresso/reave/daressoreave.ao";
 
+    const string KaomWavesKey = "DaressoKaom/KaomWaves";
     const string GladiatorTrioStateKey = "DaressoKaom/GladiatorTrio";
     const string DaressoDefeatedStateKey = "DaressoKaom/DaressoDefeated";
     const string PitGateType = "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitGate";
@@ -72,6 +73,7 @@ public static class DaressoKaomEncounters
 
     // Verified from game-files.zip .ot definitions:
     // PitGate.ot: state 1 = open, state 2 = closed (on_transition closes, on_untransition opens).
+    // PitGateTransition.ot: state 1 = hidden/untargetable, state 2 = the clickable "Arena" portal outside the gate.
     // ColosseumDoubleDoors*.ot: state 1 = closed, state 2 = open.
     const byte PitGateLockedState = 2, PitGateUnlockedState = 1, PitGateFinalLockedState = 0x82;
     const byte ColosseumDoorLockedState = 1, ColosseumDoorUnlockedState = 2;
@@ -121,7 +123,7 @@ public static class DaressoKaomEncounters
 
     static string ArenaPropSceneKey(string type, int x, int y) => $"DaressoKaomProp/{type}:{x},{y}";
 
-    static async Task<uint> SpawnArenaQuestObject(Player runner, string type, GlyphQuest.Placement at, byte state)
+    static async Task<uint> SpawnArenaQuestObject(Player runner, string type, GlyphQuest.Placement at, byte state, byte interactionFlags = 0)
     {
         if (QuestObjectTypes.Find(type) is not { } info || !QuestObject.CanSerialize(info.Components)) return 0;
         string key = ArenaPropSceneKey(type, at.X, at.Y);
@@ -135,7 +137,10 @@ public static class DaressoKaomEncounters
         }
         string? model = info.OwnModel ? null : (string.IsNullOrEmpty(at.Model) ? info.Model : at.Model);
         uint id = runner.Instance.World.TakeObjectId();
-        var obj = new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, TransitionState: state);
+        var obj = new QuestObject(at.X, at.Y, info.Components, at.Rotation, at.Z, model, TransitionState: state)
+        {
+            InteractionFlags = interactionFlags,
+        };
         var blob = obj.Blob();
         if (!await SendWorldCreate(runner, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(type), blob),
             $"0x02bb {type.Split('/')[^1]} 0x{id:x} state={state} at ({at.X}, {at.Y})", wake: true, awaitBirth: false))
@@ -160,10 +165,11 @@ public static class DaressoKaomEncounters
         int idx = QuestObject.TransitionableIndex(info.Components);
         if (idx < 0) return false;
         var bytes = InstanceEntities.TransitionableUpdate(id, (byte)idx, state);
+        // The runner may be in another instance by the time the send returns.
+        var scenes = runner.Instance.World.SceneObjects;
         if (!await SendWorldRecord(runner, id, () => bytes,
             $"0x02bc {type.Split('/')[^1]} 0x{id:x} Transitionable → {state} ({why})"))
             return false;
-        var scenes = runner.Instance.World.SceneObjects;
         foreach (var (key, entry) in scenes)
         {
             if (entry.Id != id) continue;
@@ -259,15 +265,18 @@ public static class DaressoKaomEncounters
         readonly List<EruptionImpact> impacts = [];
         readonly HashSet<uint> adds = [];
         static readonly int[] WaveThresholds = [75, 50, 25];
+        // The data gives 10, 13 or 16; this only bounds a broken row, where no spawner count limits the wave.
+        const int MaxSkullsPerWave = 32;
 
         readonly List<(int X, int Y)> volcanoes;
         readonly List<(int X, int Y)> archerSpawners;
-        readonly List<(int X, int Y)> skullSpawners;
         readonly List<GlyphQuest.Placement> volcanoPlacements = [];
         readonly List<GlyphQuest.Placement> skullSpawnerPlacements = [];
         readonly List<uint> volcanoObjects = [];
-        readonly List<(uint Id, string Type)> skullSpawnerObjects = [];
+        readonly List<(uint Id, string Type, (int X, int Y) At)> skullSpawnerObjects = [];
         readonly List<(uint Id, string Type, double At)> closingScriptObjects = [];
+        // Arena props still to be made; Index is the prop's place in its object list.
+        readonly List<(bool Volcano, int Index, string Type, GlyphQuest.Placement At)> unraised = [];
         bool introTransitioned;
 
         bool initialized, cleaned, stopped;
@@ -284,7 +293,6 @@ public static class DaressoKaomEncounters
             skullSpawnerPlacements.AddRange(placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerLow"));
             skullSpawnerPlacements.AddRange(placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerMedium"));
             skullSpawnerPlacements.AddRange(placements.Of("Metadata/Terrain/Mountain/Plateau/Objects/KaomBossSkullSpawnerHigh"));
-            skullSpawners = [.. skullSpawnerPlacements.Select(p => (p.X, p.Y))];
         }
 
         public void StopAndClear()
@@ -295,18 +303,56 @@ public static class DaressoKaomEncounters
             effects.Clear();
         }
 
+        // Whether this runner may still act for the fight: Step and the waves ask again after an await, before the
+        // runner drives more. Cleanup does not: it latches `cleaned` first and runs once, so it goes to its end.
+        bool Drives(Player runner) => !stopped && CurrentGameWork && !runner.Closed && !runner.LeavingArea
+            && !runner.RageRetired && ReferenceEquals(runner.Area, area);
+
+        // One closing time per object: opening it again moves that time.
+        void CloseLater(uint id, string type, double at)
+        {
+            int k = closingScriptObjects.FindIndex(c => c.Id == id);
+            if (k < 0) closingScriptObjects.Add((id, type, at));
+            else closingScriptObjects[k] = (id, type, at);
+        }
+
+        // One member's throw must not cost the rest of a list their turn: logged, and false.
+        static async Task<bool> Isolate(string what, Func<Task> send)
+        {
+            try
+            {
+                await send();
+                return true;
+            }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception ex)
+            {
+                Console.Error.WriteLine($"[gateway] Kaom {what} failed: {ex}");
+                return false;
+            }
+        }
+
         public async Task Step(Player runner, double now)
         {
-            if (stopped || !CurrentGameWork || runner.Paused) return;
+            // A runner who left while waiting for the gate would find no Kaom in their new area and clean up.
+            if (!Drives(runner) || runner.Paused) return;
+            var instance = runner.Instance;
             await ExpireEffects(runner, effects, now);
             for (int i = closingScriptObjects.Count - 1; i >= 0; i--)
             {
                 var (oid, otype, closeAt) = closingScriptObjects[i];
-                if (now < closeAt) continue;
-                closingScriptObjects.RemoveAt(i);
-                await SetArenaQuestObject(runner, oid, otype, 1, "volcano/skull spawner idle");
+                if (now < closeAt || !Drives(runner)) continue;
+                // An accepted close is done and one whose send threw is dropped, not retried. A refused one stays, so
+                // the next runner still closes it.
+                bool sent = await Isolate($"close of 0x{oid:x}", async () =>
+                {
+                    if (await SetArenaQuestObject(runner, oid, otype, 1, "volcano/skull spawner idle"))
+                        closingScriptObjects.RemoveAt(i);
+                });
+                if (!sent) closingScriptObjects.RemoveAt(i);
             }
             lava.RemoveAll(z => now >= z.Ends);
+            if (!Drives(runner)) return;
 
             var entry = runner.Area.Monsters.FirstOrDefault(p => p.Value.Hostile && p.Value.Variety?.Id == KaomBoss);
             if (entry.Value is not { } boss || !Alive(boss))
@@ -319,22 +365,46 @@ public static class DaressoKaomEncounters
             var pos = boss.Walk.Position(now);
             if (!initialized)
             {
-                initialized = true;
                 nextEruptionAt = 0;
+                // The waves already sent stay sent when a reload starts the fight's state over.
+                if (instance.ContentState.TryGetValue(KaomWavesKey, out string? sent)
+                    && int.TryParse(sent, NumberStyles.Integer, CultureInfo.InvariantCulture, out int waves))
+                    wavesTriggered = Math.Clamp(waves, 0, WaveThresholds.Length);
                 if (volcanoes.Count == 0)
                     for (int i = 0; i < 3; i++) volcanoes.Add(RingSpot(runner, pos, i * (Math.Tau / 3.0), 26));
+                // Every prop has its entry from the start, at id 0 until made: a spawner without an object still gives
+                // its skull, at its place.
                 for (int i = 0; i < volcanoPlacements.Count; i++)
                 {
-                    uint oid = await SpawnArenaQuestObject(runner, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", volcanoPlacements[i], 1);
-                    volcanoObjects.Add(oid);
+                    volcanoObjects.Add(0);
+                    unraised.Add((true, i, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", volcanoPlacements[i]));
                 }
                 foreach (var sp in skullSpawnerPlacements)
                 {
-                    uint oid = await SpawnArenaQuestObject(runner, sp.Type, sp, 1);
-                    if (oid != 0) skullSpawnerObjects.Add((oid, sp.Type));
+                    unraised.Add((false, skullSpawnerObjects.Count, sp.Type, sp));
+                    skullSpawnerObjects.Add((0, sp.Type, (sp.X, sp.Y)));
                 }
+                initialized = true;
+                // The boss's living adds from before a reload leave with it too.
+                foreach (var (id, monster) in area.Monsters)
+                    if (monster.SummonerId == bossId) adds.Add(id);
                 if (TraceEnabled)
                     Console.WriteLine($"[gateway] Kaom controller active for 0x{bossId:x} ({volcanoes.Count} volcanoes, {skullSpawnerObjects.Count} skull spawners)");
+            }
+            // Only a prop cut off by its runner leaving is tried again. One refused, or whose send threw, stays at 0:
+            // no retry, so no log every tick and no second copy.
+            foreach (var prop in unraised.ToArray())
+            {
+                bool sent = await Isolate($"prop {prop.Type} at ({prop.At.X}, {prop.At.Y})", async () =>
+                {
+                    uint oid = await SpawnArenaQuestObject(runner, prop.Type, prop.At, 1);
+                    if (oid == 0 && !Drives(runner)) return;
+                    if (prop.Volcano) volcanoObjects[prop.Index] = oid;
+                    else skullSpawnerObjects[prop.Index] = (oid, prop.Type, skullSpawnerObjects[prop.Index].At);
+                    unraised.Remove(prop);
+                });
+                if (!sent) unraised.Remove(prop);
+                if (!Drives(runner)) return;
             }
             // Prefight dialogue plays on aggro/approach, not at area entry.
             bool playerNear = ActivePlayers(runner).Any(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)
@@ -345,44 +415,64 @@ public static class DaressoKaomEncounters
                     introTransitioned = true;
             }
 
-            while (wavesTriggered < WaveThresholds.Length
+            while (wavesTriggered < WaveThresholds.Length && Alive(boss) && Drives(runner)
                 && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * (ulong)WaveThresholds[wavesTriggered])
-            {
-                wavesTriggered++;
-                await SpawnKaomWave(runner, bossId, boss, pos);
-            }
+                if (!await SpawnKaomWave(runner, instance, bossId, boss, pos)) break;
+            // A runner who left during a wave drives nothing more here.
+            if (!Drives(runner)) return;
 
             for (int i = impacts.Count - 1; i >= 0; i--)
             {
                 var imp = impacts[i];
                 if (now < imp.At) continue;
+                // One not yet taken waits for the next runner.
+                if (!Drives(runner)) return;
                 impacts.RemoveAt(i);
-                await SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f);
-                await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f);
-                lava.Add(new(imp.Spot, now + 7.0, 9.5));
+                // A taken impact hits whoever stayed, even if its runner leaves during the sends.
+                // A throw from the art costs nobody the hit.
+                await Isolate("impact art", () =>
+                    SpawnTimedEffect(runner, effects, imp.Spot, VolcanoImpactArt, now + 1.1, scale: 1.1f));
+                // No burn without its pool drawn.
+                if (Drives(runner))
+                    await Isolate("lava pool", async () =>
+                    {
+                        if (await SpawnTimedEffect(runner, effects, imp.Spot, LavaPoolArt, now + 7.0, scale: 1.0f) != 0)
+                            lava.Add(new(imp.Spot, now + 7.0, 9.5));
+                    });
                 var atk = ElementalSpellAttack(boss, DamageType.Fire, 1.35, imp.Radius);
-                foreach (var p in runner.Instance.PlayersSnapshot)
+                foreach (var p in instance.PlayersSnapshot)
                 {
-                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea
+                    if (!ReferenceEquals(p.Instance, instance) || p.Closed || p.LeavingArea
                         || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
-                    await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss));
+                    await Isolate($"impact on {p.Id}", () => ArenaHazards.Hit(p, bossId, boss, atk,
+                        at => Distance(at, imp.Spot) <= imp.Radius, () => !stopped && Alive(boss)));
                 }
+                if (!Drives(runner)) return;
             }
 
             if (lava.Count > 0)
             {
                 var (min, max) = Monsters.BaseDamage(boss.Variety!, boss.Level) ?? (25, 35);
                 double burnDps = (min + max) * 0.45;
-                foreach (var p in runner.Instance.PlayersSnapshot)
+                foreach (var p in instance.PlayersSnapshot)
                 {
-                    if (!ReferenceEquals(p.Instance, runner.Instance) || p.Closed || p.LeavingArea
+                    if (!ReferenceEquals(p.Instance, instance) || p.Closed || p.LeavingArea
                         || !p.Connection.PlayerSent || p.PlayerLife == 0 || p.Paused || InGracePeriod(p)) continue;
                     var exp = GroundExposures.GetValue(p, _ => new());
-                    await ArenaHazards.Ground(p, exp, now, (at, _) =>
-                        lava.Any(z => Distance(at, z.At) <= z.Radius)
-                            ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)
-                            : DamagePacket.Empty,
-                        () => !stopped && Alive(boss));
+                    // Isolate's handling, inline: this runs for every player on every tick.
+                    try
+                    {
+                        await ArenaHazards.Ground(p, exp, now, (at, _) =>
+                            lava.Any(z => Distance(at, z.At) <= z.Radius)
+                                ? DamagePacket.Of(DamageType.Fire, burnDps, burnDps)
+                                : DamagePacket.Empty,
+                            () => !stopped && Alive(boss));
+                    }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception ex)
+                    {
+                        Console.Error.WriteLine($"[gateway] Kaom lava burn on {p.Id} failed: {ex}");
+                    }
                 }
             }
             else
@@ -390,6 +480,7 @@ public static class DaressoKaomEncounters
                 ResetGroundExposures(runner);
             }
 
+            if (!Drives(runner)) return;
             var target = NearestLivingTarget(runner, pos, now, maxRange: 125, awakeId: bossId);
             if (target is null)
             {
@@ -404,14 +495,8 @@ public static class DaressoKaomEncounters
                 var rng = AreaRng(runner);
                 int vIdx = rng.Next(volcanoes.Count);
                 var vSpot = volcanoes[vIdx];
-                if (vIdx < volcanoObjects.Count && volcanoObjects[vIdx] != 0)
-                {
-                    uint vid = volcanoObjects[vIdx];
-                    await SetArenaQuestObject(runner, vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 2, "eruption");
-                    closingScriptObjects.Add((vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", now + 3.0));
-                }
-                await SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f);
-                // The scripted impacts/lava below own the eruption damage and visuals; spawning KaomVolcanoMortar as
+                // Scheduled before the sends: a runner who leaves during one does not cancel the eruption.
+                // The scripted impacts/lava own the eruption damage and visuals; spawning KaomVolcanoMortar as
                 // well duplicated its granted-effect 5039 mortar/lava.
                 var aim = target.Walk.Position(now);
                 for (int i = 0; i < 3; i++)
@@ -419,41 +504,102 @@ public static class DaressoKaomEncounters
                     var drop = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 4 + i * 7);
                     impacts.Add(new(now + 1.5 + i * 0.35, drop, 11));
                 }
+                if (vIdx < volcanoObjects.Count && volcanoObjects[vIdx] != 0)
+                {
+                    uint vid = volcanoObjects[vIdx];
+                    // Scheduled first: a send that throws may still have opened the volcano.
+                    CloseLater(vid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", now + 3.0);
+                    await Isolate("eruption", () => SetArenaQuestObject(runner, vid,
+                        "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 2, "eruption"));
+                    if (!Drives(runner)) return;
+                }
+                await Isolate("charge art", () =>
+                    SpawnTimedEffect(runner, effects, vSpot, VolcanoChargeArt, now + 2.0, scale: 1.2f));
             }
         }
 
-        async Task SpawnKaomWave(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center)
+        /// <summary>Sends the next wave; false when no monster got in because its runner left, the fight ended or a
+        /// spawn threw, so it is still to be sent.</summary>
+        async Task<bool> SpawnKaomWave(Player runner, InstanceState instance, uint bossId, SpawnedMonster boss,
+            (int X, int Y) center)
         {
-            foreach (var (oid, otype) in skullSpawnerObjects)
+            // A wave stops where its runner leaves or the fight ends.
+            bool WaveOwned() => !cleaned && Drives(runner) && Alive(boss);
+            if (!WaveOwned()) return false;
+            // Counted with its first monster: a wave cut short after that is not topped up, so none spawns twice. One
+            // that ran to its end with no monster and no throw counts too, or it would be tried again every tick.
+            bool counted = false, threw = false;
+            void Count()
             {
-                await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull");
-                closingScriptObjects.Add((oid, otype, AreaTime(runner) + 2.0));
+                if (counted) return;
+                counted = true;
+                wavesTriggered++;
+                instance.ContentState[KaomWavesKey] = wavesTriggered.ToString(CultureInfo.InvariantCulture);
             }
-            int living = adds.Count(id => runner.Area.Monsters.TryGetValue(id, out var m) && Alive(m));
+            async Task Add(string variety, (int X, int Y) at)
+            {
+                // Counted on admission: a send that throws afterwards still leaves the monster in the area.
+                if (!await Isolate($"wave spawn of {variety}", () => SpawnAdd(runner, variety, boss.Level, at, bossId,
+                    adds, friendly: false, entranceGrace: false, MonsterRarity.Normal, WaveOwned, unrisen: null,
+                    scripted: false, onAdmitted: _ => Count())))
+                    threw = true;
+            }
+            bool Cut()
+            {
+                if (WaveOwned()) return false;
+                if (TraceEnabled)
+                    Console.WriteLine($"[gateway] Kaom wave cut short, {wavesTriggered}/3 sent");
+                return true;
+            }
             var rng = AreaRng(runner);
-            for (int i = 0; i < 3 && living < 8; i++, living++)
+            // TriggerKaomSkullSpawners: kaom_number_of_spawners_triggered (by the skill's level) of the arena's skull
+            // spawners let their skull out of the wall. A spawner object (KaomBossSkullSpawner*.ot) is one wall skull,
+            // hidden on its transition, so each gives one monster. The life thresholds are unchanged.
+            var catalog = global::Game.SkillsFor(runner);
+            int effect = catalog.EffectRow("TriggerKaomSkullSpawners");
+            int count = effect < 0 ? 0 : Math.Clamp(global::Game.GolemData.Skill(catalog, effect, boss.Level).Stats
+                .GetValueOrDefault(Stat.KaomNumberOfSpawnersTriggered), 0, MaxSkullsPerWave);
+            // Spawners still open (an earlier wave's) come last: they are picked again only when no shut one is left.
+            bool[] open = [.. skullSpawnerObjects.Select(s => closingScriptObjects.Any(c => c.Id == s.Id))];
+            foreach (int i in PickSpawners(open, count, rng))
             {
-                var spot = skullSpawners.Count > 0
-                    ? skullSpawners[rng.Next(skullSpawners.Count)]
-                    : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24);
-                await SpawnAdd(runner, KaomSkull, boss.Level, spot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
+                if (Cut()) return counted;
+                var (oid, otype, spot) = skullSpawnerObjects[i];
+                // Read before the send: an opened spawner must still close when the runner leaves during it.
+                double closeAt = AreaTime(runner) + 2.0;
+                // A spawner that cannot be opened still gives its skull.
+                bool refused = false;
+                await Isolate($"open of 0x{oid:x}", async () =>
+                    refused = !await SetArenaQuestObject(runner, oid, otype, 2, "summoning skull"));
+                // Closed later also after a throw: the send may still have opened it.
+                if (!refused) CloseLater(oid, otype, closeAt);
+                if (Cut()) return counted;
+                await Add(KaomSkull, spot);
             }
-            if (living < 8)
-            {
-                var aSpot = archerSpawners.Count > 0
-                    ? archerSpawners[rng.Next(archerSpawners.Count)]
-                    : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 28);
-                await SpawnAdd(runner, KaomArcher, boss.Level, aSpot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
-                living++;
-            }
-            if (living < 8)
-            {
-                var fSpot = RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20);
-                await SpawnAdd(runner, KaomFireAdd, boss.Level, fSpot, bossId, adds, ownedCurrent: () => !stopped && !cleaned);
-            }
+            if (skullSpawnerObjects.Count == 0)
+                for (int i = 0; i < count; i++)
+                {
+                    if (Cut()) return counted;
+                    await Add(KaomSkull, RingSpot(runner, center, rng.NextDouble() * Math.Tau, 24));
+                }
+            // Each wave also brings an archer and a fire add.
+            if (Cut()) return counted;
+            var aSpot = archerSpawners.Count > 0
+                ? archerSpawners[rng.Next(archerSpawners.Count)]
+                : RingSpot(runner, center, rng.NextDouble() * Math.Tau, 28);
+            await Add(KaomArcher, aSpot);
+            if (Cut()) return counted;
+            await Add(KaomFireAdd, RingSpot(runner, center, rng.NextDouble() * Math.Tau, 20));
+            if (WaveOwned() && !threw) Count();
             if (TraceEnabled)
                 Console.WriteLine($"[gateway] Kaom wave {wavesTriggered}/3 spawned");
+            return counted;
         }
+
+        /// <summary><paramref name="count"/> different spawners, the shut ones before the open ones, each as likely as
+        /// the others of its kind.</summary>
+        static IEnumerable<int> PickSpawners(bool[] open, int count, Random rng) =>
+            Enumerable.Range(0, open.Length).OrderBy(i => open[i]).ThenBy(_ => rng.Next()).Take(count);
 
         async Task Cleanup(Player runner)
         {
@@ -461,20 +607,28 @@ public static class DaressoKaomEncounters
             lava.Clear();
             impacts.Clear();
             ResetGroundExposures(runner);
-            await RetireMonsters(runner, adds);
+            // This runs once, so each step is on its own: a throw costs only its own step.
+            await Isolate("retire of the adds", () => RetireMonsters(runner, adds.ToArray()));
             adds.Clear();
-            foreach (var (oid, otype) in skullSpawnerObjects)
-                if (oid != 0) await SetArenaQuestObject(runner, oid, otype, 1, "Kaom defeated");
+            foreach (var (oid, otype, _) in skullSpawnerObjects)
+                if (oid != 0)
+                    await Isolate($"last close of 0x{oid:x}", () =>
+                        SetArenaQuestObject(runner, oid, otype, 1, "Kaom defeated"));
             foreach (uint oid in volcanoObjects)
-                if (oid != 0) await SetArenaQuestObject(runner, oid, "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 1, "Kaom defeated");
+                if (oid != 0)
+                    await Isolate($"last close of 0x{oid:x}", () => SetArenaQuestObject(runner, oid,
+                        "Metadata/Monsters/Kaom/Volcano/kaom_volcano", 1, "Kaom defeated"));
             closingScriptObjects.Clear();
-            await ClearAllEffects(runner, effects);
+            var shown = effects.ToArray();
+            effects.Clear();
+            foreach (var fx in shown)
+                await Isolate($"removal of 0x{fx.Id:x}", () => SendWorldRemoval(runner, fx.Id, null));
         }
     }
 
     // ---- Daresso's Dream Pit Enclosures (1_4_5_1) ----
 
-    const int PitWaves = 3, PitLink = 130, MaxPitSpawnRetries = 5;
+    const int PitWaves = 3, PitLink = 130, MaxPitSpawnRetries = 5, PitGateReach = 40;
 
     /// <summary>Whether a way through a pit gate (PitGateTransition) is shut: its pit's fight is on.</summary>
     public static bool PitGateLocked(Player player, AreaTransitionObject transition) =>
@@ -492,6 +646,43 @@ public static class DaressoKaomEncounters
                 await pits.Step(player, AreaTime(player));
         }
         finally { pits.Gate.Release(); }
+    }
+
+    /// <summary>A pit's clickable Arena portal: clicking it walks to the portal and fades into the active pit.</summary>
+    public static async Task<bool> Use(Player player, InstanceTransfer.UseSkillOnObject use, double requestedAt)
+    {
+        if (player.Layout.Id != DaressosDream || player.Instance is not { } instance || use.TargetId == 0
+            || !Pits.TryGetValue(instance, out var pits)) return false;
+        PitEnclosure owner;
+        (int X, int Y) at;
+        await pits.Gate.WaitAsync();
+        try
+        {
+            if (!pits.TryPortal(use.TargetId, out owner, out at)) return false;
+            if (!pits.PortalActive(use.TargetId, owner) || player.PlayerLife == 0 || player.Closed || player.LeavingArea
+                || !ReferenceEquals(player.Instance, instance)) return true;
+        }
+        finally { pits.Gate.Release(); }
+
+        int reach = Math.Max(6, QuestObjectTypes.Find(PitGateTransitionType)?.Size ?? 0);
+        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, reach, out var walk)) return true;
+        var (action, now, here, stop, arrive) = walk;
+        if (!use.Started)
+            await SendWorldRecord(player, player.Id,
+                InstanceProtocol.ActionStarted(player.Id, here.X, here.Y, at.X, at.Y, use.SkillId, use.Sequence, use.Flags,
+                    targetObjectId: use.TargetId), null, still: () => PlayerActionCurrent(player, action));
+        if (arrive > now) await AreaDelay(player, arrive - now);
+        if (!PlayerActionCurrent(player, action)) return true;
+        await SendWorldRecord(player, player.Id, InstanceProtocol.ActionEnded(player.Id), null,
+            still: () => PlayerActionCurrent(player, action));
+        bool Current() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && ReferenceEquals(player.Instance, instance) && owner.Wave is > 0 and <= PitWaves;
+        if (!Current() || !PlayerWalk.InReach(stop, (at.X, at.Y), reach, player.Layout.Walkable)) return true;
+        var landing = WalkableNear(player, owner.Center);
+        if (TraceEnabled)
+            Console.WriteLine($"[gateway] {player.Connection.Remote} Daresso's Dream pit portal 0x{use.TargetId:x}: {owner.Center} -> ({landing.X}, {landing.Y})");
+        await FadeTeleportPlayer(player, landing, $"Daresso's Dream arena portal 0x{use.TargetId:x}", Current);
+        return true;
     }
 
     sealed class PitEnclosure((int X, int Y) center, List<(int X, int Y)> spawners, List<GlyphQuest.Placement> gatePlacements)
@@ -535,6 +726,25 @@ public static class DaressoKaomEncounters
 
         public IEnumerable<ArenaGate> AllGates => enclosures.SelectMany(e => e.Gates);
 
+        public bool TryPortal(uint id, out PitEnclosure owner, out (int X, int Y) At)
+        {
+            foreach (var e in enclosures)
+                for (int i = 0; i < e.TransitionObjects.Count; i++)
+                    if (e.TransitionObjects[i].Id == id && i < e.TransitionPlacements.Count)
+                    {
+                        owner = e;
+                        At = (e.TransitionPlacements[i].X, e.TransitionPlacements[i].Y);
+                        return true;
+                    }
+            owner = null!;
+            At = default;
+            return false;
+        }
+
+        public bool PortalActive(uint id, PitEnclosure owner) =>
+            owner.Wave is > 0 and <= PitWaves
+            && owner.TransitionObjectLocked.TryGetValue(id, out bool locked) && locked;
+
         public DreamPits(uint seed)
         {
             var placements = LoadAreaPlacements(DaressosDream, seed);
@@ -561,9 +771,11 @@ public static class DaressoKaomEncounters
                 var center = ((int)Math.Round(cluster.Average(p => p.X)), (int)Math.Round(cluster.Average(p => p.Y)));
                 enclosures.Add(new(center, cluster, []));
             }
-            // Each gate closes the pit whose floor it borders.
+            // Each gate closes the pit whose floor it borders; larger arena rooms put their gates well beyond the
+            // corner cages, so use the same pit-link distance as the cage clustering. The Arena portal beside a gate
+            // belongs to the same pit.
             foreach (var g in gates)
-                if (enclosures.OrderBy(e => e.Distance((g.X, g.Y))).FirstOrDefault() is { } nearest && nearest.Distance((g.X, g.Y)) <= 45)
+                if (enclosures.OrderBy(e => e.Distance((g.X, g.Y))).FirstOrDefault() is { } nearest && nearest.Distance((g.X, g.Y)) <= PitLink)
                     nearest.GatePlacements.Add(g);
             foreach (var sg in spawnerGatePlacements)
                 if (enclosures.OrderBy(e => e.Distance((sg.X, sg.Y))).FirstOrDefault() is { } nearest && nearest.Distance((sg.X, sg.Y)) <= 45)
@@ -572,7 +784,7 @@ public static class DaressoKaomEncounters
                     nearest.ScriptObjects.Add((0, "Metadata/Terrain/Mountain/Arena/Pit/Objects/PitSpawnerGate"));
                 }
             foreach (var gt in placements.Of(PitGateTransitionType))
-                if (enclosures.OrderBy(e => e.Distance((gt.X, gt.Y))).FirstOrDefault() is { } nearest && nearest.Distance((gt.X, gt.Y)) <= 45)
+                if (enclosures.OrderBy(e => e.Distance((gt.X, gt.Y))).FirstOrDefault() is { } nearest && nearest.Distance((gt.X, gt.Y)) <= PitLink)
                 {
                     nearest.TransitionPlacements.Add(gt);
                     nearest.TransitionObjects.Add((0, PitGateTransitionType));
@@ -587,7 +799,7 @@ public static class DaressoKaomEncounters
                     }
             if (TraceEnabled)
                 foreach (var e in enclosures)
-                    Console.WriteLine($"[gateway] Daresso's Dream pit at {e.Center}: {e.Spawners.Count} spawners, {e.GatePlacements.Count} gate(s), floor ({e.MinX}, {e.MinY})-({e.MaxX}, {e.MaxY})");
+                    Console.WriteLine($"[gateway] Daresso's Dream pit at {e.Center}: {e.Spawners.Count} spawners, {e.GatePlacements.Count} gate(s), {e.TransitionPlacements.Count} portal(s), floor ({e.MinX}, {e.MinY})-({e.MaxX}, {e.MaxY})");
         }
 
         /// <summary>Whether a pit gate near this point is closed (its way through, PitGateTransition, stays shut).</summary>
@@ -610,8 +822,8 @@ public static class DaressoKaomEncounters
                 if (oid == 0) continue;
                 if (pit.TransitionObjectLocked.TryGetValue(oid, out bool currentLocked) && currentLocked == locked)
                     continue;
-                if (await SetArenaQuestObject(runner, oid, otype, locked ? (byte)1 : (byte)2,
-                    locked ? "pit gate transition closed" : "pit gate transition open"))
+                if (await SetArenaQuestObject(runner, oid, otype, locked ? (byte)2 : (byte)1,
+                    locked ? "pit gate transition shown" : "pit gate transition hidden"))
                     pit.TransitionObjectLocked[oid] = locked;
                 else
                     allDelivered = false;
@@ -657,11 +869,12 @@ public static class DaressoKaomEncounters
                     for (int i = 0; i < pit.TransitionPlacements.Count; i++)
                     {
                         var tp = pit.TransitionPlacements[i];
-                        uint oid = await SpawnArenaQuestObject(runner, PitGateTransitionType, tp, pitStartsLocked ? (byte)1 : (byte)2);
+                        uint oid = await SpawnArenaQuestObject(runner, PitGateTransitionType, tp, PitGateUnlockedState,
+                            interactionFlags: 1);
                         if (oid != 0)
                         {
                             pit.TransitionObjects[i] = (oid, PitGateTransitionType);
-                            pit.TransitionObjectLocked[oid] = pitStartsLocked;
+                            pit.TransitionObjectLocked[oid] = false;
                         }
                     }
                     pit.GatesLocked = pitStartsLocked;
@@ -671,6 +884,13 @@ public static class DaressoKaomEncounters
 
             var livingPlayers = ActivePlayers(runner).Where(p => p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p)).ToArray();
             byte level = (byte)Math.Clamp(Packs.For(DaressosDream)?.AreaLevel ?? 37, 1, 100);
+
+            static bool HasLockedGate(List<ArenaGate> gates)
+            {
+                foreach (var g in gates)
+                    if (g.Locked) return true;
+                return false;
+            }
 
             foreach (var pit in enclosures)
             {
@@ -682,7 +902,7 @@ public static class DaressoKaomEncounters
                 }
                 if (pit.Wave > PitWaves)
                 {
-                    if (pit.PendingUnlockReconcile || pit.Gates.Any(g => g.Locked))
+                    if (pit.PendingUnlockReconcile || HasLockedGate(pit.Gates))
                         await SetPitGates(runner, pit, false);
                     continue;
                 }
@@ -697,9 +917,26 @@ public static class DaressoKaomEncounters
                 }
                 if (pit.Wave == 0)
                 {
-                    if (pit.IsFinal && pit.Gates.Any(g => g.Locked)
-                        && livingPlayers.Any(p => Distance(p.Walk.Position(now), pit.Center) <= 70))
-                        await SetPitGates(runner, pit, false);
+                    // A gate can stand 70 cells or more from the centre, so a player outside it may not get within 70.
+                    // With a player already inside, the wave starts now and the gates stay shut.
+                    if (pit.IsFinal && !playerInside && HasLockedGate(pit.Gates))
+                    {
+                        foreach (var p in livingPlayers)
+                        {
+                            var at = p.Walk.Position(now);
+                            bool near = Distance(at, pit.Center) <= 70;
+                            if (!near)
+                            {
+                                foreach (var g in pit.Gates)
+                                    if (Distance(at, (g.X, g.Y)) <= PitGateReach) { near = true; break; }
+                            }
+                            if (!near) continue;
+                            if (await SetPitGates(runner, pit, false) && TraceEnabled)
+                                Console.WriteLine(
+                                    $"[gateway] Daresso's Dream final pit at {pit.Center}: gates unlocked on approach");
+                            break;
+                        }
+                    }
                     if (!playerInside) continue;
                     if (!pitIntroStarted && introId != 0)
                     {
@@ -819,8 +1056,10 @@ public static class DaressoKaomEncounters
             {
                 var spot = pit.Spawners[rng.Next(pit.Spawners.Count)];
                 string variety = waveVarieties[i % waveVarieties.Length];
+                // The wave releases every cage at once. A buried gladiator waits for proximity
+                // and misses the ownership callback that tracks the fight and suppresses loot.
                 uint id = await SpawnAdd(runner, variety, level, spot, 0, pit.WaveMonsters,
-                    ownedCurrent: () => !stopped && pit.Wave == wave);
+                    ownedCurrent: () => !stopped && pit.Wave == wave, unrisen: false);
                 if (id != 0) admitted++;
             }
             return admitted;
@@ -864,6 +1103,8 @@ public static class DaressoKaomEncounters
         readonly List<GlyphQuest.Placement> trioDoorPlacements;
         readonly List<GlyphQuest.Placement> daressoDoorPlacements;
         readonly List<(int X0, int Y0, int X1, int Y1)> daressoArenaBounds = [];
+        readonly List<(int X, int Y)> trioBossPoints = [];
+        readonly HashSet<string> recoveredTrioVarieties = new(StringComparer.Ordinal);
         readonly List<ArenaGate> trioDoors = [];
         readonly List<ArenaGate> daressoDoors = [];
         readonly List<(uint Id, string Type)> arenaScriptObjects = [];
@@ -871,6 +1112,7 @@ public static class DaressoKaomEncounters
         readonly List<uint> pendingPrisonRemovals = [];
         readonly HashSet<uint> clones = [];
         readonly List<ActiveSwordTrap> swordTraps = [];
+        readonly Lock swordTrapsLock = new();
         readonly Dictionary<uint, (string VarietyId, SpawnedMonster Monster)> trackedTrio = [];
         readonly HashSet<string> confirmedDeadTrioVarieties = new(StringComparer.Ordinal);
         readonly Lock trioKillLock = new();
@@ -972,7 +1214,6 @@ public static class DaressoKaomEncounters
             var placements = LoadAreaPlacements(GrandArena, seed);
             var allColosseumDoors = placements.Of(ColosseumDoorsType);
             List<(int X0, int Y0, int X1, int Y1)> trioBounds = [];
-            List<(int X, int Y)> trioBossPoints = [];
             if (ServerLevels.For(GrandArena, seed) is { } level)
             {
                 var seenRooms = new HashSet<(string, int, int, int)>();
@@ -1029,7 +1270,6 @@ public static class DaressoKaomEncounters
                 b.RemoveTemporaryStats(EnrageStatsKey);
                 b.RebuildStats();
                 area.Buffs.Clear(daressoBossId, DaressoEnrageBuff, daressoBossId);
-                area.Buffs.Clear(daressoBossId, DaressoHiddenBuff, daressoBossId);
             }
             foreach (var (prisonId, _) in icePrisons)
                 area.Delta.RemoveSharedObject(prisonId, InstanceProtocol.RemoveObject(prisonId));
@@ -1037,23 +1277,28 @@ public static class DaressoKaomEncounters
                 area.Delta.RemoveSharedObject(prisonId, InstanceProtocol.RemoveObject(prisonId));
             foreach (var fx in effects)
                 area.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
-            var toRetire = clones.Concat(swordTraps.Select(t => t.Id)).ToArray();
+            uint[] toRetire;
+            lock (swordTrapsLock)
+            {
+                toRetire = [.. clones, .. swordTraps.Select(t => t.Id)];
+                clones.Clear();
+                swordTraps.Clear();
+            }
             if (toRetire.Length > 0)
                 RetireMonsters(area, instance.World, toRetire);
             icePrisons.Clear();
             pendingPrisonRemovals.Clear();
-            clones.Clear();
-            swordTraps.Clear();
             vortexes.Clear();
             effects.Clear();
         }
 
         async Task SetTrioLocked(Player runner, bool locked)
         {
-            if (trioLocked == locked) return;
-            trioLocked = locked;
+            bool anyMismatch = trioDoors.Any(g => g.Locked != locked);
+            if (trioLocked == locked && !anyMismatch) return;
             for (int i = 0; i < trioDoors.Count; i++)
                 trioDoors[i] = await SetOneWayGateLocked(runner, trioDoors[i], locked);
+            trioLocked = trioDoors.Count > 0 ? trioDoors.Any(g => g.Locked) : locked;
         }
 
         async Task SetDaressoLocked(Player runner, bool locked)
@@ -1083,7 +1328,7 @@ public static class DaressoKaomEncounters
                     if (await CreateOrAdoptGate(runner, ColosseumDoorsType, p, startLocked: startTrioLocked, ColosseumDoorLockedState, ColosseumDoorUnlockedState, oneWay: true) is { } g)
                         trioDoors.Add(g);
                 bool hasDaressoPending = runner.Area.Monsters.Values.Any(m => m.Hostile && m.Variety?.Id == DaressoBoss && Alive(m))
-                    || runner.Area.DormantMonsters.Values.Any(m => m.Variety?.Id == DaressoBoss && Alive(m))
+                    || runner.Area.DormantRoster.Values.Any(m => m.Variety?.Id == DaressoBoss && Alive(m))
                     || (runner.Instance.World.HeldBackMonsters is { Count: > 0 } heldDaresso
                         && heldDaresso.Any(h => h.Life > 0 && Monsters.Find(h.Variety.ToString())?.Id == DaressoBoss));
                 bool startDaressoLocked = !daressoDefeated && hasDaressoPending;
@@ -1148,11 +1393,14 @@ public static class DaressoKaomEncounters
         async Task ExpireSwordTraps(Player runner, double now)
         {
             List<uint>? expired = null;
-            for (int i = swordTraps.Count - 1; i >= 0; i--)
+            lock (swordTrapsLock)
             {
-                if (swordTraps[i].Ends > now) continue;
-                (expired ??= []).Add(swordTraps[i].Id);
-                swordTraps.RemoveAt(i);
+                for (int i = swordTraps.Count - 1; i >= 0; i--)
+                {
+                    if (swordTraps[i].Ends > now) continue;
+                    (expired ??= []).Add(swordTraps[i].Id);
+                    swordTraps.RemoveAt(i);
+                }
             }
             if (expired is not null)
                 await RetireMonsters(runner, expired);
@@ -1189,7 +1437,7 @@ public static class DaressoKaomEncounters
                 else lock (trioKillLock) confirmedChanged |= confirmedDeadTrioVarieties.Add(v.Id);
             }
             bool hasPendingDormantOrHeld = false;
-            foreach (var m in runner.Area.DormantMonsters.Values)
+            foreach (var m in runner.Area.DormantRoster.Values)
             {
                 if (m.Variety is { } v && GladiatorTrio.Contains(v.Id) && Alive(m))
                 {
@@ -1206,6 +1454,58 @@ public static class DaressoKaomEncounters
                     {
                         hasPendingDormantOrHeld = true;
                         break;
+                    }
+                }
+            }
+            if (runner.Instance.World.Populated && !trioCompleted && !hasPendingDormantOrHeld
+                && trioBossPoints.Count > 0)
+            {
+                // Recover genuinely missing required trio varieties once without bypassing kills or duplicating
+                // living, dormant, held, or already tracked members.
+                byte trioLevel = (byte)Math.Clamp(Packs.For(GrandArena)?.AreaLevel ?? 40, 1, 100);
+                for (int i = 0; i < GladiatorTrio.Length; i++)
+                {
+                    string varietyId = GladiatorTrio[i];
+                    bool accountedFor;
+                    lock (trioKillLock)
+                        accountedFor = confirmedDeadTrioVarieties.Contains(varietyId)
+                            || recoveredTrioVarieties.Contains(varietyId)
+                            || trackedTrio.Values.Any(e => e.VarietyId == varietyId);
+                    if (accountedFor) continue;
+                    var spot = trioBossPoints[i % trioBossPoints.Count];
+                    SpawnedMonster? spawnedMonster = null;
+                    uint recoveredId = await SpawnAdd(runner, varietyId, trioLevel, spot, 0, null,
+                        friendly: false, entranceGrace: false, MonsterRarity.Unique,
+                        ownedCurrent: () => !stopped && !trioCompleted, unrisen: false, scripted: false,
+                        onAdmitted: mid =>
+                        {
+                            lock (trioKillLock)
+                            {
+                                recoveredTrioVarieties.Add(varietyId);
+                                if (runner.Area.Monsters.TryGetValue(mid, out var sm))
+                                {
+                                    sm.NoRewards = false;
+                                    sm.Aggro = false;
+                                    spawnedMonster = sm;
+                                    trackedTrio[mid] = (varietyId, sm);
+                                }
+                            }
+                        });
+                    if (recoveredId != 0)
+                    {
+                        if (spawnedMonster is null && runner.Area.Monsters.TryGetValue(recoveredId, out var sm))
+                        {
+                            sm.NoRewards = false;
+                            sm.Aggro = false;
+                            spawnedMonster = sm;
+                            lock (trioKillLock) trackedTrio[recoveredId] = (varietyId, sm);
+                        }
+                        if (spawnedMonster is not null && Alive(spawnedMonster))
+                            livingTrio.Add((recoveredId, spawnedMonster));
+                        if (TraceEnabled)
+                            Console.WriteLine(
+                                $"[gateway] Grand Arena: recovered missing trio boss {varietyId} "
+                                + $"as 0x{recoveredId:x} at {spot}");
                     }
                 }
             }
@@ -1304,7 +1604,6 @@ public static class DaressoKaomEncounters
                 boss.RemoveTemporaryStats(EnrageStatsKey);
                 boss.RebuildStats();
                 runner.Area.Buffs.Clear(bossId, DaressoEnrageBuff, bossId);
-                runner.Area.Buffs.Clear(bossId, DaressoHiddenBuff, bossId);
             }
 
             while (enrageCount < EnrageThresholds.Length
@@ -1317,14 +1616,19 @@ public static class DaressoKaomEncounters
                 boss.SetTemporaryStats(EnrageStatsKey, DaressoEnrageStats);
                 boss.RebuildStats();
                 runner.Area.Buffs.Set(bossId, new(DaressoEnrageBuff, bossId, U68: Buff.Seconds(enrageSeconds)));
-                runner.Area.Buffs.Set(bossId, new(DaressoHiddenBuff, bossId));
                 var rng = AreaRng(runner);
-                int livingClones = clones.Count(id => runner.Area.Monsters.TryGetValue(id, out var c) && Alive(c));
+                uint[] cloneSnapshot;
+                lock (swordTrapsLock) cloneSnapshot = [.. clones];
+                int livingClones = cloneSnapshot.Count(
+                    id => runner.Area.Monsters.TryGetValue(id, out var c) && Alive(c));
                 for (int i = 0; i < 2 && livingClones + i < 4; i++)
                 {
                     var cSpot = RingSpot(runner, pos, rng.NextDouble() * Math.Tau, 14);
-                    await SpawnAdd(runner, DaressoClone, boss.Level, cSpot, bossId, clones,
-                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss));
+                    await SpawnAdd(runner, DaressoClone, boss.Level, cSpot, bossId, null,
+                        friendly: false, entranceGrace: false, MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss),
+                        unrisen: null, scripted: false,
+                        onAdmitted: mid => { lock (swordTrapsLock) clones.Add(mid); });
                     uint prison = await SpawnArenaQuestObjectAt(runner, IcePrisonType, cSpot.X, cSpot.Y, 1);
                     if (prison != 0) icePrisons.Add((prison, now + 0.8));
                 }
@@ -1332,6 +1636,12 @@ public static class DaressoKaomEncounters
                 {
                     daressoPart2 = true;
                     await SwapDaressoModel(runner, bossId, Part2);
+                }
+                // Provisional: third-enrage timing triggers the Part3 swap before death.
+                if (enrageCount == 3 && !daressoPart3)
+                {
+                    daressoPart3 = true;
+                    await SwapDaressoModel(runner, bossId, Part3);
                 }
                 if (TraceEnabled)
                     Console.WriteLine($"[gateway] Daresso 0x{bossId:x}: enrage cycle {enrageCount}/3 + sword clones");
@@ -1372,9 +1682,11 @@ public static class DaressoKaomEncounters
                 {
                     var spot = RingSpot(runner, aim, rng.NextDouble() * Math.Tau, 6 + i * 8);
                     await SpawnTimedEffect(runner, effects, spot, SwordTornadoArt, ends, scale: 1.0f);
-                    uint trapId = await SpawnAdd(runner, DaressoSwordTrapType, boss.Level, spot, bossId, null,
-                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss));
-                    if (trapId != 0) swordTraps.Add(new(trapId, ends));
+                    await SpawnAdd(runner, DaressoSwordTrapType, boss.Level, spot, bossId, null,
+                        friendly: false, entranceGrace: false, MonsterRarity.Normal,
+                        ownedCurrent: () => !stopped && !daressoCleaned && Alive(boss),
+                        unrisen: null, scripted: true,
+                        onAdmitted: mid => { lock (swordTrapsLock) swordTraps.Add(new(mid, ends)); });
                     vortexes.Add(new(spot, ends, 9.0));
                 }
             }
@@ -1402,7 +1714,8 @@ public static class DaressoKaomEncounters
                 atk = atk with
                 {
                     Effect = reaveEffect,
-                    Damage = atk.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, DamageType.Cold, physicalToCold)),
+                    Damage = MonsterModEffects.ConvertHit(atk.Damage, new DamageConversion()
+                        .AddSkill(DamageType.Physical, DamageType.Cold, physicalToCold)),
                 };
                 foreach (var p in players)
                     await ArenaHazards.Hit(p, bossId, boss, atk, at => Distance(at, aim) <= 14, () => !stopped && Alive(boss));
@@ -1447,7 +1760,6 @@ public static class DaressoKaomEncounters
             boss.RemoveTemporaryStats(EnrageStatsKey);
             boss.RebuildStats();
             runner.Area.Buffs.Clear(bossId, DaressoEnrageBuff, bossId);
-            runner.Area.Buffs.Clear(bossId, DaressoHiddenBuff, bossId);
             await CleanupDaressoEntities(runner);
         }
 
@@ -1456,7 +1768,6 @@ public static class DaressoKaomEncounters
             if (daressoBossId != 0)
             {
                 runner.Area.Buffs.Clear(daressoBossId, DaressoEnrageBuff, daressoBossId);
-                runner.Area.Buffs.Clear(daressoBossId, DaressoHiddenBuff, daressoBossId);
             }
             await CleanupDaressoEntities(runner);
         }
@@ -1465,22 +1776,33 @@ public static class DaressoKaomEncounters
         {
             RecordDaressoKill();
             await SetDaressoLocked(runner, false);
-            if (swordTraps.Count > 0)
+            uint[]? trapIds = null;
+            lock (swordTrapsLock)
             {
-                var trapIds = swordTraps.Select(t => t.Id).ToArray();
-                swordTraps.Clear();
-                await RetireMonsters(runner, trapIds);
+                if (swordTraps.Count > 0)
+                {
+                    trapIds = swordTraps.Select(t => t.Id).ToArray();
+                    swordTraps.Clear();
+                }
             }
+            if (trapIds is not null)
+                await RetireMonsters(runner, trapIds);
             foreach (var (prisonId, _) in icePrisons)
                 if (!pendingPrisonRemovals.Contains(prisonId))
                     pendingPrisonRemovals.Add(prisonId);
             icePrisons.Clear();
             await DrainPendingPrisonRemovals(runner);
-            if (clones.Count > 0)
+            uint[]? cloneIds = null;
+            lock (swordTrapsLock)
             {
-                await RetireMonsters(runner, clones);
-                clones.Clear();
+                if (clones.Count > 0)
+                {
+                    cloneIds = [.. clones];
+                    clones.Clear();
+                }
             }
+            if (cloneIds is not null)
+                await RetireMonsters(runner, cloneIds);
             vortexes.Clear();
             ResetGroundExposures(runner);
             await ClearAllEffects(runner, effects);

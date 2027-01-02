@@ -67,7 +67,14 @@ public readonly record struct TargetStateSnapshot(
         (Ignited ? 1 : 0) + (Chilled ? 1 : 0) + (Frozen ? 1 : 0) + (Shocked ? 1 : 0)
         + (Scorched ? 1 : 0) + (Brittle ? 1 : 0) + (Sapped ? 1 : 0);
 
+    // Compiled mods call this signature: new inputs go into the internal overload below.
     public static TargetStateSnapshot From(SpawnedMonster target, double now, uint playerId = 0,
+        bool blinded = false, bool burning = false, bool nearby = false, bool onConsecratedGround = false,
+        bool marked = false, int presenceSeconds = 0) =>
+        From(target, now, attacker: null, playerId, blinded, burning, nearby, onConsecratedGround, marked, presenceSeconds);
+
+    /// <param name="attacker">The player whose own recent hits lower the target's evasion; null for minions and allies.</param>
+    internal static TargetStateSnapshot From(SpawnedMonster target, double now, Player? attacker, uint playerId = 0,
         bool blinded = false, bool burning = false, bool nearby = false, bool onConsecratedGround = false,
         bool marked = false, int presenceSeconds = 0)
     {
@@ -96,8 +103,7 @@ public readonly record struct TargetStateSnapshot(
         bool hasEs = Game.MonsterEnergyShieldOf(target).Current > 0;
         bool lowLife = Game.MonsterOnLowLife(target);
         bool fullLife = Game.MonsterOnFullLife(target);
-        int baseEvasion = Game.Monsters?.BaseEvasion(target.Variety, target.Level) ?? 0;
-        bool noEvasion = Game.AfterCorrosion(target, target.Effects.Evasion(baseEvasion), 1000) <= 0;
+        bool noEvasion = Game.HasNoEvasion(target, now, attacker);
         int presence = presenceSeconds > 0 ? presenceSeconds : target.PresenceSecondsAt(playerId, now);
 
         return new(

@@ -1,4 +1,5 @@
 using GameServer.Core.Protocol.Instance;
+using GameServer.Core.World;
 using GameServer.Data.Terrain.Generation;
 
 public static partial class Game
@@ -8,7 +9,10 @@ public static partial class Game
     public static async Task SpawnHideoutDevice(Player player)
     {
         lock (ButtonsOf(player)) ButtonsOf(player).Clear();
-        if (!player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedMapDevice)) return;
+        bool unlocked;
+        lock (player.Character.LeagueQuestFlags)
+            unlocked = player.Character.LeagueQuestFlags.Contains(Quests.League.UnlockedMapDevice);
+        if (!unlocked) return;
         if (HideoutFurniture(player) is not { } scene) return;
         var d = scene.Device;
         if (HideoutCatalog.TypeOf(d.Type!) is not var (components, states) || !HideoutObject.CanSerialize(components))
@@ -26,31 +30,39 @@ public static partial class Game
                 "variation" => d.Variation,
                 "max_open_portals" => MapDevice.AtEntrance(player.Layout.Hash, player.InstanceNumber)?.PortalsLeft ?? 0,
                 _ => 0,
-            })])
+            })], Model: d.Model)
         {
             SharedTimers = HideoutCatalog.SharedTimers(d.Type!),
             Variables = MapDeviceAnimations(d.Type!),
+            Mirrored = d.Mirrored,
         };
         await SendWorldCreate(player, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(d.Type!), obj.Blob()),
             $"0x02bb create hideout doodad 0x{id:x} {d.Name} ({d.Type}) at ({d.X}, {d.Y}), components {string.Join(", ", components)}");
         await SendWorldRecord(player, id, InstanceProtocol.EnterWakeZone(id), $"0x01a9 hideout doodad 0x{id:x} enters wake zone");
         player.SetHideoutDoodad(id, d);
-        await RegisterStationaryCollision(player, id, d.Type!, d.X, d.Y, d.Rotation, MapDeviceKey, d.Model);
-        // The server's blocker is one circle around the model's whole hull; a button or portal place inside it (Sun's
-        // button: 20 cells, hull 26; the Precursors' portal at the centre) could not be reached, so the circle stops short
-        // of the nearest.
+        await RegisterStationaryCollision(player, id, d.Type!, d.X, d.Y, d.Rotation, MapDeviceKey, d.Model, d.Mirrored);
+        ApplyMapDeviceFallbackCap(player, id, d);
+        await SpawnMapDeviceButton(player, id, d);
+    }
+
+    /// <summary>Only when falling back to a circle around the model's whole hull (no exact HullMask): cap the circle
+    /// short of the nearest button or portal place so both stay reachable.</summary>
+    public static void ApplyMapDeviceFallbackCap(Player player, uint id, HideoutCatalog.Doodad d)
+    {
+        if (d.Type is null || StationaryCollision.ResolveHull(d.Type, d.X, d.Y, d.Rotation, d.Model, mirrored: d.Mirrored) is not null)
+            return;
         var hullCandidates = DevicePortalSpawns(d);
         int hullCount = hullCandidates.Count > 0 ? hullCandidates.Count : MapDevice.PortalCount;
         double nearest = Enumerable.Range(0, hullCount).Select(i => HideoutPortalPlace(d, i, shuffleSeed: null))
             .Min(p => Math.Sqrt((p.X - d.X) * (p.X - d.X) + (p.Y - d.Y) * (p.Y - d.Y)));
-        if (HideoutCatalog.MapDeviceButton(d.Hash, d.Variation) is var (_, bx, by)) nearest = Math.Min(nearest, Math.Sqrt(bx * bx + by * by));
-        if (StationaryCollision.Resolve(d.Type!, d.Model) is (int size, double hull) && nearest - ReachClearance is var reach && reach < hull)
+        if (HideoutCatalog.MapDeviceButton(d.Hash, d.Variation) is var (_, bx, by))
+            nearest = Math.Min(nearest, Math.Sqrt(bx * bx + by * by));
+        if (StationaryCollision.Resolve(d.Type, d.Model) is (int size, double hull) && nearest - ReachClearance is var reach && reach < hull)
         {
             double capped = Math.Max(1, reach);
             player.SetBlocker(id, d.X, d.Y, size, capped);
             player.HideoutEditor.Register(id, MapDeviceKey, d.X, d.Y, d.Rotation, size, capped);
         }
-        await SpawnMapDeviceButton(player, id, d);
     }
 
     // StrDexIntMappingDevice.ot reads these variables in create_state_active and
@@ -203,6 +215,135 @@ public static partial class Game
     {
         float c = MathF.Cos(d.Rotation), s = MathF.Sin(d.Rotation);
         return (d.X + (int)MathF.Round(dx * c - dy * s), d.Y + (int)MathF.Round(dx * s + dy * c));
+    }
+
+    /// <summary>Walkable arrival cell outside the placed hideout Map Device's collision hull, preferring the device's
+    /// front (toward its button when present, otherwise local +Y rotated with the device). Falls back to
+    /// <see cref="AreaLayout.Near"/> when no placed hideout doodad applies (e.g. campaign/town devices).</summary>
+    public static (int X, int Y) HideoutDeviceArrivalCell(Player player, uint deviceId, int x, int y)
+    {
+        if (HideoutCatalog.ByArea(player.Layout.Hash) is null)
+            return player.Layout.Near((x, y));
+        HideoutCatalog.Doodad? doodad;
+        lock (player.HideoutDoodads)
+            player.HideoutDoodads.TryGetValue(deviceId, out doodad);
+        doodad ??= HideoutFurniture(player)?.Device;
+        if (doodad is not { } d)
+            return player.Layout.Near((x, y));
+        return HideoutDeviceArrivalCell(player, d);
+    }
+
+    /// <summary>Walkable arrival cell outside <paramref name="d"/>'s collision hull (Large or Small Map Device,
+    /// accounting for variation, rotation, and mirror state) without altering portal-ring geometry.</summary>
+    public static (int X, int Y) HideoutDeviceArrivalCell(Player player, HideoutCatalog.Doodad d)
+    {
+        float rotation = float.IsFinite(d.Rotation) ? d.Rotation : 0f;
+        var placed = rotation == d.Rotation ? d : d with { Rotation = rotation };
+        var hull = placed.Type is null ? null
+            : StationaryCollision.ResolveHull(placed.Type, placed.X, placed.Y, rotation, placed.Model,
+                mirrored: placed.Mirrored);
+        double fallbackRadius = hull is null && placed.Type is not null
+            ? (StationaryCollision.Resolve(placed.Type, placed.Model).Hull ?? 0)
+            : 0;
+        double minFallbackDistSq = fallbackRadius > 0 ? (fallbackRadius + 2) * (fallbackRadius + 2) : 0;
+        var bodies = player.PlayerStationaryBlockers;
+
+        bool Clear(int cx, int cy)
+        {
+            if (!player.Layout.WalkableFor(cx, cy, 1)) return false;
+            if (hull is not null && hull.Blocks(cx, cy, 2)) return false;
+            if (minFallbackDistSq > 0)
+            {
+                double dx = cx - placed.X, dy = cy - placed.Y;
+                if (dx * dx + dy * dy < minFallbackDistSq) return false;
+            }
+            if (bodies.Count > 0
+                && ClientPathfinder.ObjectBlocks(bodies, cx, cy, LivingCollision.PlayerSize + 1,
+                    LivingCollision.PlayerSize + 4))
+                return false;
+            return true;
+        }
+
+        // Front direction in world space: toward the device's button when present, otherwise local +Y rotated.
+        double frontAngle;
+        if (HideoutCatalog.MapDeviceButton(placed.Hash, placed.Variation) is var (_, bx, by) && (bx, by) != (0, 0))
+        {
+            var btn = DeviceCell(placed, bx, by);
+            frontAngle = Math.Atan2(btn.Y - placed.Y, btn.X - placed.X);
+        }
+        else
+        {
+            frontAngle = rotation + Math.PI * 0.5;
+        }
+
+        int startRadius = hull is not null
+            ? 6
+            : Math.Max(6, (int)Math.Ceiling(fallbackRadius) + 2);
+        int maxRadius = hull is not null
+            ? Math.Max(hull.StampedExtent + 26, 30)
+            : startRadius + 24;
+
+        for (int r = startRadius; r <= maxRadius; r++)
+        {
+            for (int step = 0; step <= 12; step++)
+            {
+                if (step == 0)
+                {
+                    int cx = placed.X + (int)Math.Round(Math.Cos(frontAngle) * r);
+                    int cy = placed.Y + (int)Math.Round(Math.Sin(frontAngle) * r);
+                    if (Clear(cx, cy)) return (cx, cy);
+                    continue;
+                }
+                double offset = step * (Math.PI / 12.0);
+                int px = placed.X + (int)Math.Round(Math.Cos(frontAngle + offset) * r);
+                int py = placed.Y + (int)Math.Round(Math.Sin(frontAngle + offset) * r);
+                if (Clear(px, py)) return (px, py);
+                if (step == 12) continue;
+                int nx = placed.X + (int)Math.Round(Math.Cos(frontAngle - offset) * r);
+                int ny = placed.Y + (int)Math.Round(Math.Sin(frontAngle - offset) * r);
+                if (Clear(nx, ny)) return (nx, ny);
+            }
+        }
+        return player.Layout.Near((placed.X, placed.Y));
+    }
+
+    /// <summary>Synchronizes the map device's button after a move, rotation, or variation change: removes it when the
+    /// new variation has none, moves/rotates it when the button type is unchanged, or replaces it when the type
+    /// changed.</summary>
+    public static async Task SyncMapDeviceButton(Player player, uint device, HideoutCatalog.Doodad d)
+    {
+        var desired = HideoutCatalog.MapDeviceButton(d.Hash, d.Variation);
+        (uint Id, string? Type)? existing = null;
+        lock (ButtonsOf(player))
+        {
+            if (ButtonsOf(player).FirstOrDefault(b => b.Value.Device == device) is { Key: > 0 } button)
+                existing = (button.Key,
+                    HideoutCatalog.MapDeviceButton(button.Value.At.Hash, button.Value.At.Variation)?.Type);
+        }
+        if (desired is null)
+        {
+            if (existing is { } old)
+                await RemoveMapDeviceButton(player, old.Id, old.Type, "variation has none");
+            return;
+        }
+        if (existing is { } cur && cur.Type == desired.Value.Type)
+        {
+            await MoveMapDeviceButton(player, device, d);
+            return;
+        }
+        if (existing is { } prev)
+            await RemoveMapDeviceButton(player, prev.Id, prev.Type, "type changed");
+        await SpawnMapDeviceButton(player, device, d);
+    }
+
+    static async Task RemoveMapDeviceButton(Player player, uint id, string? type, string reason)
+    {
+        lock (ButtonsOf(player)) ButtonsOf(player).Remove(id);
+        if (type is not null && HideoutCatalog.TypeOf(type) is var (components, _)
+            && components.ToList().IndexOf("MinimapIcon") is int miIdx and >= 0)
+            await SendWorldRecord(player, id, InstanceEntities.HideMinimapIcon(id, (byte)miIdx),
+                $"0x02bc hide map device button minimap icon 0x{id:x}");
+        await SendWorldRemoval(player, id, $"0x02bd remove map device button 0x{id:x}: {reason}");
     }
 
     /// <summary>After the editor moved or turned a map device: its button follows.</summary>

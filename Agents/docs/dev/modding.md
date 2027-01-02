@@ -113,8 +113,10 @@ Mods/Binaries/<id>/
 
 ## Scripts
 
-Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn, in memory, when the mod loads, so saving one
-reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a second or two for the first compile).
+Loose `.cs` files in `Mods/Binaries/<id>/` and `Mods/Binaries/<id>/Server/` are compiled with Roslyn and cached on disk by
+content and reference fingerprint (falling back to a private temporary disk copy when the cache directory is unwritable), so unchanged
+scripts load without recompiling and saving one reloads it under the rules of [Reloading](#reloading) (about 0.4 s, plus a
+second or two on a cache miss).
 
 ```csharp
 // Mods/Binaries/ping/Server/ping.cs
@@ -245,14 +247,17 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `OwnedKillCountsAsYours` | a monster dies to the player's minion, totem, trap, or mine | return `true` to credit the kill as the player's own (on-kill effects, charges, kill events) |
 | `CorpseRaisable` | Raise Spectre / Raise Zombie / corpse-raising minion skills check a corpse (`player`, `corpse`, `family`) | `true` or `false` overrides eligibility; `null` keeps the game's default rules |
 | `MonsterHitTaken` | a monster hit lands. `Incoming` gives damage by type before avoidance, `Taken` gives it after mitigation, and `Damage` counts life and energy shield lost | |
+| `SelfHitTaken` | a hit other than a monster's own lands on the player: reflected or thorns damage, a released impale, or the player's own self-damage. `Source` is the monster that dealt it back (`null` for self-damage), `Reflected` marks reflected damage, and `Incoming`, `Taken` and `Damage` are as in `MonsterHitTaken` | |
+| `PlayerDeath` | after the death screen. `Cause` identifies deaths such as an expired Death Offering, life lost on kill or drowning. Hits, damage over time and unknown causes report `Unspecified` | |
 | `PlayerDamageOverTime` | a typed damage tick reaches the player's resources. Amounts include mitigation and precede energy shield and life allocation | |
 | `MonsterHitDealt` | a hit is applied to a monster (under the combat lock). `Damage` is the post-mitigation hit total before life/ES clamping, `LifeLost`/`ShieldLost` are actual resources removed, `Physical`/`Fire`/`Cold`/`Lightning`/`Chaos` apportion `Damage` when typed, and `Critical`/`DirectPlayerHit`/`KillingBlow`/`Reflected` classify the hit | |
 | `MonsterDamageOverTime` | a typed damage-over-time tick is applied to a monster (under the combat lock), with mitigated `Damage`, actual `LifeLost`/`ShieldLost`, `Type`, and `KillingBlow` | |
-| `Drops` | its drops, before they roll | `Quantity`, `Rarity`, `Gold`, `MapRelated` (multipliers, on top of the league's), `Weights` (factors on the server's own kill roll: the kinds, a map's base card and scarab chances and its extra card, scarab and currency drops, and single currency, card and scarab types), `Cancel`, `Items` (extra items, named as `/item` takes them), `Stacks` (stackable items with a count, split at the item's stack size), `Made` (extra items, already made and rolled), `AddTransform` (a change to the rolled drops), `AddPlacing` (the finished drops just before they are placed; it may take some out) |
+| `Drops` | its drops, before they roll | `Quantity`, `Rarity`, `Gold`, `MapRelated` (multipliers, on top of the league's), `Weights` (factors on the server's own kill roll: the kinds, a map's base card and scarab chances and its extra card, scarab and currency drops, `CurrencyMore` on top of a map's more currency, and single currency, card and scarab types), `Cancel`, `Items` (extra items, named as `/item` takes them), `Stacks` (stackable items with a count, split at the item's stack size), `Made` (extra items, already made and rolled), `AddTransform` (changes rolled drops, optionally taking `(drops, rng)` to use the kill or preview's random stream), `AddPlacing` (the finished drops just before they are placed; it may take some out) |
 | `ChestDrops` | a chest, strongbox, or corrupted strongbox finishes rolling drops, before stacking and ground publication; league reward chests too (Blight, Incursion's temple chests and cursed treasures, Heist, Betrayal raids, Expedition's excavated chests: kind `chest`, the chest's type id) | add, edit, or remove `ItemDrops.Drop` entries in the list |
+| `RewardPool` | a module's special reward pool produced its items (e.g. Kingsmarch shipping's `settlers_shipping_special_uniques`; `PoolId`, `Details` with the source context such as `port`/`quota`, `Player`, mutable `Rewards`) | add, change or remove `Item` rewards before they are stored |
 | `InstancePacks` | before the instance draws its map pool | return changed packs, including for empty combat areas |
 | `Gambles` | a gamble window as it opens (an NPC whose shop is the black market, window kind 10), with `CharacterLevel` and `PriceLevel` | `Offers` (add, remove or reprice offers) |
-| `StashStackLimit`, `StashTabGrid` | a slotted stash tab's stack limit, or a tab type's grid, is read (every subscriber, whatever its leagues) | the most one cell holds (up to 65,535), or the grid's width and height |
+| `ItemStackLimit`, `StashStackLimit`, `StashTabGrid` | an item type's per-cell stack limit in the player inventory or a normal grid stash tab (stackable types with a Stack component only; full-stack conversion, special tabs/lockers, card sets and reward piles keep catalogue sizes), a slotted stash tab's stack limit, or a tab type's grid, is read (every subscriber, whatever its leagues; runs outside container locks) | the most one cell holds (up to 65,535), or the grid's width and height |
 | `StashDepositTabs` | an item is Ctrl + clicked into the stash | tabs to try before the one the client chose |
 | `FeatureFilled` | asked with an `ExtraTerrainFeatures` row's Id when a map links that row's sub-area to it (the Sacred Grove) | `true`: this owner fills it; without one the gates into it are not shown |
 | `InventorySlot` | each of the player's inventories as it is registered with the client on entering an area (S→C 0xc0) | another kind or flags for the row; the first answer wins |
@@ -260,12 +265,17 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `Experience` | its experience, after the level penalty, before the character and gems gain it | `Experience` |
 | `GemLevelUpClicked` | after the server handled a click on a gem's level-up arrow (C→S 0x31), levelled or not | |
 | `Stats` | whenever the server rebuilds the character's stats | stats added by `Stats.dat` id, like the `gm-commands` mod's `/god`: life and mana pools are not rebuilt from them, and the panel shows them at its next refresh |
+| `CompanionStatSources`, `CompanionBuffEffects` | computing a companion's live stats (`CompanionStatContext`: `Owner`, `EntityId`, `AffectedByFlasks`, `HasExistingBuff`) and syncing a live companion's gear-driven wire buffs (`CompanionBuffSync`: `Owner`, `EntityId`, `Stats`, `AffectedByFlasks`, `HasExistingBuff`, invoked outside combat locks) | `CompanionStatSources` returns an updated stats dictionary (null return is ignored); `CompanionBuffEffects` updates or clears companion wire buffs |
 | `GemLevelStats` | `SkillCatalog.EffectStats` finishes resolving a gem skill's per-level stats (`effectId`, `level`, mutable stats dictionary), filtered by the active league | add, change, or remove per-level base stats for a gem skill |
 | `SpellRepeatCount` | resolving the repeat count of a player's spell cast (`player`, `skillId`, `effectId`, current repeats) | return a replacement repeat count (clamped `>= 0`), or `null` to keep it |
+| `RequirementLevel` | checking the character's level against a level requirement: gems (socketing, using, levelling) and equipping and wearing items (`player`, current level) | return a replacement level, or `null` to keep the character's own; the client checks levels itself too: gems by its own tables (a client half), items by the requirement sent (`Item.LevelRequirementOf`, which a mod can wrap) |
+| `PlayerVisualClassRow` | choosing the `Characters.dat` row for a player's visual presentation (`player`, current visual row): entity `ObjectType`, `PlayerClass` byte (`ClassIndex` for equipment/MTX mesh fitting, wrist FX, and character voice lines/sounds), `.ao` / `.act` rig and animations, area preloads, animation contact timing, and player clones/mirages; resolved outside locks at area entry (`BuildAreaPreloads` / `SendPlayer`) and cached on `Player.ResolvedVisualClassRow` for that area visit (pass `Game.SameInstanceReload(player)` to `Game.ChangeArea(player, Game.SameInstanceReload(player), ...)` to apply mid-area changes) | return a valid `Characters.dat` row index, or `null` to keep the previous value; gameplay class identity (server stats, passive tree `0x0033`, ascendancy, descendancy, base attributes, and gem/item requirements) stays on the character's real class |
 | `RequirementAttribute` | checking a character attribute against a gem's attribute requirement (`player`, `attribute`, current value) | return a replacement attribute value, or `null` to keep the character's own |
 | `OwnedCosmetics` | the cosmetics a player owns are needed (Microtransactions panel, store owned marks, Cosmetics tab picks, hideout decorations, worn checks) | return the owned records (or add duplicate records under ids from `GameEvents.ModCosmeticIds` up); nobody subscribed means every cosmetic |
 | `OpenMysteryBox` | opening an owned Mystery Box record (C→S `0x0206`, `recordId`) | return `true` to handle opening the box (removing/granting reward records) before the local offline shop fallback |
 | `OwnedHideouts` | personal hideout rows a player can pick are needed (hideout list, Helena's choice, home hideout) | return the owned `Hideouts` rows; an unowned selected hideout falls back to the default or first owned |
+| `MapOpening` | a Map Device's input, before it is used | set `Opening`; `Refuse` is final: no later one is asked |
+| `MapItemArea` | building the Map Device's slots, once per item | `Func<Player, Item, MapDevice.MapArea?>`: the area this map opens in place of the selected Atlas node, or null for the node |
 | `MapDeviceOpenableLabel`, `ActivateMapDevice` | checking whether a standalone non-Atlas recipe in the Map Device can be activated, and requesting activation by slot or exact item name from a mod | `MapDeviceOpenableLabel` returns a short button label (or null); `ActivateMapDevice` runs the activation asynchronously |
 | `HeistCurioRoll` | Grand Heist Blueprint curio display case offers are rolled (`Player`, `AreaLevel`, `Random`, mutable `Offers` list of `HeistCurioOffer`) | inspect or replace `Offer.Item`, `Type`, `Category`, and `Label` before persistence |
 | `MtxCatalog.RegisterOverlay`, `CosmeticEffects.RegisterOverlay` | registering runtime microtransaction records and visual effects for LECE-patched cosmetics (`owner`, record / `(mtxTypeHash, Effect)`) | appends/replaces `MtxCatalog` and `CosmeticEffects` entries across reloads until `owner` unloads |
@@ -273,15 +283,44 @@ in the leagues that list it, then a listed mod's; the other mods' run in every l
 | `GameHooks.SkillTypes`, `GameHooks.Supports`, `GameHooks.SkillStats`, `GameHooks.MapAtlas` | `Modules/Core/Game` hooks for socketed skill support resolution and Atlas map stat composition (same owner/league `GameEvent<T>` lifecycle) | extra active skill types, modified `GemSupports.Applied` lists, post-support skill stats, and composed Atlas map stats |
 | `GameHooks.AreaPackScale`, `GameHooks.AreaPackDensity` | a new instance's packs are planned, in a map or outside one (kept instances come back as they were) | the `AreaPopulation.PackScale` to use (pack size, extra and upgraded packs) and the scattered-pack density after `InstancePacks`; invalid density changes are ignored. Subscribers chain and must tolerate a retry if the plan changes during loading |
 | `GameHooks.GoldAutoLootRadius` | gold on the ground is picked up by itself | the radius in cells (from `gold_auto_loot_radius`), clamped to 0-1000 |
+| `GameHooks.AreaQuantityRarity` | the area's item quantity and rarity are read for a player's loot, campaign and maps (0 in the campaign): monsters, chests, strongboxes, gold and map drops; not where a league works out its own rewards from the map's stats (Expedition artifacts, sulphite, Crescent Splinters, Harvest lifeforce, Settlers ore and dust, Abyss troves, blighted maps' chests, Heist reward chests, Deepwater charts, Hiveblood, a Beyond boss's tainted currency...) | the `(Iiq, Iir)` percents its drops use; subscribers chain, each from -100 to 100,000 |
 | `ItemModsWire` | serializing an item's `Mods` component (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | flag-only bits, bit-6 bytes before `RelicStyle`, and bit-7 bytes between `MagicProperties` and `MemoryStrands` (core masks its own bits and derives bits 6/7 from non-empty payloads) |
 | `ItemExtraMods` | serializing `MagicProperties` or computing item stats, requirements, mod scaling and item-granted skills/supports (league-scoped via the active `GameArea` / viewer / acting player; check `Item.ContentData` for fast early-out) | derived `ItemMod`s applied without mutating `Item.Mods` or persisting synthetic rows; caches key by league and invalidate on unload |
 | `GrantedPassives` | resolving active equipment stats (`EquipmentStatSources`) | extra `PassiveSkillGraphId`s granted by active items or mod state, deduplicated against allocated passives and applied with their stats, attributes (including equipment qualification) and self-buffs |
 | `CurrencyUse` | applying (or Hinekora-previewing) a currency item on a modifiable (non-mirrored) target item (carries full currency `Item`, including `GemExperience` and `ContentData`) | `Result` replacement item or `Refusal` (with optional `ErrorCode`), including custom currencies on corrupted targets |
 | `MirroredCurrencyUse` | applying (or Hinekora-previewing) a currency item on a mirrored target item (separate from `CurrencyUse` so subscribers assuming modifiable items never run on mirrored gear) | `Result` replacement item or `Refusal` (with optional `ErrorCode`) |
 | `CurrencyCrafted` | after a currency craft transforms a target item (inventory/stash crafts, Hinekora foresight previews, and bench rolls such as Ancient Orb) | inspect `Before` and `Result` on `CurrencyCraftedContext` and replace `Result` (e.g. carry, revalidate, or strip mod `Item.ContentData` keys across base/unique/rarity changes) |
+| `WorldObjectCurrencySources` | a currency item is used on a strongbox, an essence monolith or a Vaal side-area entrance and neither the carried inventories nor the usable open stash hold a matching stack (`WorldObjectCurrencySourceContext`); not asked for Ventor's Strongbox, whose validation and payment run inside a save transaction | return a `WorldObjectCurrencySource` (the requested exact stack and its `Consume`); called while the target serializes its state, with its callbacks under the subscriber's owner guard. `Consume` may spend one unit only after the target's unchanged handler has validated its change, and the returned action publishes the debit after the target's state is committed |
 | `EquipmentHandRules` | checking `PlayerInventories` hand-slot eligibility (`Offhand1`/`Offhand2`) and main/off-hand placement conflicts (plus `Progression` both-hands-slot weapon deactivation) | override `TwoHandedInOffHand` and/or `IgnoreHandConflict` via `EquipmentHandRules`; auto-released on mod unload |
 | `CharacterAtRest` | the character has left the game (a logout or a disconnect, not an area change) and its save is written; a login of it waits for the subscribers | the character's save, which nothing of the ended connection writes again |
 | `PlayerLeaving`, `HideoutReady`, `EnterMessages`, `BeforeEnterMessages`, `AreaHeader`, `NpcOption` | the connection closing, the hideout loaded, the messages sent on entering an area (after 0x21, or before it for what the client's UI reads as it attaches to the area), the area header, a picked NPC option | |
+
+**Showing reflected ailments.** Read these on the player's area frame using the same game time as the displayed
+values. They describe effects still present at `now`. Both strongest-effect queries choose the first application
+among active ties.
+
+- `player.IncomingAilments.BleedingReflected(now)` follows `BleedPerSecond(now)`, the highest raw bleed DPS.
+  Source modifiers, movement and damage conversion can change which bleed actually deals damage.
+- `player.IncomingAilments.ReflectedPoisonStacks(now)` counts the reflected subset of `PoisonStacks(now)`.
+- `player.ElementalAilments.Reflected(kind, now)` follows `Magnitude(kind, now)` for the specified kind.
+
+Bleeds and poisons test `From <= now + 1e-9 < Until` in seconds. Elemental effects test `From <= now < Until`.
+Without an active match the queries return `false` or zero. A final tick can reach `PlayerDamageOverTime` after
+its effect expired, and death can clear the lists before `PlayerDeath`. For a recap, save live observations while
+the player is alive. Passing an earlier time cannot recover removed effects or identify the source of a paid tick.
+
+When rebuilding a mod, replace `roll.AddTransform(delegate { … })` with `roll.AddTransform(_ => { … })`.
+Omitting the parameter list makes the call ambiguous between the one- and two-parameter overloads.
+Use `(drops, rng) => { … }` when the transform needs the roll's random stream.
+The method group in `var apply = roll.ApplyTransforms` or `roll.AddTransform(other.ApplyTransforms)` is also ambiguous.
+Select the overload with an explicit delegate, then pass that delegate to `AddTransform`.
+
+```csharp
+Action<List<ItemDrops.Drop>> apply = other.ApplyTransforms;
+roll.AddTransform(apply);
+```
+
+Use `Action<List<ItemDrops.Drop>, Random>` to forward the roll's stream to the other transforms.
 
 The other `GameEvents` entries (kills, damage, skills, items, travel, …) are the game module's hand-overs to the other
 modules; a mod subscribes to them the same way.
@@ -299,6 +338,25 @@ unloads, sets null if the property still holds it:
 | `UniqueCatalog.ValueRollHook`, `ItemCatalog.DefenceRollHook` | a unique's modifier value within its range, and an armour item's base defence roll (0-31), when made or rerolled |
 | `BreachGenesisTree.NodeStatsHook`, `BreachGenesisTree.PointsHook` | a Genesis Tree node's stats, and each sub-tree's earned points and cap |
 | `Game.UsedCurrencyBitsHook` | which currencies count as used for the Cosmetics tab's orb effects |
+| `ItemDrops.TierPicksHook` | by item rarity, how many picks a currency, divination card or unique drop makes, keeping the rarest (1: the game's single pick); not asked where one is picked by itself, without item rarity: what a map's own stats add, a strongbox of one kind of item, league rewards, a party's extra container currency |
+| `Progression.LevelDifferencePenaltyHook` | the experience multiplier from the level difference to the monster, before the level 95+ reduction |
+| `Game.GroundItemViewCellsHook` | how far from the player, in cells, ground items stay on the client; a change shows or hides them at once |
+| `MutatedUniqueCatalog.AllowRetiredHook` | whether a retired Foulborn modifier can be given again |
+| `SkillCatalog.CooldownHook` | a skill's cooldown in ms (trigger supports read theirs here), from 1 to 86,400,000 (a day) |
+| `UniqueCatalog.RollWeightHook` | the weight of a unique's roll group option (Voices' 1, 3, 5 or 7 passives); weights that leave too few options to draw are not used |
+| `GatewayProjectileSkillProfiles.ResolvedHook` | a skill's projectile profile (count, speed, hit rules, what its areas do); a player's release scales the areas' radii and placement from the skill's stats after it, and one that cannot be fired or is outside `ProjectileLimits` (256 projectiles, 10,000 cells, an hour, no slowing down...) gives way to the game's. Mercenaries and monsters that use the skill ask too (some take just part of the answer). Skills with a launch of their own do not ask: rains of arrows, Kinetic Rain and Fusillade, Scourge Arrow, Winter Orb, Eye of Winter, Spectral Shield Throw, the ballistas, the concoctions, Wild Strike, Windburst, Somatic Shell... |
+| `MonsterIgnites.ProliferatedCopiesSpread`, `MonsterElementalAilments.ProliferatedCopiesSpread` | `true`: a proliferated ignite, chill, freeze or shock spreads on in turn. The copies follow the ailment of the monster it came from: they end with it, but while that monster is afflicted again and again, a group it left behind keeps them too. Turning it off ends those kept on corpses. A plain switch: set it back to `false` when the mod unloads |
+
+`GameEvents.PlayerModifiers` (`Action<Player, Dictionary<uint, int>>`) adds modifiers that count like an allocated
+passive's, while the equipment and passive stats are summed. It cannot change attributes, attribute requirements
+or equipment slots: those do not read what it adds. Worn items' conditional and per-Devotion stats do read it. The sum
+is cached: when a subscriber's answer changes, call `SourceRevisionClock.Bump()` and
+`Game.InvalidatePlayerStatSources(player)`.
+`GameEvents.AddPlayerModifiers(player, sum)` runs the subscribers on a sum being built; one that throws is reported
+and skipped.
+
+`ItemDrops.CardIdsAllowedIn(areaId, mapTier, secondaryArea)` returns the ids of the unscoped card pool and of the cards
+that area lists, without boss-only cards. It does not check drop levels; the caller does.
 
 Switches are plain Gateway members, held under the owner's id until it unloads:
 
@@ -310,6 +368,7 @@ Switches are plain Gateway members, held under the owner's id until it unloads:
 | `VoiceLines.Play(player, npcId, lineId)` | any time: an NPC speaks an `NPCTextAudio` line (S→C 0x1c7: text and voice), a stock one or one a client mod adds with LocalExile-ClientExtender `voiceLines` (resolved from the startup verified merged-content snapshot when active, or `Client/Mods/.merged-cache/content-row-map.json` when no snapshot was loaded); false when the NPC or line is unknown |
 | `SkillCatalog.RegisterMonsterClips(id, variety, key, clips)` | the clips `SkillCatalog` times one animation key by (a clip a client mod appended to a stock rig); latest wins |
 | `GameData.AddFxAliases` / `AddFxPerAttribute` / `AddFxItemLocal` / `AddFxAuraEffects` / `AddFxSkillStats` / `AddFxTableOverlay` | registers league-scoped fx supporting table rows under `owner` (`ownHandle: true` attaches to `GameEventOwners.Own`, invalidating cached rule tables cleanly on dispose or reload); data-only mods can also declare `"fx_aliases"`, `"fx_per_attribute"`, `"fx_item_local"`, `"fx_aura_effects"`, and `"fx_skill_stats"` arrays (plus `"fx_quantities"`, `"rules"`, `"disable_rules"`, `"reads_as"`, `"effect_skills"`, `"effect_buffs"`) in `fx_rules.json` or `fx_rules/*.json` |
+| `MutatedUniqueCatalog.RegisterOverlay(id, unique, pairs, ranges)` | a unique's Foulborn (original, Foulborn) modifier pairs and their rolls in place of world.db's; none means no Foulborn version |
 | `GameEventOwners.Own(id, disposable)` | anything else the owner wants released when it unloads |
 | `GameData.AddFxModifiers(id, rows)` / `StatConditions.AddOverlay(id, rows)` / `ChargeEffects.AddOverlay(id, rows)` | league-scoped `fx_modifiers` overlays (conditional `self` rules, `counts_as` folding, `per`-charge scaling, `enemies_area`, `players_area`); auto-released on unload with atomic rollback (`ModFxData` `fx_rules.json` `"modifiers"` uses the same bridge) |
 | `GameEventOwners.RegisterLeagueModOverride(modId, pred)` / `RegisterLeagueModOverride(owner, modId, pred)` | conditionally activates a listed `LeagueModRank` mod outside its own league (`(league, player, request) => bool`); with `owner`, auto-released when `owner` unloads |
@@ -386,7 +445,8 @@ A connection (`Player`) is one player in one area; `Program.PlayerOf(conn)` is i
 its `IPlayerWorld`, both the Gateway's (character, account,
 league, level, area, position, `Tell`, `Send`). An area change is a new connection.
 A subscriber that throws is logged as `[events] <owner> <event> failed (skipped)` with its stack trace; a failed command
-also tells the player. It does not stop the connection or the other owners.
+also tells the player. A single-holder hook that throws or returns nothing usable gives way to the game's own value; those
+that report through `HookFailures` log at most one line per hook every 10 seconds. Neither stops the connection or the other owners.
 Subscribers run on the players' connection tasks, several at once: keep shared state thread-safe, and keep the modifiers
 cheap (`Stats` runs on every stat rebuild).
 
@@ -402,9 +462,10 @@ Gateway's log does with `[mods]`.
 - The assemblies and symbols load from a private disk copy under the system temporary directory, so a build can
   overwrite the originals while the mod runs. Each version loads into a load context that is never unloaded: the runtime
   ignores precompiled code in a collectible one, so an unloaded version stays in memory, inert, until the Gateway
-  restarts (its copy is removed at a later start). Before its entries' `Load` runs, every method of a version is compiled
-  (`[mods] <id>: n methods compiled in x ms`), so nothing of it compiles on a first call in game; a mod built in
-  `Mods/Source/` is precompiled at build time as the modules are (`Directory.Build.targets`). No client files are involved.
+  restarts (its copy is removed at a later start). Before its entries' `Load` runs, non-ReadyToRun assemblies have every
+  method compiled (`[mods] <id>: n methods compiled in x ms`), while matching ReadyToRun assemblies skip precompilation
+  because their native code is already in the image; a mod built in `Mods/Source/` is precompiled at build time as the
+  modules are (`Directory.Build.targets`). No client files are involved.
 - `/mod` lists the loaded mods first, with their version, kind and hook count, then why the others did not load.
   `/mod_reload [id]` reloads one (with its dependents) or all.
 - `/mod_disable <id>` unloads a mod and its dependents; `/mod_enable <id>` loads it and them again. The choice lasts across
@@ -437,6 +498,11 @@ to every player in the player's area and removes it after `seconds` of the area'
 by then; a player who enters meanwhile sees it too. The `.ao` can be a game file or one a client mod ships. It plays the
 effect's first clip, which also fires the clip's sounds (`playClip: false` leaves it still), and returns the object's
 id. A Core module reload drops the pending removal: the effect then lasts until the area ends.
+
+Bug reporting: `Game.BugReports.CaptureAsync(player, new BugReportRequest(summary, description, category, submitNow))`
+captures a redacted local draft (and optionally submits it off-frame) under the same per-player cooldown, ownership,
+and relay rules as `/bug`; `Game.BugReports.SubmitAsync(player, reportIdOrShortId)` submits an owned draft by full ID
+or case-insensitive 4-character short code. See [bug-reporting.md](bug-reporting.md).
 
 The PR tests check compiled official mods against the proposed server. From the repository root, run
 `dotnet build GameServer.slnx -c Release`, then `dotnet run --project scripts/dev/mod-compat -c Release`.

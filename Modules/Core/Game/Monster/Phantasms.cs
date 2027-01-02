@@ -65,12 +65,13 @@ public static partial class Game
     }
 
     internal static void PhantasmsOnHitLocked(Player player, SpawnedMonster victim, ushort source, double now,
-        Random random, GolemState.Golem? minion = null, IReadOnlyDictionary<uint, int>? skill = null)
+        Random random, GolemState.Golem? minion = null, IReadOnlyDictionary<uint, int>? skill = null,
+        bool killingBlow = true)
     {
         if (source == 0 || player.PlayerLife == 0 || !victim.Hostile || minion?.Definition.Kind == "Phantasm"
             || minion?.Monster.Effects[Stat.CannotSpawnSupportGhosts] > 0) return;
         bool rareOrUnique = victim.Rarity is MonsterRarity.Rare or MonsterRarity.Unique;
-        bool killed = victim.Dead || victim.Life == 0;
+        bool killed = killingBlow && (victim.Dead || victim.Life == 0);
         if (!rareOrUnique && !killed) return;
         var knownStats = minion?.Own ?? skill;
         if (knownStats is not null

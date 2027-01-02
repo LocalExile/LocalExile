@@ -109,7 +109,7 @@ public static partial class Game
             return result;
         if (to == "enemy")
         {
-            if (e.Monster is { Dead: false, Life: > 0, Hostile: true } m
+            if (e.Monster is { Dead: false, Life: > 0, Hostile: true, NonTargetable: false } m
                 && !m.Invulnerable && !BanditChoices.IsProtectedLeader(player, m))
             {
                 uint id = MonsterIdOf(player, m, (e as HitLanded)?.MonsterId ?? (e as ChargeEvent)?.MonsterId ?? 0);
@@ -120,7 +120,7 @@ public static partial class Game
         if (to == "enemies_area")
         {
             foreach (var (id, m) in player.Area.Monsters)
-                if (!m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable
+                if (!m.Dead && m.Life > 0 && m.Hostile && !m.Invulnerable && !m.NonTargetable
                     && !m.EntranceGrace && !BanditChoices.IsProtectedLeader(player, m))
                     result.Add(new(id, m));
             return result;
@@ -134,7 +134,7 @@ public static partial class Game
             var ranked = new List<(double Dist, uint Id, SpawnedMonster Monster)>();
             foreach (var (id, m) in player.Area.Monsters)
             {
-                if (m.Dead || m.Life == 0 || !m.Hostile || m.Invulnerable
+                if (m.Dead || m.Life == 0 || !m.Hostile || m.Invulnerable || m.NonTargetable
                     || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)) continue;
                 double d = Dist(origin, m.Walk.Position(now));
                 if (radius <= 0 || d <= radius) ranked.Add((d, id, m));
@@ -146,7 +146,7 @@ public static partial class Game
         }
         foreach (var (id, m) in player.Area.Monsters)
         {
-            if (m.Dead || m.Life == 0 || !m.Hostile || m.Invulnerable
+            if (m.Dead || m.Life == 0 || !m.Hostile || m.Invulnerable || m.NonTargetable
                 || m.EntranceGrace || BanditChoices.IsProtectedLeader(player, m)) continue;
             if (radius <= 0 || Dist(origin, m.Walk.Position(now)) <= radius)
                 result.Add(new(id, m));

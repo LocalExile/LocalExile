@@ -15,6 +15,8 @@ static class Act5Monsters
 {
     public const string Krow = "Metadata/Monsters/TemplarSlaveDriver/TemplarSlaveDriverBoss";  // 5199 Overseer Krow
     public const string Casticus = "Metadata/Monsters/BlackguardInquisitor/Bloodwing";        // 5213 Justicar Casticus
+    public const string Cato = "Metadata/Monsters/Axis/Cleric/BlackguardClericPureBoss";      // 1446 Cato, Scholar of Light
+    public const string CatoDefiler = "Metadata/Monsters/Axis/Cleric/BlackguardClericPureBossXed"; // 1449 Cato, Defiler of Light
     public const string Avarius = "Metadata/Monsters/AvariusCasticus/AvariusCasticus";       // 5466 High Templar Avarius
     public const string Innocence = "Metadata/Monsters/AvariusCasticus/AvariusCasticusDivine"; // 5475 Innocence, God-Emperor of Eternity
     public const string Utula = "Metadata/Monsters/BlacksmithGolem/BlacksmithGolem";          // 5770 Utula, Stone and Steel (mapboss1)
@@ -41,6 +43,7 @@ static class Act5Objects
     public const string OssuaryLever = "Metadata/Terrain/Act5/Area6/Objects/Ossuary_BossSwitch",
         OssuaryDoor = "Metadata/Terrain/Act5/Area6/Objects/Ossuary_HiddenDoor";
     public const string SupplyChest = "Metadata/Chests/QuestChests/Vilenta/SupplyChest";                 // Chests 201
+    public const string BloodWingBlockingDoor = "Metadata/QuestObjects/Act5/BloodWingBlockingDoor";
     public const string TemplarCourtsDoor = "Metadata/QuestObjects/Act5/TemplarCourtsDoor";
     public const string ArenaMiddle = "Metadata/Monsters/AvariusCasticus/ArenaMiddle";                    // boss_02.arm
     public const string ArenaSocket = "Metadata/Terrain/Act5/Area8/Objects/ArenaSocket";                  // bossentry.arm
@@ -102,6 +105,8 @@ sealed class Act5 : Act
                 On.Seen(ControlBlocks, Act5Monsters.Casticus, "a5q2-SeenBoss"),
                 On.Killed(ControlBlocks, Act5Monsters.Casticus, "a5q2-KilledBoss"),
                 On.Drops(ControlBlocks, Act5Monsters.Casticus, Act5Items.EyesOfZeal),
+                On.Object(ControlBlocks, Act5Objects.BloodWingBlockingDoor, "a5q2-KilledBoss"),
+                On.Blocker(ControlBlocks, Act5Objects.BloodWingBlockingDoor, 3, "a5q2-KilledBoss"),
                 On.Exit(ControlBlocks, OriathSquare, "a5q2-KilledBoss"),
             },
             // a5q3 "In Service to Science": the Experimental Supplies (pietylab_01.arm, Chests 201) hold the Miasmeter
@@ -120,8 +125,9 @@ sealed class Act5 : Act
             {
                 On.Object(OriathSquare, Act5Objects.TemplarCourtsDoor, "a5q2-UsedKey"),
                 On.UsedWith(OriathSquare, Act5Objects.TemplarCourtsDoor, ["a5q2-HaveKey"], "a5q2-UsedKey", "a5q4-QuestReceived"),
-                On.Exists(Act5Objects.OriathSquareToCourts, from: "a5q2-UsedKey"),
+                On.Exists(Act5Objects.OriathSquareToCourts, from: "a5q2-UsedKey", until: null, to: null, area: OriathSquare),
                 On.Exit(OriathSquare, TemplarCourts, "a5q2-UsedKey"),
+                On.SecondForm(TorchedCourts, Act5Monsters.Cato, Act5Monsters.CatoDefiler),
                 new DisabledTeleportRule(ChamberOfInnocence, Act5Objects.ShortcutOpen),
                 On.Object(ChamberOfInnocence, Act5Objects.ShortcutDoor, Act5Objects.ShortcutOpen),
                 On.Blocker(ChamberOfInnocence, Act5Objects.ShortcutDoor, 3, Act5Objects.ShortcutOpen),
@@ -182,7 +188,6 @@ sealed class Act5 : Act
                 On.Object(CathedralRooftop, Act5Objects.KitavaDoor, "a5q6-DeliveredItem"),
                 On.Spawns(CathedralRooftop, Act5Objects.ArenaSocket, Act5Monsters.Kitava),
                 On.Seen(CathedralRooftop, Act5Monsters.Kitava, "a5q6-SeenBoss"),
-                On.Threshold(CathedralRooftop, Act5Monsters.Kitava, 50, "a5q6-CompletedBoss"),
                 On.Npc(CathedralRooftop, Act5Npcs.SinKitava, null, shownBy: "a5q6-CompletedBoss"),
                 On.Exists(Act5Npcs.Lilly, from: "a5q6-CompletedBoss"),
             },

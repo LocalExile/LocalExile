@@ -51,6 +51,8 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   remains unverified.
 - **Boss placement** now follows the markers in Precinct, Whakawairua Tuahu, Olmec's Sanctum and The Coward's Trial.
   See [map encounters](../docs/game/maps.md#in-this-server-today). The Ancient Seal interaction remains to be checked.
+  Olmec's four wing pairs and ordinary late arrival passed live with the route fix on production `48530ee95e`.
+  The narrow arrival/guardian-kill publication race and wing resurrection checkpoints remain separate follow-ups.
 
 - **Known:** the 3.29 rules and the 20 generic map bases (`MapKeyTier1` … `MapKeyTier16` and four special ones) are in
   [game/maps.md](../docs/game/maps.md).
@@ -103,9 +105,12 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   Activate and six portals into the map ([21](../docs/protocol/21-hideouts.md) §5).
   Its decoration (`data/hideouts.json`) lists every doodad with its type and model.
   Moving/rotating installed furniture and NPCs now saves per character/template through C→S 0x5b.
+  In-place variations (`0x02bc`), mirroring (`0x01bf`), `0x5d` reclaim, and singleton station/NPC placement passed
+  live in 3.29.3d; Harvest skin craft and `0x0213` base map device imports remain for targeted live checks.
   The map device, Nessa and stash were checked live, including restored positions after reconnect.
   Live checks remain for guests using moved station skins and for waypoint and bench resets during a visit.
   Kingsmarch boundaries, queued configuration changes and unchanged-state publication have regression coverage (#1754).
+  A retail comparison of the Kingsmarch wharf edge and a live check of building collision for late joiners remain.
   Per-item disenchant costs and the Orichalcum pickup sound and crew timing still need live verification.
   Other installed objects use the same handler; their individual editor interactions need manual verification.
   The seed 1 floor check covers 103 generated hideouts. Verify portal access on the three capture-only layouts when available.
@@ -126,7 +131,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   weights still rely on estimates. The boss pool has 203 observations across two older versions.
   Room Vial weights are known. Measuring their absolute chance needs runs with every room tier recorded.
 - **Start:** live-verify custom decoration placement/reclaim/reset (`0x59`/`0x5a`/`0x5d`/`0x5e`), `/save_hideout`,
-  music box (`0x255`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
+  music box visitor/guild/import playback (`0x255`/`0x0213`), Item Display Case (`0x67`/`0x68`) and Horticrafting `0xf9`, plus default non-station doodads;
   maps: retail calibration of Resplendent Tempest placement/decay and Wildwood Wisp selection/scaling;
   live checks of the Act 7 Trialmaster introduction and party re-entry at both campaign altars;
   retail calibration for Ultimatum density, hazard placement, remaining boss contacts and reward weights;
@@ -139,7 +144,7 @@ Compare Catarina's life gates, grave groups, edge inclusion, rune charge time, p
   and retail calibration of Essence enhancement scaling (#505);
   Bestiary follow-up: the recipes' two unlock groups (BestiaryRecipes `Achievements`), exact red-beast weights and
   party capture rules, Craiceann's path order, phase timing and minion selection. Check the burrow seal
-  and death unlock against a retail capture of the pool and both cave exits.
+  and the drain against a retail capture of the pool, and whether the cave's teleport3disabled ever opens.
   Check the boss's SpellAreaOfEffectFire animation and pair the croaker's leap with its landing damage.
   Torment spirits' and Grips' skills (#1129);
   Harbinger follow-up: The Beachhead unique map (`HarbingerPortal` boss encounter, Harbinger unique piece drops,

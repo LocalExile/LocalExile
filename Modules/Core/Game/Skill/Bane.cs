@@ -115,7 +115,7 @@ public static partial class Game
     {
         if (CastMs(player, gem.Effect, skill) is not int milliseconds) return;
         double delay = milliseconds / 1000d
-            * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+            * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
         double contact = AreaTime(player) + delay;
         while (player.Paused || AreaTime(player) < contact)
         {
@@ -129,11 +129,10 @@ public static partial class Game
         }
     }
 
-    internal static void BaneContactLocked(Player player, ushort skill, SupportedGem gem, (int X, int Y) centre,
-        double radiusMore, double now)
+    static double BaneDps(Player player, ushort skill, IReadOnlyDictionary<uint, int> playerStats,
+        IReadOnlyDictionary<uint, int> own, double now)
     {
-        var playerStats = CharacterPlayerStats(player);
-        int Own(uint key) => GolemStat(gem.Stats, key);
+        int Own(uint key) => GolemStat(own, key);
         int PlayerStat(uint key) => GolemStat(playerStats, key);
         int Get(uint key) => Own(key) + PlayerStat(key);
         double baseDps = Own(Stat.BaseChaosDamageToDealPerMinute) / 60d;
@@ -146,7 +145,18 @@ public static partial class Game
                 + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d)
             * GhorrDotMore(player, skill)
             * Game.SupportedDotMore(DamageType.Chaos, Get);
-        dps = new SkillDamageContext(SkillHitKind.Spell, playerStats).OverTime(new(DamageType.Chaos, dps, 1)).DamagePerSecond;
+        return new SkillDamageContext(SkillHitKind.Spell, playerStats)
+            .OverTime(new(DamageType.Chaos, dps, 1)).DamagePerSecond;
+    }
+
+    internal static void BaneContactLocked(Player player, ushort skill, SupportedGem gem, (int X, int Y) centre,
+        double radiusMore, double now)
+    {
+        var playerStats = CharacterPlayerStats(player);
+        int Own(uint key) => GolemStat(gem.Stats, key);
+        int PlayerStat(uint key) => GolemStat(playerStats, key);
+        int Get(uint key) => Own(key) + PlayerStat(key);
+        double dps = BaneDps(player, skill, playerStats, gem.Stats, now);
         int radius = (int)Math.Round(SkillRadius(player, gem.Stats, spell: true, gem.Effect) * radiusMore);
         var hexes = BaneHexes(player, gem);
         // The support half's stats at Bane's level and quality: its less effect, and its quality's increased curse effect.
@@ -159,7 +169,7 @@ public static partial class Game
         var chillStats = Get(Stat.EnemiesChilledByBaneAndContagion) != 0 ? MergeSkillStats(playerStats, gem.Stats) : null;
         foreach (var monster in player.Area.Monsters.Values)
         {
-            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null
+            if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.OwnerId is not null || monster.NonTargetable
                 || Dist(monster.Walk.Position(now), centre) > radius) continue;
 
             int count = 0;

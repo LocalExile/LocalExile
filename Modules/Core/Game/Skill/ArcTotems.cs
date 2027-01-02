@@ -187,14 +187,14 @@ public static partial class Game
         (int X, int Y) aim, uint target, ushort sequence, int castMs, double acceptedAt, VaalUseReservation paid,
         Func<bool> current)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using (ProjectileMutation(player, advance: false))
         {
             var session = ProjectilesFor(player);
             var source = SupportedSkill(player, gem.Id);
             var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem);
             double castSeconds = castMs / 1000d;
-            double contact = acceptedAt + castSeconds
-                * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            double contact = acceptedAt + castSeconds * spellAreaRelease;
             int repeats = SpellRepeats(player, gem.Id, gem.Effect);
             bool Current() => current() && PlayerStateAllowsAction(player)
                 && player.ActionInterruptionGeneration == paid.RecoveryGeneration
@@ -222,7 +222,7 @@ public static partial class Game
 
         var skill = SupportedSkill(player, skillId);
         var ownerStats = CharacterPlayerStats(player);
-        var caster = TotemCasterStats(ownerStats);
+        var caster = totem ? TotemCasterStats(ownerStats) : PlacedCasterStats(ownerStats);
         var blind = BlindHitInput.Capture(caster, skill.Stats);
         var stats = MergeSkillStats(caster, skill.Stats);
         int Get(uint name) => GolemStat(stats, name);
@@ -253,7 +253,8 @@ public static partial class Game
         {
             if (!player.Area.Monsters.TryGetValue(id, out var m) || m.Dead || m.Life == 0) return;
             if (m.Invulnerable) return;
-            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats) ? MonsterBlockedDamagePct(m) : -1;
+            int blockedPct = MonsterBlocks(m, AreaRng(player), spell: true, now, skill.Stats, caster, player.Id)
+                ? MonsterBlockedDamagePct(m) : -1;
             if (blockedPct == 0) return;
             double more = damageMore * Math.Max(0, 1 + remaining * (Get(Stat.ArcDamagePlusPctFinalForEachRemainingChain) / 100d));
             uint lifeBefore = m.Life;
@@ -295,6 +296,10 @@ public static partial class Game
                 ApplyMonsterBlockedDamageLocked(player, m, blockedPct, damage, chaosDamage, now, allyAt: from, cannotKill: cull.PreventsKill(m, now), byMinion: true, byTotem: totem, skillStats: skill.Stats);
                 return;
             }
+            // Before the hit is applied: its stun can give it Culling Strike.
+            var stun = OwnerStun(player, skill.Effect, m, StunDamage(player, m, damage), mitigated, melee: false,
+                spell: true, crit, caster, skill.Stats).NotThePlayers();
+            cull = StunCullsLocked(ref stun, cull, m, caster, skill.Stats, now, AreaRng(player));
             if (ApplyTypedMonsterHitLocked(player, m, damage, chaosDamage, allyAt: from, cull: cull,
                 critical: crit, breakdown: mitigated) is not { } accepted) return;
             if (ElementalOverloadCritLocked(player, skillId, effect, ownerStats, crit) is { } overload)
@@ -310,7 +315,7 @@ public static partial class Game
                 if (sourceTotem is not null) TotemElementalMapThornsOnHitLocked(player, sourceTotem, id, m, mitigated, Get, crit, now);
             }
             if (mine) LeechPlacedMineHitLocked(player, m, mitigated, spell: true, damage, now, caster, crit, id, takenRules);
-            if (!m.Dead && damage > 0)
+            if (damage > 0)   // a killing hit inflicts its ailments too
             {
                 AilmentsOnHitLocked(player, id, m, mitigated, true, crit, criticalMultiplier, caster, skill.Stats, now, AreaRng(player),
                     attackGains: default, sourceEffect: skill.Effect, sourceSkill: skillId, blind: blind, hitOrigin: from, attackerSize: bodySize,
@@ -330,8 +335,6 @@ public static partial class Game
             }
             if (totem) TotemKillLocked(m, accepted.Life);
             else OwnedKillLocked(m, accepted.Life);
-            var stun = OwnerStun(player, skill.Effect, m, damage, mitigated, melee: false,
-                spell: true, crit, caster, skill.Stats, lifeBefore) with { Owner = null };
             CommitAcceptedHitLocked(player, id, m, accepted, damage, now, totem ? "Arc totem" : "placed Arc", playerKill: false,
                 stun: stun, skill: skill.Stats, killerId: emitter);
             if (accepted.Life == 0 && m.Hostile)

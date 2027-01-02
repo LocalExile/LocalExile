@@ -40,14 +40,14 @@ public static partial class Game
         public long Revision;
     }
 
-    public static readonly ConcurrentDictionary<string, CharacterLevelUpdates> LevelUpdates = new(StringComparer.OrdinalIgnoreCase);
+    public static readonly ConcurrentDictionary<string, CharacterLevelUpdates> LevelUpdates = new(Saves.SaveNames);
     sealed class LevelUpdatesSlot { public string Name = ""; public CharacterLevelUpdates Updates = null!; }
     static readonly RuleTable<Player, LevelUpdatesSlot> LevelUpdatesSlots = new();
     public static CharacterLevelUpdates LevelUpdatesFor(Player player)
     {
         string name = CharacterName(player);
         var slot = LevelUpdatesSlots.GetValue(player, static _ => new());
-        if (StringComparer.OrdinalIgnoreCase.Equals(slot.Name, name) && slot.Updates is not null) return slot.Updates;
+        if (Saves.SaveNames.Equals(slot.Name, name) && slot.Updates is not null) return slot.Updates;
         slot.Name = name;
         slot.Updates = LevelUpdates.GetOrAdd(name, static _ => new());
         return slot.Updates;

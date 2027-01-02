@@ -90,6 +90,17 @@ public static class VaalCorruption
         "Hungry Abyss", "Sacrificial Harvest", "Weight of Sin",
     };
 
+    // Unique jewels that are encounter_only (out of the global drop pool) but still corruption outcomes: the
+    // 3.20.0 corrupt-only list kept by the audit (local DB uses "Divide and Conquer" for Seething Fury).
+    static readonly HashSet<string> CorruptedOutcomeEncounterOnlyJewels = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Atziri's Reign", "Brute Force Solution", "Careful Planning", "Chill of Corruption",
+        "Divide and Conquer", "Efficient Training", "Energised Armour", "Energy From Within",
+        "Fertile Mind", "Fevered Mind", "Fluid Motion", "Fortress Covenant", "Fragility",
+        "Healthy Mind", "Hidden Potential", "Inertia", "Pacifism", "Powerlessness",
+        "Quickening Covenant", "Rain of Splinters", "Self-Flagellation", "The Golden Rule", "To Dust",
+    };
+
     // Uniques a Vaal Orb can turn into another unique (poedb Vaal Orb, maxroll corruption guide). The chance is not
     // published: our rule makes it a fifth outcome as likely as the other four (poewiki's own "equal weighting" example).
     static readonly Dictionary<string, string> UniqueTransforms = new(StringComparer.OrdinalIgnoreCase)
@@ -1016,8 +1027,10 @@ public static class VaalCorruption
         var result = new List<UniqueCatalog.Definition>();
         foreach (var def in uniques.All)
         {
-            if (!def.Corrupted || def.Mirrored || def.EncounterOnly
+            if (!def.Corrupted || def.Mirrored
                 || !def.BaseTypeId.Equals(baseTypeId, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (def.EncounterOnly && !CorruptedOutcomeEncounterOnlyJewels.Contains(def.Name))
                 continue;
             if (def.Name.StartsWith("Replica ", StringComparison.Ordinal) || ExcludedCorruptedUniqueJewels.Contains(def.Name))
                 continue;

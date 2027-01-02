@@ -35,17 +35,24 @@ public static partial class Game
 
     // An item only its player may pick up (a quest item, the start weapon) is theirs alone to see.
     public static Task SendGroundItem(Player player,
-        uint id, WorldItemObject item, string? log, bool justDropped = false)
+        uint id, WorldItemObject item, string? log, bool justDropped = false) =>
+        SendGroundItem(player, id, item, log, justDropped, still: null);
+
+    public static Task SendGroundItem(Player player,
+        uint id, WorldItemObject item, string? log, bool justDropped, Func<bool>? still)
     {
+        if (still is not null && !still()) return Task.CompletedTask;
         if (!ReferenceEquals(player.Instance.Ground.Get(id), item)) return Task.CompletedTask;
         if (InAreaFrame(player) && player.Instance.Ground.Origin(id) is (var by, false))
         {
-            if (by is Player owner && GroundItemPresentation(owner, id, justDropped, item, includeWake: false) is { } create)
+            if (by is Player owner
+                && GroundItemPresentation(owner, id, justDropped, item, includeWake: false) is { } create)
                 ShowGroundItemFor(owner, id, create, log);
             return Task.CompletedTask;
         }
-        return SendWorldCreate(player, id, () => GroundItemPresentation(player, id, justDropped, item, includeWake: false),
-            log, wake: true);
+        return SendWorldCreate(player, id,
+            () => GroundItemPresentation(player, id, justDropped, item, includeWake: false),
+            log, still: still, wake: true);
     }
 
     static void ShowGroundItemFor(Player viewer, uint id, byte[] create, string? log)
@@ -55,6 +62,23 @@ public static partial class Game
     }
 
     static readonly Store<InstanceState, List<(uint Id, WorldItemObject Item, bool Show)>> GroundChanges = new();
+
+    const int GroundItemViewCells = RelevanceTileRadius * TileSize + TileSize / 2;
+
+    /// <summary>How far from the player, in cells along each axis, ground items stay on their client: receives the radius
+    /// (<see cref="GroundItemViewCells"/>) and returns the one to use. Asked every frame; a change
+    /// shows or hides what lies between the two at once. Null is the game's.</summary>
+    public static Func<Player, int, int>? GroundItemViewCellsHook { get; set; }
+
+    static int GroundItemViewCellsOf(Func<Player, int, int> hook, Player player)
+    {
+        try { return Math.Max(0, hook(player, GroundItemViewCells)); }
+        catch (Exception ex)
+        {
+            GameServer.Core.Diagnostics.HookFailures.Report("Game.GroundItemViewCellsHook", null, ex.Message);
+            return GroundItemViewCells;
+        }
+    }
 
     // LeaveWakeZone stops updates but leaves clickable labels behind. Retire only this client's copy.
     // The instance, other viewers and the shared entry replay keep the original ground object.
@@ -69,7 +93,8 @@ public static partial class Game
             changes = GroundChanges.GetOrCreateValue(player.Instance);
         changes.Clear();
         var centre = (TileOf(at.X) * TileSize + TileSize / 2, TileOf(at.Y) * TileSize + TileSize / 2);
-        ground.CollectViewChanges(player, centre, RelevanceTileRadius * TileSize + TileSize / 2, changes);
+        int viewCells = GroundItemViewCellsHook is { } hook ? GroundItemViewCellsOf(hook, player) : GroundItemViewCells;
+        ground.CollectViewChanges(player, centre, viewCells, changes);
         foreach (var (id, item, show) in changes)
         {
             // Chests can reserve a drop before the opening animation finishes. A viewer-only create
@@ -98,8 +123,8 @@ public static partial class Game
         ground.Observe(player);
         if (player.Character.Name is not null)
             ground.Reassign(by => (by is Player earlier
-                && string.Equals(earlier.Character.Name, player.Character.Name, StringComparison.OrdinalIgnoreCase))
-                || (by is string name && string.Equals(name, player.Character.Name, StringComparison.OrdinalIgnoreCase)), player);
+                && Saves.SaveNames.Equals(earlier.Character.Name, player.Character.Name))
+                || (by is string name && Saves.SaveNames.Equals(name, player.Character.Name)), player);
         foreach (var (id, item) in ground.All())
         {
             var (by, shared) = ground.Origin(id);

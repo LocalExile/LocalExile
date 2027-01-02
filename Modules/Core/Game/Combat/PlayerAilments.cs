@@ -39,8 +39,15 @@ public static partial class Game
     };
 
     public static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
-        bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats, uint? source = null) =>
-        ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, default, source);
+        bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats, uint? source = null)
+    {
+        // Without a source this is a world spell's hit (a shrine's, a strongbox's, an encounter's).
+        if (source is null && !blocked && player.PlayerLife > 0 && !player.Immune && !InGracePeriod(player)
+            && AilmentBearerLocked(player, player.Id, player.Walk.Position(now)) is { } bearer)
+            RedirectHitAilmentsLocked(player, bearer, null, null, null, baseHit, baseHit, critical);
+        else
+            ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, default, source);
+    }
 
     internal static bool BlockedByCursedEnemyAilmentImmunity(SpawnedMonster attacker,
         IReadOnlyDictionary<uint, int> playerStats, double now) =>
@@ -73,7 +80,13 @@ public static partial class Game
 
     public static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
         bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats,
-        PlayerElementalAilments.HitSettings settings, uint? source = null)
+        PlayerElementalAilments.HitSettings settings, uint? source = null) =>
+        ApplyPlayerAilmentsLocked(player, baseHit, taken, critical, blocked, now, stats, settings, source, redirected: false);
+
+    // Redirected: taken for an ally (RedirectHitAilmentsLocked), so it is not passed on to a minion again.
+    static void ApplyPlayerAilmentsLocked(Player player, DamagePacket baseHit, DamagePacket taken,
+        bool critical, bool blocked, double now, IReadOnlyDictionary<uint, int> stats,
+        PlayerElementalAilments.HitSettings settings, uint? source, bool redirected)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
         int vsCurse = settings.SourceStat(Stat.ChanceToIgniteFreezeShockAndPoisonPlusPctVsCursedEnemies);
@@ -131,7 +144,7 @@ public static partial class Game
         long freezeBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Freeze) : 0;
         long shockBefore = reflectChance > 0 ? player.ElementalAilments.AddedCount(PlayerElementalAilments.Kind.Shock) : 0;
         int redirectChance = Get(Stat.ChancePctElementalAilmentsRedirectedToNearbyMinion);
-        Func<double, double, bool>? redirectIgnite = redirectChance > 0 && source is uint attackerId
+        Func<double, double, bool>? redirectIgnite = !redirected && redirectChance > 0 && source is uint attackerId
             ? (damagePerSecond, seconds) => TryRedirectIgniteToMinionLocked(player, attackerId, now, redirectChance,
                 damagePerSecond, seconds)
             : null;
@@ -257,7 +270,8 @@ public static partial class Game
             player.FreezeGeneration++;
             player.FreezeHeldUntil = frozenUntil;
             CancelMeleeRepeats(player, now);
-            Interlocked.Increment(ref player.ActionCount);
+            ClearLeapRecovery(player, now);
+            BumpPlayerAction(player);
             SetChannelSkill(player, 0, now);
             // A held channel starts again when the freeze ends, as after a stun.
             if (player.Connection.LockstepClient) player.LockstepSkill.Interrupt();
@@ -559,10 +573,13 @@ public static partial class Game
         double skillSeconds = Math.Max(0, Source(Stat.BaseSkillEffectDuration)) / 1000d;
         // The hit already carries the source's generic and hit-type damage.
         // Add only ailment modifiers, with critical bonuses in the DoT multiplier.
+        bool spellHit = spell && !attack;
         double increased = (double)Source(Stat.DamageOverTimePlusPct) + Source(Stat.BaseAilmentDamagePlusPct)
-            + (attack ? Source(Stat.AttackAilmentDamagePlusPct) : 0);
+            + (attack ? Source(Stat.AttackAilmentDamagePlusPct)
+                : spellHit ? Source(Stat.DamageOverTimePlusPctWithSpells) : 0);
         long multiplier = (long)Source(Stat.DotMultiplierPlus) + Source(Stat.AilmentDotMultiplierPlus)
-            + (attack ? Source(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
+            + (attack ? Source(Stat.DamageOverTimeMultiplierPlusWithAttacks)
+                : spellHit ? Source(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
         double DotFactor(uint typed, uint ailment, uint crit, int conditional) =>
             Math.Max(0, 1 + (multiplier + Source(typed) + Source(ailment) + conditional
                 + (critical ? 30L + Source(Stat.CriticalAilmentDotMultiplierPlus) + Source(crit) : 0)) / 100d);

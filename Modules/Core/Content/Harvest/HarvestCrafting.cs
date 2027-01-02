@@ -796,7 +796,7 @@ public sealed class HarvestCrafting
         {
             if (row.IntOrNull("EssenceTypeKey") is int et && et == notEssenceRow) continue;
             if (row.IntOrNull("BaseItemTypesKey") is not int baseRow ||
-                catalog.Row(baseRow) is not { Supported: true } type) continue;
+                catalog.Row(baseRow) is not { Supported: true } type || ItemDrops.IsRetired(type.Id)) continue;
             int level = row.Int("Level");
             if (!byTier.TryGetValue(level, out var list)) byTier[level] = list = [];
             if (list.All(x => x.Hash != type.Hash)) list.Add(type);

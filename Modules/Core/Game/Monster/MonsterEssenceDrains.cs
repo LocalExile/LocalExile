@@ -122,27 +122,23 @@ static partial class Game
     /// multipliers. Duration: base_skill_effect_duration with skill effect duration and siphon_duration_+%.
     /// siphon_life_leech_from_damage_permyriad supplies regeneration from the debuff's unmitigated damage rate. Of Desperation also loses
     /// Life and Energy Shield as its debuff deals damage.</summary>
-    internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect,
-        SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null, bool? placedMine = null,
-        TotemState.Totem? castingTotem = null)
+    static double EssenceDrainDps(Player player, ushort skillId, int effect,
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> merged, bool isTotem, bool? placedMine, double seconds,
+        IReadOnlyDictionary<uint, int>? actualCaster = null, IReadOnlyDictionary<uint, int>? ownerStats = null)
     {
-        string? id = SkillsFor(player).EffectId(effect);
-        if (id is not ("EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY" or "EssenceDrainRoyale")) return null;
-        var playerStats = actualCaster ?? CharacterPlayerStats(player);
         var damageContext = new SkillDamageContext(SkillHitKind.Spell, playerStats);
-        if (damageContext.Suppressed) return null;
-        var own = (capturedSkill ?? SupportedSkill(player, skillId)).Stats;
-        var merged = MergeSkillStats(playerStats, own);
+        if (damageContext.Suppressed) return 0;
         int Get(uint k) => merged.GetValueOrDefault(k);
         int Own(uint k) => own.GetValueOrDefault(k);
         int Player(uint k) => playerStats.GetValueOrDefault(k);
 
         double perSecond = Get(Stat.BaseChaosDamageToDealPerMinute) / 60.0;
-        if (!(perSecond > 0) || DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return null;
+        if (!(perSecond > 0) || DamageStats.ProhibitedOverTime(DamageType.Chaos, Get)) return 0;
         double increased = DamageStats.GlobalDamageIncrease(Get) + DamageStats.SpellIncrease(Get) + Get(Stat.ChaosDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.EssenceDrainDamagePlusPct);
-        double leechMore = actualCaster is null && placedMine is null && castingTotem is null ? EnergyLeechDotMore(player, Own) : 1;
+        double leechMore = actualCaster is null && placedMine is null && !isTotem ? EnergyLeechDotMore(player, Own) : 1;
         double more = EssenceDrainSupportMore.Aggregate(leechMore,
             (m, name) => m * DamageFactor(Own(name)));
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
@@ -154,20 +150,38 @@ static partial class Game
             more *= Math.Max(0, 1 + Own(Stat.SupportTrapAndMineDamagePlusPctFinal) / 100.0)
                 * ChaosProjectilePlacementMore(Own, mine);
         }
-        if (castingTotem is not null)
+        if (isTotem)
         {
             increased += Get(Stat.TotemDamagePlusPct);
-            more *= TotemDamageMorePerAllowance(player, effect, own, CharacterPlayerStats(player),
+            more *= TotemDamageMorePerAllowance(player, effect, own, ownerStats ?? CharacterPlayerStats(player),
                 Get(Stat.StygianSpireTotemDamagePlusPctFinalPerMaximumTotem));
         }
         double multiplier = 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.ChaosDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100.0;
         double dps = perSecond * Math.Max(0, 1 + increased / 100.0) * more * Math.Max(0, multiplier)
             * GhorrDotMore(player, skillId) * Game.SupportedDotMore(DamageType.Chaos, Get, lifetap: false);
+        return damageContext.OverTime(new(DamageType.Chaos, dps, seconds)).DamagePerSecond;
+    }
+
+    internal static MonsterEssenceDrain.Cast? EssenceDrainCast(Player player, ushort skillId, int effect,
+        SupportedGem? capturedSkill = null, IReadOnlyDictionary<uint, int>? actualCaster = null,
+        bool? placedMine = null,
+        TotemState.Totem? castingTotem = null)
+    {
+        string? id = SkillsFor(player).EffectId(effect);
+        if (id is not ("EssenceDrain" or "EssenceDrainAltX" or "EssenceDrainAltY" or "EssenceDrainRoyale")) return null;
+        var playerStats = actualCaster ?? CharacterPlayerStats(player);
+        var own = (capturedSkill ?? SupportedSkill(player, skillId)).Stats;
+        var merged = MergeSkillStats(playerStats, own);
+        int Get(uint k) => merged.GetValueOrDefault(k);
+        int Own(uint k) => own.GetValueOrDefault(k);
+        int Player(uint k) => playerStats.GetValueOrDefault(k);
         double seconds = SkillDurationModifiers.Seconds(Own(Stat.BaseSkillEffectDuration), Player, Own)
             * Math.Max(0, 1 + Get(Stat.SiphonDurationPlusPct) / 100.0);
-        var damage = damageContext.OverTime(new(DamageType.Chaos, dps, seconds));
-        return new(damage.DamagePerSecond, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
+        double dps = EssenceDrainDps(player, skillId, effect, playerStats, own, merged,
+            castingTotem is not null, placedMine, seconds, actualCaster);
+        if (dps <= 0) return null;
+        return new(dps, seconds, Math.Max(0, Get(Stat.SiphonLifeLeechFromDamagePermyriad)), skillId, player)
         {
             Loot = KillLootSupport.Read(own),
             FromProxy = castingTotem is not null || placedMine.HasValue,
@@ -383,7 +397,7 @@ static partial class Game
                     (deathEpoch, esSpent) = ApplyEssenceDrainLossLocked(owner, amount);
             if (deathEpoch is int lethalEpoch)
                 await PlayerDiedAtEpoch(owner, "0x0055 Essence Drain life loss", lethalEpoch,
-                    deathKind: InstanceProtocol.DeathKindDegen);
+                    deathKind: InstanceProtocol.DeathKindDegen, cause: DeathCause.EssenceDrain);
             if (esSpent || deathEpoch is not null)
                 await SendPlayerEnergyShield(owner);
         });
@@ -438,38 +452,36 @@ static partial class Game
                     ShowEssenceDrain(player, id, m);
                     continue;
                 }
+                if (m.NonTargetable)
+                {
+                    m.EssenceDrain.Advance(now, 0);
+                    ShowEssenceDrain(player, id, m);
+                    continue;
+                }
                 // The kill belongs to the instance whose damage crossed the monster's remaining life.
                 double before = m.Life, sum = 0;
-                bool shieldProtects = m.Effects[Stat.ChaosDamageDoesNotBypassEnergyShield] != 0
-                    || m.Effects[Stat.VirtualChaosDamageDoesNotBypassEnergyShield] != 0;
-                double damageToKill = before + (shieldProtects ? MonsterEnergyShieldOf(m).Current : 0);
-                MonsterEssenceDrain.Cast? winner = null, lastDamaging = null;
+                var cuts = MonsterDotTakenBoundaries(m, m.EssenceDrain.AccruedThrough, now);
                 List<(MonsterEssenceDrain.Cast Cast, double Damage)>? losses = null;
                 List<(Action<double> Recover, double Life)>? recoveries = null;
-                var (damage, _) = m.EssenceDrain.Advance(now, MonsterDotTaken(m, DamageType.Chaos, now),
-                    (cast, dealt, _) =>
+                var (damage, _) = m.EssenceDrain.Advance(now,
+                    cuts is null ? MonsterDotTaken(m, DamageType.Chaos, Math.BitDecrement(now)) : 0,
+                    (_, dealt, _) => sum += dealt,
+                    cuts is null ? null : (_, end) => MonsterDotTaken(m, DamageType.Chaos, Math.BitDecrement(end)),
+                    ChaosDamageToKill(m), m.Invulnerable ? null : (cast, earned) =>
                     {
-                        sum += dealt;
-                        if (dealt > 0) lastDamaging = cast;
-                        if (winner is null && sum >= before) winner = cast;
-                    }, MaimDotTaken.TryGetValue(m, out _)
-                        ? (from, until) => MonsterDotTakenOver(m, DamageType.Chaos, from, until, now)
-                        : null, damageToKill, m.Invulnerable ? null : (cast, earned) =>
+                        // An invulnerable target grants none (SiphonRegenerationRate skips it the same way).
+                        if (cast.RecoverLife is { } recover) (recoveries ??= []).Add((recover, earned));
+                        else
                         {
-                            // An invulnerable target grants none (SiphonRegenerationRate skips it the same way).
-                            if (cast.RecoverLife is { } recover) (recoveries ??= []).Add((recover, earned));
-                            else
-                            {
-                                CreditSiphonRegenerationLocked(player, cast.Caster, earned);
-                                regeneration += earned;
-                            }
-                        }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
-                    ? RavenousDealtFactor(caster, m) : 1,
-                    m.Invulnerable ? null : (cast, basis) => (losses ??= []).Add((cast, basis)));
+                            CreditSiphonRegenerationLocked(player, cast.Caster, earned);
+                            regeneration += earned;
+                        }
+                    }, cast => cast.Caster is { } caster && ReferenceEquals(caster.Area, player.Area)
+                        ? RavenousDealtFactor(caster, m) : 1,
+                    m.Invulnerable ? null : (cast, basis) => (losses ??= []).Add((cast, basis)), cuts, out var winner);
                 ShowEssenceDrain(player, id, m);
                 ApplyLosses();
                 if (damage <= 0) continue;
-                if (winner is null && damage >= before) winner = lastDamaging;
                 // Its damage, Rampage, Vaal soul and kill go to that instance's owner, never to this connection for running
                 // the world; with the owner gone, the death without any player's on-kill effects.
                 var owner = DotOwner(player, winner?.Caster);
@@ -487,14 +499,11 @@ static partial class Game
                 m.Aggro = m.Life > 0;
                 if (m.Life == 0)
                 {
-                    if (owner is null) CaptureLootAilmentsAtDeath(m, now);
-                    var loot = m.EssenceDrain.DamageLoot;
-                    RecordDegenLoot(player.Area, m, loot is null ? now : m.EssenceDrain.DamageLootAt, loot);
-                    m.Dead = true;
-                    CleanupDeadMonsterLocked(player.Area, id, m);
+                    CommitDotDeathLocked(player.Area, id, m, m.EssenceDrain.DamageLootAt, m.EssenceDrain.DamageLoot);
                     m.LastHitBy = owner;
                     if (owner is not null) CollectVaalSoulAtDeathLocked(owner, m);
-                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now);
+                    else CollectPartyVaalSoulsAtDeathLocked(player, m, winner?.Caster);
+                    TryProliferateIgniteOnDotKillLocked(player, owner, m, now, m.EssenceDrain.DamageLootAt);
                     m.EssenceDrain.Clear();
                     ShowEssenceDrain(player, id, m);
                 }
@@ -523,7 +532,7 @@ static partial class Game
         }
         if (runnerDeathEpoch is int runnerLethalEpoch)
             await PlayerDiedAtEpoch(player, "0x0055 Essence Drain life loss", runnerLethalEpoch,
-                deathKind: InstanceProtocol.DeathKindDegen);
+                deathKind: InstanceProtocol.DeathKindDegen, cause: DeathCause.EssenceDrain);
         if (runnerEsSpent || runnerDeathEpoch is not null)
             await SendPlayerEnergyShield(player);
         foreach (var (id, m, life, damage, owner) in hits)

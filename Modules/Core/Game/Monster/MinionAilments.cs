@@ -206,6 +206,8 @@ public static partial class Game
             && BurningTarget(player, minion.Monster, now);
         var ignite = profile.Ignite with
         {
+            // The summoner gets the kill, but neither this ailment nor its spread was inflicted by the player.
+            KillCreditOnly = true,
             Loot = loot,
             Chance = alwaysIgnites && minion.Monster.Effects[Stat.NeverIgnite] == 0
                 ? 100 : ActorScale.Saturate((long)profile.Ignite.Chance + bonuses.ElementalChance + target.Effects[Stat.ChanceToBeIgnitedPct]),
@@ -216,7 +218,8 @@ public static partial class Game
             CriticalMin = profile.Ignite.CriticalMin * igniteMore, CriticalMax = profile.Ignite.CriticalMax * igniteMore,
         };
         if (target.Ignites.TryApply(ignite, critical, now,
-            AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player)))
+            AvoidIgnitePct(target.Effects, critical && !ignite.NeverFromCrit), CannotBeIgnited(target.Effects), AreaRng(player),
+            damageTakenPct: 0, out _, spreadOwner: player))
         {
             if (target.Hostile && WatchesItemEvent(minion, GearCondition.IgnitedEnemy))
                 MinionItemEvents.GetOrCreateValue(minion).Record(StatConditions.IgnitedEnemy, now);
@@ -252,12 +255,14 @@ public static partial class Game
         }
         var bleed = profile.Bleed with
         {
+            // The summoner gets the kill in shared areas, without marking this as a player-inflicted bleed.
+            KillCreditOnly = true,
             Loot = loot,
             Chance = ActorScale.Saturate((long)profile.Bleed.Chance + bonuses.BleedChance),
             CriticalChance = ActorScale.Saturate((long)profile.Bleed.CriticalChance + bonuses.BleedChance),
         };
         if (BleedOnHitLocked(player, id, target, bleed, critical, now,
-            reflect: false, playerOwned: false, attackHit: attackHit)
+            reflect: false, playerOwned: false, attackHit: attackHit, spreadOwner: player)
             is { } bleeding) packets.AddRange(bleeding);
         var source = minion.Monster.Effects;
         bool poisonCrit = critical && !poison.NeverFromCrit;

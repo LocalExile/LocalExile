@@ -195,9 +195,9 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool exerted = false,
-        bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0)
+        bool? ownHit = null, ulong impaleToken = 0, int ignitedBleedChance = 0, Player? spreadOwner = null)
     {
-        if (target.Invulnerable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
+        if (target.Invulnerable || target.NonTargetable || LabyrinthTrials.BleedingBuffRow is not ushort row) return null;
         // Elemental Overload: the ailment is not from a critical strike, so it rolls the hit's chance and aggravate.
         if (settings.NeverFromCrit) critical = false;
         SettleBleeding(target, now);
@@ -234,14 +234,20 @@ public static partial class Game
         if (!RandomRolls.Chance(chance, 100, player.IgniteRandom)) return null;
         var e = target.Effects;
         double duration = settings.Seconds * IncomingDamagingAilments.SelfDuration(key => e[key], bleed: true);
-        if (!target.Bleeds.TryApply(settings with { Chance = 100, Seconds = duration }, critical, now,
-                ActorScale.Saturate(CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]), CannotGainBleeding(e),
-                player.IgniteRandom, out double perSecond)) return null;
+        if (!target.Bleeds.TryApply(settings with
+            { Chance = 100, Seconds = duration, KillCreditOnly = settings.KillCreditOnly || !playerOwned }, critical, now,
+                ActorScale.Saturate(
+                    CriticalAilmentAvoidance(e, critical) + e[Stat.AvoidBleedPct] + e[Stat.BaseAvoidBleedPct]),
+                CannotGainBleeding(e), player.IgniteRandom, damageTakenPct: 0, out double perSecond,
+                spreadOwner: playerOwned ? spreadOwner ?? player : spreadOwner)) return null;
         if (target.Hostile && !BleedAreas.TryGetValue(target, out _))
             BleedAreas.AddOrUpdate(target, new(player.Area, player.Instance, new(player)));
         player.Area.ActiveBleedMonsters.Add(id);
         if (playerOwned)
         {
+            // The lethal damage recorded who bled it before this hit's own bleed ("Enemies you kill that are Bleeding").
+            if (target.Life == 0 && target.BleedSourcesAtDeath is { } bled && !bled.Contains(player.Id))
+                target.BleedSourcesAtDeath = [.. bled, player.Id];
             bool notChilledBefore = PreHitNotChilledLocked(target, now);
             InflictedLocked(player, target, AilmentType.Bleed, now + duration / target.Bleeds.ExpiryRate,
                 countAsInflicted: true, playerStats: playerStats, wasNotChilledBefore: notChilledBefore);
@@ -255,6 +261,7 @@ public static partial class Game
                     InflictedLocked(player, target, target.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, 2, now,
                         stats.GetValueOrDefault, stat => target.Effects[stat]),
                         countAsInflicted: true, playerStats: stats, recoverOnNewChill: ownHit ?? playerOwned, wasNotChilledBefore: true);
+                CountKillingHitChillLocked(target, now);
             }
         }
         if (impaleToken != 0 && target.Hostile)
@@ -307,11 +314,11 @@ public static partial class Game
         MonsterIgnites.Settings settings, bool critical, double now, bool reflect, bool playerOwned,
         IReadOnlyDictionary<uint, int>? playerStats = null, IReadOnlyDictionary<uint, int>? skillStats = null,
         bool? cursedBeforeHit = null, bool physicalHit = true, bool attackHit = false, bool? ownHit = null,
-        ulong impaleToken = 0, int ignitedBleedChance = 0, bool exerted = false)
+        ulong impaleToken = 0, int ignitedBleedChance = 0, bool exerted = false, Player? spreadOwner = null)
     {
         if (BleedOnHitLocked(session.Player, id, target, settings, critical, now, reflect, playerOwned,
-            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, exerted, ownHit: ownHit, impaleToken: impaleToken,
-            ignitedBleedChance: ignitedBleedChance)
+            playerStats, skillStats, cursedBeforeHit, physicalHit, attackHit, exerted, ownHit: ownHit,
+            impaleToken: impaleToken, ignitedBleedChance: ignitedBleedChance, spreadOwner: spreadOwner)
             is { Count: > 0 } packets)
             QueueDotBuff(session, packets, BleedingLog(id, target, critical, now));
     }
@@ -395,12 +402,18 @@ public static partial class Game
             SetBleedingExpiryRate(target, now);
             return;
         }
-        if (MaimDotTaken.TryGetValue(target, out var maim) && maim.Overlaps(target.Bleeds.AccruedThrough, now))
+        bool movementRate = target.Effects[Stat.BleedingOnSelfExpireSpeedPlusPctWhileMoving] != 0;
+        if (movementRate) SetBleedingExpiryRate(target, target.Bleeds.AccruedThrough);
+        if (MonsterDotTakenBoundaries(target, target.Bleeds.AccruedThrough, now) is { } cuts)
         {
-            foreach (double boundary in maim.Boundaries(target.Bleeds.AccruedThrough, now).Distinct().Order())
+            foreach (double boundary in cuts)
+            {
                 SettleBleedingAcrossElementalAilments(target, boundary);
+                if (movementRate) SetBleedingExpiryRate(target, boundary);
+            }
         }
         SettleBleedingAcrossElementalAilments(target, now);
+        if (movementRate) SetBleedingExpiryRate(target, now);
     }
 
     static void SettleBleedingAcrossElementalAilments(SpawnedMonster target, double now)
@@ -411,7 +424,6 @@ public static partial class Game
             for (double at = target.Bleeds.AccruedThrough; at < now;)
             {
                 double next = Math.Min(target.Ignites.NextChangeAt(at), target.Ailments.NextChangeAt(at));
-                next = Math.Min(next, target.RuleAilments.NextChangeAt(at, IsAlternateElementalAilment));
                 if (next >= now) break;
                 SettleBleedingUntil(target, next);
                 at = next;

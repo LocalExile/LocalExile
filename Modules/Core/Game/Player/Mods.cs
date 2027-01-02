@@ -5,8 +5,14 @@ using GameServer.Core.Protocol.Instance;
 public static partial class Game
 {
     public static MonsterInfo ModMonster(SpawnedMonster m, (int X, int Y) at) =>
+        DescribeMonster(m, at, null);
+
+    static MonsterInfo DescribeMonster(SpawnedMonster m, (int X, int Y) at, IReadOnlyList<Player>? recipients) =>
         new(m.Variety?.Id ?? "", m.Variety?.Name ?? m.Label, m.Level,
-            m.Rarity, at.X, at.Y) { ObjectId = m.ObjectId, SummonerId = m.SummonerId };
+            m.Rarity, at.X, at.Y)
+        {
+            ObjectId = m.ObjectId, SummonerId = m.SummonerId, RecipientsAtDeath = recipients,
+        };
 
     /// <summary>The killed monster's id, then the ids of the monsters whose summoning skills brought it (up to 16
     /// links). Stops when a parent is no longer in the area or when an id repeats.</summary>
@@ -21,7 +27,7 @@ public static partial class Game
         for (int depth = 0; depth < 16 && current is uint id && id != 0 && seen.Add(id); depth++)
         {
             yield return id;
-            if (!area.Monsters.TryGetValue(id, out var source) && !area.DormantMonsters.TryGetValue(id, out source)) yield break;
+            if (!area.Monsters.TryGetValue(id, out var source) && !area.DormantRoster.TryGetValue(id, out source)) yield break;
             current = source.SummonerId;
         }
     }
@@ -34,7 +40,7 @@ public static partial class Game
         if (current is not uint first || first == 0) return false;
         if (first != monster.ObjectId && owns(first)) return true;
         var area = player.Area;
-        if (!area.Monsters.TryGetValue(first, out var source) && !area.DormantMonsters.TryGetValue(first, out source))
+        if (!area.Monsters.TryGetValue(first, out var source) && !area.DormantRoster.TryGetValue(first, out source))
             return false;
         current = source.SummonerId;
         if (current is null) return false;
@@ -44,7 +50,7 @@ public static partial class Game
         for (int depth = 1; depth < 16 && current is uint id && id != 0 && seen.Add(id); depth++)
         {
             if (owns(id)) return true;
-            if (!area.Monsters.TryGetValue(id, out source) && !area.DormantMonsters.TryGetValue(id, out source)) break;
+            if (!area.Monsters.TryGetValue(id, out source) && !area.DormantRoster.TryGetValue(id, out source)) break;
             current = source.SummonerId;
         }
         return false;
@@ -60,7 +66,7 @@ public static partial class Game
         if (current is not uint first || first == 0) { value = default!; return false; }
         if (first != monster.ObjectId && owners.TryGetValue(first, out value!)) return true;
         var area = player.Area;
-        if (!area.Monsters.TryGetValue(first, out var source) && !area.DormantMonsters.TryGetValue(first, out source))
+        if (!area.Monsters.TryGetValue(first, out var source) && !area.DormantRoster.TryGetValue(first, out source))
         {
             value = default!;
             return false;
@@ -73,7 +79,7 @@ public static partial class Game
         for (int depth = 1; depth < 16 && current is uint id && id != 0 && seen.Add(id); depth++)
         {
             if (owners.TryGetValue(id, out value!)) return true;
-            if (!area.Monsters.TryGetValue(id, out source) && !area.DormantMonsters.TryGetValue(id, out source)) break;
+            if (!area.Monsters.TryGetValue(id, out source) && !area.DormantRoster.TryGetValue(id, out source)) break;
             current = source.SummonerId;
         }
         value = default!;

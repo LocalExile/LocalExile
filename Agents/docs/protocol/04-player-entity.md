@@ -85,9 +85,13 @@ throws (the out-of-range builder is `0x140e272d0`, the exception type `0x143a5c5
 
 A base-data entity variable is raw u32 name hash, u8 flags (0), u8 value count (1), u8 type (1), raw u32 entity id.
 `0x141dfe5a0` resolves type 1 through the instance entity table and defers an unresolved forward reference.
-Type 9 is an i32 and type 8 an f32 (number reader `0x141806520`), in the same 11-byte shape; 10 is a bool (1 byte), 7 and
-0xb are strings, others are ignored. GEAL reads them as `this.<name>` (an object script's `this.RandomNumber` is
-`0xe70679eb`); an unset one gives GEAL "Expression passed to function gave an empty result".
+Type 8 is an i32 and type 9 an f32, in the same 11-byte shape: the number reader `0x141806520` copies a type 8 value
+and truncates a type 9 one (`cvttss2si`), and `0x1402bd900` (an int list, as `check_reward_icon_visibility` reads
+`map_device_index`) takes type 8 only. 7 is a pair of u32 integers, 10 a bool (1 byte), 0xb (11) a string (u32 char
+count, UTF-16LE); others are ignored. These are wire tags: the C# `EntityVariableType` keeps its own stable values
+(`Float` = 8, `Int` = 9) and `EntityVariableTypes.WireTag` converts. GEAL reads them as `this.<name>` (an object
+script's `this.RandomNumber` is `0xe70679eb`); an unset one gives GEAL "Expression passed to function gave an empty
+result".
 The variable-name hash is `0x1406db8f0`, Murmur2 of UTF-16LE with seed 0; `next` is `0x61f4555e`.
 This is distinct from the narrowed-byte metadata type hash.
 
@@ -248,8 +252,12 @@ Phrecia class admission and full Rampage remain separate prerequisites.
 
 ### 4.3 Buffs (`0x141e14b30`), 2 bytes minimal
 
-u16 count, then `count × (u16 BuffTemplates row, u8 flags, record 0x141e0a210)` → `0x141e15420`. Carries active buffs
-and auras inline on object creation (mirroring S→C `0x01c1` `AddBuff`); empty is `00 00`.
+u16 count, then `count × (u16 buff instance, u8 display state, record 0x141e0a210)` → `0x141e15420`, which keeps the
+instance at +0x9c: a later `0x01c1` with that instance updates the buff in place (`0x141e14d80`).
+The record has every field, with no flags byte, in the order `InstanceEntities.CreateBuff` writes.
+Carries active buffs and auras inline on object creation; empty is `00 00`.
+The Maven's stasis look (`0x1415d2e00`, run once by `0x141ec76b0`), a buff class that hooks the entity's activation,
+shows only when it is in the create.
 
 ### 4.4 Life (`0x141e72890`), 55 bytes
 
@@ -276,8 +284,14 @@ The finalizer `0x141e6d460` looks up `Player` (`0x1435b189c`) in the object's co
 It sets config `+0xe6` at `0x141e6d526` when that component exists; this is the ordinary corpse-use veto.
 Factory `0x141e6d6b0`, through constructor `0x141e6de70`, copies config `+0xe7/+0xe4` to runtime `+0x26a/+0x26b`.
 Deserializer `0x141e72890` unconditionally overwrites both runtime bytes from the trailing wire flags.
+Parser `0x141e6db90` reads `corpse_sink_depth` (`+0xd8`, default 20), `corpse_sink_delay_ms` (`+0xdc`, 1000) and
+`corpse_sink_time_ms` (`+0xe0`, 10000). On death `0x1415ff950` calls `0x141610c70`, which starts the sink unless
+runtime `+0x26b` is set; the server sends nothing for it. The wait also adds (or, by a flag, is replaced by) the
+extra delay of a `CorpseSinkVariations` row, set by stat `monster_corpse_sink_variation_hash` (handler `0x141606e00`);
+this server never sends that stat.
 These findings come from static examination of the primary 3.29.3b `Game.exe`, SHA-256
 `78a0e227189c263658a7f65a02f086428b859bfc114ae8e7ce8aab721ebd48d5`.
+Seen live (2026-12-29): a `0x02bd` removal or a `0x01aa` wake-zone exit during the sink drops the body at once.
 
 Predicate `0x141e72bb0` accepts the ordinary corpse path only with runtime `+0x26a`, no config veto and life below 1.
 With a skill context, target `is_spectre_corpse` (20977) requires `skill_is_minion_skill` (6339) and no

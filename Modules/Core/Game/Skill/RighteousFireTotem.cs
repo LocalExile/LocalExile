@@ -8,6 +8,18 @@ public static partial class Game
 
     static bool IsRighteousFireTotem(string? effect) => effect == "RighteousFire";
 
+    static int RighteousFireTotemIncrease(IReadOnlyDictionary<uint, int> caster) =>
+        ActorScale.Saturate((long)caster.GetValueOrDefault(Stat.DamagePlusPct) + caster.GetValueOrDefault(Stat.TotemDamagePlusPct));
+
+    static DamageOverTime RighteousFireTotemDamage(IReadOnlyDictionary<uint, int> caster,
+        IReadOnlyDictionary<uint, int> own, uint maxLife, uint maxShield, double seconds)
+    {
+        var rates = RighteousFireDamageRates(own, scalesWithMana: false);
+        double basis = (maxLife * (double)rates.Life + maxShield * (double)rates.Shield) / 6000d;
+        double dps = ScaleRighteousFireDps(basis, caster, own) * TotemDotSupportMore(own);
+        return new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds));
+    }
+
     static int RighteousFireTotemRadius(Player player, SupportedGem gem)
     {
         var area = SkillAreaStats(player, gem.Stats, gem.Effect, CharacterPlayerStats(player));
@@ -77,13 +89,9 @@ public static partial class Game
             {
                 var live = SupportedSkill(player, totem.SkillId);
                 var caster = TotemCasterStats(CharacterPlayerStats(player));
-                caster[Stat.DamagePlusPct] = ActorScale.Saturate((long)caster.GetValueOrDefault(Stat.DamagePlusPct)
-                    + caster.GetValueOrDefault(Stat.TotemDamagePlusPct));
-                int lifePct = live.Stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxLifeToDealToNearbyPerMinute, 4200);
-                int shieldPct = live.Stats.GetValueOrDefault(Stat.BaseRighteousFirePctOfMaxEnergyShieldToDealToNearbyPerMinute, 4200);
-                double basis = (totem.MaxLife * (double)lifePct + shield.Maximum * (double)shieldPct) / 6000d;
-                double dps = ScaleRighteousFireDps(basis, caster, live.Stats) * TotemDotSupportMore(live.Stats);
-                var damage = new SkillDamageContext(SkillHitKind.Spell, caster).OverTime(new(DamageType.Fire, dps, seconds));
+                caster[Stat.DamagePlusPct] = RighteousFireTotemIncrease(caster);
+                var damage = RighteousFireTotemDamage(caster, live.Stats,
+                    totem.MaxLife, shield.Maximum, seconds);
                 return (damage, caster, KillLootSupport.Read(live.Stats));
             },
         });

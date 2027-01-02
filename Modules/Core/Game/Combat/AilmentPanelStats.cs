@@ -82,9 +82,58 @@ public static class AilmentPanelStats
         CriticalIgniteDotMultiplierStat = Stat.Of("critical_ignite_dot_multiplier_+"),
         CriticalPoisonDotMultiplierStat = Stat.Of("critical_poison_dot_multiplier_+");
     static readonly System.Collections.Concurrent.ConcurrentDictionary<(string Hand, string Ailment, bool Critical, bool Maximum, bool ChaosOnly), uint> RowStatIds = new();
+    static readonly uint[] PrecomputedRowStats = BuildPrecomputedRowStats();
+    static readonly uint[] MainHandRows = BuildHandRows("main_hand"),
+        OffHandRows = BuildHandRows("off_hand"),
+        SpellRows = BuildHandRows("spell"),
+        SecondaryRows = BuildHandRows("secondary");
+
+    static uint[] BuildPrecomputedRowStats()
+    {
+        string[] hands = ["main_hand", "off_hand", "spell", "secondary"];
+        string[] ailments = ["bleeding", "ignite", "poison"];
+        var arr = new uint[4 * 3 * 8];
+        for (int h = 0; h < 4; h++)
+            for (int a = 0; a < 3; a++)
+            {
+                if (a == 0 && h >= 2) continue;
+                for (int c = 0; c < 2; c++)
+                    for (int m = 0; m < 2; m++)
+                        for (int ch = 0; ch < 2; ch++)
+                        {
+                            if (ch != 0 && a != 2) continue;
+                            arr[(h * 3 + a) * 8 + (c << 2) + (m << 1) + ch] =
+                                Stat.Of($"{(m != 0 ? "maximum" : "minimum")}_{ailments[a]}_damage_to_{(ch != 0 ? "always_" : "")}deal_per_minute_from_{(c != 0 ? "critical" : "non_critical")}_{hands[h]}_damage");
+                        }
+            }
+        return arr;
+    }
+
+    static uint[] BuildHandRows(string hand)
+    {
+        var list = new List<uint>(16);
+        foreach (string ailment in new[] { "bleeding", "ignite", "poison" })
+        {
+            if (ailment == "bleeding" && hand is not ("main_hand" or "off_hand")) continue;
+            foreach (string kind in new[] { "non_critical", "critical" })
+                foreach (string bound in new[] { "minimum", "maximum" })
+                {
+                    list.Add(Stat.Of($"{bound}_{ailment}_damage_to_deal_per_minute_from_{kind}_{hand}_damage"));
+                    if (ailment == "poison") list.Add(Stat.Of($"{bound}_poison_damage_to_always_deal_per_minute_from_{kind}_{hand}_damage"));
+                }
+        }
+        return [.. list];
+    }
 
     static uint RowStat(string hand, string ailment, bool critical, bool maximum, bool chaosOnly = false)
     {
+        int h = hand switch { "main_hand" => 0, "off_hand" => 1, "spell" => 2, "secondary" => 3, _ => -1 };
+        int a = ailment switch { "bleeding" => 0, "ignite" => 1, "poison" => 2, _ => -1 };
+        if (h >= 0 && a >= 0)
+        {
+            uint id = PrecomputedRowStats[(h * 3 + a) * 8 + (critical ? 4 : 0) + (maximum ? 2 : 0) + (chaosOnly ? 1 : 0)];
+            if (id != 0) return id;
+        }
         var key = (hand, ailment, critical, maximum, chaosOnly);
         if (RowStatIds.TryGetValue(key, out uint found)) return found;
         string name = $"{(maximum ? "maximum" : "minimum")}_{ailment}_damage_to_{(chaosOnly ? "always_" : "")}deal_per_minute_from_{(critical ? "critical" : "non_critical")}_{hand}_damage";
@@ -114,6 +163,7 @@ public static class AilmentPanelStats
         new(Stat.UniqueReplicaTheStampedeTravelSocketedSkillDamagePlusPctFinal),
         new(Stat.ActiveSkillAilmentDamagePlusPctFinal), new(Stat.UniqueRingSupportEffectDamagePlusPctFinal),
         new(Stat.DoedreAuraDamagePlusPctFinal), new(Stat.CastOnDamageTakenDamagePlusPctFinal),
+        new(Stat.CoveredInSpidersDamagePlusPctFinal),
         new(Stat.SupportCastWhileChannellingTriggeredSkillDamagePlusPctFinal),
         new(Stat.SupportDivineCryDamagePlusPctFinal),
         new(Stat.SupportManaforgedArrowsDamagePlusPctFinal),
@@ -319,7 +369,11 @@ public static class AilmentPanelStats
         bool attack = context.Attack && !context.Spell;
         bool bowAttack = attack
             && get(context.Hand == "off_hand" ? Stat.OffHandWeaponType : Stat.MainHandWeaponType) == WeaponTypeStats.Bow;
-        if (context.Spell && get(Stat.StrongCasting) != 0) common += DamageStats.StrengthDamageBonus(get);
+        if (context.Spell)
+        {
+            common += get(Stat.DamageOverTimePlusPctWithSpells);
+            if (get(Stat.StrongCasting) != 0) common += DamageStats.StrengthDamageBonus(get);
+        }
         if (attack) common += get(Stat.AttackAilmentDamagePlusPct);
         if (bowAttack) common += (double)get(Stat.BowDamagePlusPct) + get(Stat.BowAilmentDamagePlusPct)
             + get(Stat.BowHitAndAilmentDamagePlusPct) + get(Stat.DamageOverTimePlusPctWithBowSkills)
@@ -348,7 +402,8 @@ public static class AilmentPanelStats
             moreBuffer.Add(new(Stat.HeraldOfAgonyPoisonDamagePlusPctFinal));
             moreBuffer.Add(new(Stat.CorrosiveShroudPoisonDamagePlusPctFinalWhileAccumulatingPoison));
         }
-        if (ailmentType == DamageType.Physical) moreBuffer.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal));
+        if (get(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal) != 0)
+            moreBuffer.Add(new(Stat.HeraldOfPurityPhysicalDamagePlusPctFinal, DamageTypeHistory.Physical));
         if (get(Stat.OccultistColdDamagePlusPctFinal) != 0)
             moreBuffer.Add(new(Stat.OccultistColdDamagePlusPctFinal, DamageTypeHistory.Cold));
         if (get(Stat.OccultistChaosDamagePlusPctFinal) != 0)
@@ -392,6 +447,7 @@ public static class AilmentPanelStats
                 + (ailment == "poison" ? context.PoisonDotMultiplierPlus : 0)
                 + (ailment == "bleeding" ? context.BleedDotMultiplierPlus : 0)
                 + attackDotMultiplier + (attack ? get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0)
+                + (context.Spell ? get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0)
                 + (context.Spell && ailment == "poison" ? get(Stat.PoisonDotMultiplierPlusWithSpells) : 0)
                 + (bowAttack ? get(Stat.DotMultiplierPlusWithBowSkills) : 0)
                 + (tinctureWeapon ? get(Stat.DamageOverTimeMultiplierPlusWithTincturedWeapons) : 0)
@@ -511,19 +567,14 @@ public static class AilmentPanelStats
     }
 
     /// <summary>Every row name of a context, for callers that clear the rows of a hand that is no longer swung.</summary>
-    public static IEnumerable<uint> Rows(string hand)
+    public static IEnumerable<uint> Rows(string hand) => hand switch
     {
-        foreach (string ailment in new[] { "bleeding", "ignite", "poison" })
-        {
-            if (ailment == "bleeding" && hand is not ("main_hand" or "off_hand")) continue;
-            foreach (string kind in new[] { "non_critical", "critical" })
-                foreach (string bound in new[] { "minimum", "maximum" })
-                {
-                    yield return Stat.Of($"{bound}_{ailment}_damage_to_deal_per_minute_from_{kind}_{hand}_damage");
-                    if (ailment == "poison") yield return Stat.Of($"{bound}_poison_damage_to_always_deal_per_minute_from_{kind}_{hand}_damage");
-                }
-        }
-    }
+        "main_hand" => MainHandRows,
+        "off_hand" => OffHandRows,
+        "spell" => SpellRows,
+        "secondary" => SecondaryRows,
+        _ => BuildHandRows(hand),
+    };
 }
 
 public static partial class Game

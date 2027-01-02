@@ -239,10 +239,11 @@ public static partial class Game
         foreach (var pending in struck)
         {
             var marker = pending.Marker;
-            if (marker.Effect == SparkDaemon && pending.Sequence is ushort sequence)
+            if (SparkPair(marker.Effect) is not null && pending.Sequence is ushort sequence)
             {
                 if (ReferenceEquals(player.Area, area) && MarkerOwnerPresent(area, marker))
-                    ArchitectProjectiles.Spark(player, marker.Owner, marker.Monster, marker.At, sequence);
+                    ArchitectProjectiles.Spark(player, marker.Owner, marker.Monster, marker.At,
+                        sequence, marker.Effect);
                 continue;
             }
             await Task.WhenAll(peers.Select(peer => StrikeMarker(peer, area, pending)));
@@ -284,7 +285,7 @@ public static partial class Game
         }
     }
 
-    const ushort ScaleOverTimeTaskId = 0xe6d1;
+    internal const ushort ScaleOverTimeTaskId = 0xe6d1;
 
     internal static byte[] ScaleOverTimeData(float startScale, float endScale, float elapsedSeconds, float durationSeconds)
     {

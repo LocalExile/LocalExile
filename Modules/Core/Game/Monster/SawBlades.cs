@@ -102,21 +102,32 @@ public static class SawBlades
     /// <summary>Blood ground along the step from the blade's last position to <paramref name="here"/>, one patch about every
     /// <see cref="PatchSpacing"/> units. <paramref name="created"/> hears of each patch once it exists;
     /// a false <paramref name="still"/> (the caller was unloaded) ends the trail.</summary>
+    // Original ten-argument overload: keep this exact CLR signature for already compiled callers.
+    public static Task Trail(Player p, SpawnedMonster blade, byte level, List<BladeGround> grounds,
+        (int X, int Y) previous, (int X, int Y) here, double now, string log,
+        Action<BladeGround>? created = null, Func<bool>? still = null) =>
+        Trail(p, blade, level, grounds, previous, here, now, log, created, still, null);
+
     public static async Task Trail(Player p, SpawnedMonster blade, byte level, List<BladeGround> grounds,
-        (int X, int Y) previous, (int X, int Y) here, double now, string log, Action<BladeGround>? created = null, Func<bool>? still = null)
+        (int X, int Y) previous, (int X, int Y) here, double now, string log, Action<BladeGround>? created,
+        Func<bool>? still, object? sync)
     {
         int patches = Math.Max(1, (int)Math.Ceiling(Distance(previous, here) / PatchSpacing));
         for (int n = 1; n <= patches; n++)
             if (!await LeaveBlood(p, blade, level, grounds,
                 ((int)(previous.X + (here.X - previous.X) * n / (double)patches),
-                 (int)(previous.Y + (here.Y - previous.Y) * n / (double)patches)), now, log, created, still)) return;
+                 (int)(previous.Y + (here.Y - previous.Y) * n / (double)patches)), now, log, created, still, sync)) return;
     }
 
     static async Task<bool> LeaveBlood(Player p, SpawnedMonster source, byte level, List<BladeGround> grounds, (int X, int Y) at, double now,
-        string log, Action<BladeGround>? created, Func<bool>? still)
+        string log, Action<BladeGround>? created, Func<bool>? still, object? sync)
     {
         if (still is not null && !still()) return false;
-        if (GroundKindOf("Blood") is not { } kind || grounds.Count >= MaxPatches) return true;
+        if (GroundKindOf("Blood") is not { } kind) return true;
+        bool full;
+        if (sync is null) full = grounds.Count >= MaxPatches;
+        else lock (sync) full = grounds.Count >= MaxPatches;
+        if (full) return true;
         var native = GolemData.Skill(SkillsFor(p), source.Variety!.GrantedEffects![1], level).Stats;
         double radius = SkillArea.Radius((int)Math.Ceiling(kind.ArtCells), native.GetValueOrDefault, true);
         double seconds = native.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d;
@@ -127,7 +138,8 @@ public static class SawBlades
             still: still, afterCreation: () => [InstanceProtocol.EnterWakeZone(art)]) || still is not null && !still()) return false;
         var ground = new BladeGround(art, at.X, at.Y, radius, now + seconds,
             native.GetValueOrDefault(Stat.BasePhysicalDamageToDealPerMinute) / 60d);
-        grounds.Add(ground);
+        if (sync is null) grounds.Add(ground);
+        else lock (sync) grounds.Add(ground);
         created?.Invoke(ground);
         return true;
     }

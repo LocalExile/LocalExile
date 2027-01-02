@@ -123,9 +123,10 @@ public static class MapWisps
             var baseMods = StripWisps(monster.Mods);
             monster.Mods = ApplyAmounts(baseMods, combined, WildwoodSource);
             monster.RebuildStats();
-            double walkSpeed = monster.Effects.MovementSpeed(variety.MovementSpeed)
+            double modsSpeed = monster.Mods.Effects.MovementSpeed(variety.MovementSpeed)
                 * MonsterSpeedRoll.Factor(monster.SpeedRoll) * monster.Movement.SpeedFactor;
-            monster.Walk.SetSpeed(walkSpeed, now);
+            if (monster.Ailments.WalkFactor <= 0) monster.WalkSpeedAtZeroFactor = modsSpeed;
+            else monster.Walk.SetSpeed(modsSpeed * monster.Ailments.WalkFactor, now);
             Show(player, id, monster);
             PublishLivingMonsterStats(player, id, monster, variety, monster.Mods);
             empowered++;
@@ -223,7 +224,8 @@ public static class MapWisps
     {
         int baseLife = Monsters.BaseLife(variety, monster.Level) ?? 100;
         var client = new List<(uint Key, int Value)>();
-        foreach (var stat in MonsterModClientStats(mods.Effects, monster.MaxLife, baseLife)) client.Add(stat);
+        foreach (var stat in MonsterModClientStats(WithBerserking(monster, mods.Effects), monster.MaxLife,
+            baseLife)) client.Add(stat);
         if (client.Count == 0) return;
         if (player.Instance?.World.MonsterOrigins.TryGetValue(id, out var origin) == true)
         {
@@ -251,6 +253,15 @@ public static class MapWisps
 
     public static MonsterModSet Apply(Player player, MonsterCatalog.Variety variety, MonsterModSet mods, int pack, int x, int y,
         MonsterModSet? revivedFrom = null) => ApplyForSpawn(player, variety, mods, pack, x, y, revivedFrom, null);
+
+    internal static bool MayApplyForSpawn(Player player, MonsterModSet? revivedFrom, int? cellWisps)
+    {
+        if (Kinds.Count != 3) return false;
+        if ((cellWisps ?? MapModsOf(player)?.Get(CountStat) ?? 0) > 0) return true;
+        if (DispersedFor(player.Instance) is { Length: >= 3 } d && (d[0] > 0 || d[1] > 0 || d[2] > 0)) return true;
+        return revivedFrom?.AppliedSources.Contains(Content, StringComparer.Ordinal) == true
+            || revivedFrom?.AppliedSources.Contains(WildwoodSource, StringComparer.Ordinal) == true;
+    }
 
     internal static MonsterModSet ApplyForSpawn(Player player, MonsterCatalog.Variety variety, MonsterModSet mods,
         int pack, int x, int y, MonsterModSet? revivedFrom, int? cellWisps)
@@ -352,13 +363,21 @@ public static class MapWisps
         };
     }
 
+    const ushort FirstWispTag = 618;
+
+    static bool IsWispTag(ushort tag) => tag is >= FirstWispTag and < FirstWispTag + 3;
+
     public static void Show(Player player, uint id, SpawnedMonster monster)
     {
-        if (monster.NoRewards) return;
+        if (monster.Dead || monster.Life == 0 || monster.NoRewards) return;
         for (int i = 0; i < Kinds.Count; i++)
             if (monster.Mods.Effects[Kinds[i].Amount] > 0)
-                player.Area.Buffs.Set(id, new(Kinds[i].Row, id, Visual: Kinds[i].Visual, Tag: (ushort)(618 + i)));
+                player.Area.Buffs.Set(
+                    id, new(Kinds[i].Row, id, Visual: Kinds[i].Visual, Tag: (ushort)(FirstWispTag + i)));
     }
+
+    public static void Clear(GameArea area, uint monsterId) =>
+        area.Buffs.ClearWhere(monsterId, b => b.Source == monsterId && IsWispTag(b.Tag));
 
     public static void Drops(DropRoll roll)
     {

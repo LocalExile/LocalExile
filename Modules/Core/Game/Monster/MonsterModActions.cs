@@ -193,7 +193,8 @@ public static partial class Game
         if (!TryGetMonsterSkillId(monster, effect, out _))
             return false;
 
-        double duration = durationSeconds ?? ResolveKitDuration(monster, effect) ?? monster.Attack?.Seconds ?? 1.0;
+        double duration = durationSeconds ?? ((ResolveKitAttack(monster, effect) ?? monster.Attack) is { } native
+            ? MonsterBuffedSkillSeconds(monster, native, native.Seconds) : 1.0);
         if (!double.IsFinite(duration) || duration <= 0) duration = 1.0;
         duration = Math.Clamp(duration, 0.1, 30.0);
 
@@ -215,7 +216,7 @@ public static partial class Game
             monster.QueuedActionGeneration = monster.ActionGeneration;
             monster.MeleeClock = null;
             monster.LastTarget = null;
-            var here = monster.Walk.Position(sendNow);
+            var here = GroundedMonsterCell(monster, monster.Walk.Position(sendNow));
             bool wasMoving = monster.Walk.Moving(now) || monster.Walk.Moving(sendNow)
                 || monster.Walk.Destination != here || monster.ClientActionWalkStop is not null;
             monster.Walk.Cancel(now);
@@ -270,7 +271,7 @@ public static partial class Game
             monster.MeleeClock = null;
             monster.ClientActionWalkStop = null;
             monster.LastTarget = null;
-            monster.Walk.Cancel(now);
+            if (!monster.Walk.OnFrames(now)) InterruptMonsterWalk(monster, now);
             monster.FlinchUntil = until;
             var packet = TakeHitPacket(viewer, monsterId, monster, monster.FlinchUntil, now);
             if (monster.FlinchUntil > monster.BusyUntil) monster.BusyUntil = monster.FlinchUntil;
@@ -466,12 +467,12 @@ public static partial class Game
         return true;
     }
 
-    static double? ResolveKitDuration(SpawnedMonster monster, int effect)
+    static MonsterAttack? ResolveKitAttack(SpawnedMonster monster, int effect)
     {
         var kit = monster.Kit;
         for (int i = 0; i < kit.Count; i++)
             if (kit[i].Effect == effect)
-                return kit[i].Attack.Seconds;
+                return kit[i].Attack;
         return null;
     }
 }

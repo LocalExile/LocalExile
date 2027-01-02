@@ -34,6 +34,7 @@ Nothing yet.
   Gem XP receives the configured Ruthless multiplier.
   Ruthless availability excludes the 13 original movement gems, Venom Gyre and Item Rarity Support.
   Drops, vendor stock and runtime use enforce those exclusions; Quickstep remains permitted.
+  Twilight Strand Hillock drops Quickstep in Ruthless instead of the ordinary starter kit.
   An alternate Frostblink hardmode row does not make that unavailable gem playable.
   Automated mode catalog, acquisition and runtime checks pass.
   Ruthless Nessa, Siosa and unavailable-gem cases have automated coverage.
@@ -51,7 +52,8 @@ Nothing yet.
   monster meets, unlevelled and without a rarity roll (`ItemDrops`, `GemSources.DropPool`,
   [15](../docs/protocol/15-progression.md) §3).
   The pool is the quest reward gems, the starting gems and the drop-only exceptional supports; the data's Graft,
-  item-granted/legacy (Envy, Death Aura, Quickstep) and placeholder ("...") rows never drop.
+  item-granted/legacy (Envy, Death Aura, Quickstep) and placeholder ("...") rows never drop from the random pool
+  (Twilight Strand Hillock drops Quickstep in Ruthless).
   The rate is our own until the game's drop pools are known.
   Live: rare monsters dropped normal skill and support gems. The first attempt used the data's ShopTag gems, which
   include the item-granted/legacy rows, so the pool was narrowed to the quest/starting/exceptional sets.
@@ -109,8 +111,8 @@ Nothing yet.
   for gems in their source item, independently of links; automated tests cover their addition and removal.
   Ruthless counts released uses. Cascade waves, Arrow Nova order and support DoT conditions need native checks.
   Trinity and Unholy Trinity keep separate timed counters for eligible owner hits, scaling hits, resistance
-  penetration and damaging ailments from the lowest counter ([25](../docs/protocol/25-gem-supports.md)); each
-  counter's buff carries its amount, which fills the Resonance ring.
+  penetration and damaging ailments from the lowest counter ([25](../docs/protocol/25-gem-supports.md)).
+  Hits read the exact counters. The Resonance ring and lowest-counter stat update in steps of five.
   Local socketed level/quality bonuses apply to physical gems, including support gems, without raising requirements.
   Cast when Damage Taken checks its level cap against an equipment-granted skill's level; Varunastra fits one-hand
   melee skill and support restrictions.
@@ -197,9 +199,10 @@ Nothing yet.
   Special execution mechanics remain incomplete; see [25](../docs/protocol/25-gem-supports.md).
 
 - **Imbued supports.** A skill gem's imbued support (`items.support_gem_index`) is saved with the gem, shown on it by
-  the client, and supports only that gem as if linked, at level 1 (ESTIMATED: Path of Building writes 3.28 imbues so),
-  both effects of a two-effect row (Hextouch, Cast on/while triggers). One imbued gem per item. 3.29 has no way to
-  imbue, so new imbues come only from imports or mods.
+  the client, and supports that gem, the other skills linked to it in the item and a skill the item grants, as in 3.28,
+  at level 1 (estimated from Path of Building's 3.28 imbues). Rows with two support effects keep both (e.g. Hextouch).
+  A host restored with multiple imbued gems uses only the one in the lowest socket. Hybrid supports that grant an
+  active skill (e.g. Impending Doom or Shockwave) are ignored when imbued. 3.29 imbues come from imports or mods.
 
 - **Culling Strike.** Melee, area and projectile hits cull at 10% Life; the target-state conditions (burning, frozen,
   cursed, marked, poacher's-marked and under 10% Life) cull too, flat Life and Mana on cull are granted, Cull the Weak

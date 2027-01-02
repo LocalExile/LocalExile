@@ -14,6 +14,7 @@ public static class HideoutCatalog
     public static void LoadGameData()
     {
         DoodadTypeIndex = DoodadTypes();
+        LoadFixedGroupsAndNpcs();
         Devices = LoadDevices();
         Spawns = LoadPortalSpawns();
         CollisionRadii = LoadCollisionRadii();
@@ -116,7 +117,13 @@ public static class HideoutCatalog
         [.. hideouts.Select(h => h.Row).Where(row => row is >= 0 and <= 255).Distinct().Order().Select(row => (byte)row)];
 
     /// <summary>The hideout whose area this is, or null.</summary>
-    public static Hideout? ByArea(ushort areaHash16) => Hideouts.FirstOrDefault(h => h.AreaHash16 == areaHash16);
+    public static Hideout? ByArea(ushort areaHash16)
+    {
+        var hideouts = Hideouts;
+        for (int i = 0; i < hideouts.Count; i++)
+            if (hideouts[i].AreaHash16 == areaHash16) return hideouts[i];
+        return null;
+    }
 
     /// <summary>The hideout whose area Id this is, or null (no fallback to <see cref="Default"/>).</summary>
     public static Hideout? ByAreaId(string? areaId) =>
@@ -146,9 +153,16 @@ public static class HideoutCatalog
     public static bool IsPlaced(Doodad d) => d.Type is { } type && IsMapDevice(type)
         && !d.Name.StartsWith("deco:", StringComparison.Ordinal);
 
-    /// <summary>A map device type: the templates' own (…MappingDevice) and the Decorations panel's variants, which replace it.</summary>
+    const string DivinePlinthMapDeviceType =
+        "Metadata/Terrain/Hideouts/Divine/Tiles/DivineMapDevice/Divive_Plinth_Map_Device";
+
+    /// <summary>A map device type: the templates' own (…MappingDevice), the Decorations panel's variants, and every
+    /// type in <c>FixedHideoutDoodadTypes</c> <c>"MapDevice"</c> (including row 1812).</summary>
     public static bool IsMapDevice(string type) => type.EndsWith("MappingDevice", StringComparison.Ordinal)
-        || type.Contains("/MapDeviceVariants/", StringComparison.Ordinal) || type.StartsWith("Metadata/MapDevices/", StringComparison.Ordinal);
+        || type.Contains("/MapDeviceVariants/", StringComparison.Ordinal)
+        || type.StartsWith("Metadata/MapDevices/", StringComparison.Ordinal)
+        || type == DivinePlinthMapDeviceType
+        || MapDeviceTypes.Contains(type);
 
     // Our own cells for some doodads, replacing the decoration's: (hideout area, doodad name) → cell. The Lush Hideout's
     // map device stands far out at (449, 460) in its decoration; the user picked (257, 283), near the waypoint (2026-10-20).
@@ -160,6 +174,61 @@ public static class HideoutCatalog
     /// <summary>Looks up a decoration by MtxTypeGameSpecific HASH32 (from HideoutDoodads).</summary>
     public static (string? Type, string[]? Models)? DoodadByHash(uint hash) =>
         DoodadTypeIndex.TryGetValue(hash, out var entry) ? entry : null;
+
+    /// <summary>Variation count for a <c>HideoutDoodads</c> hash: <c>__col10</c> override (client row <c>+0x5c</c>)
+    /// when positive, otherwise <c>Variation_AOFiles.Length</c>, clamped to at least 1.</summary>
+    public static int VariationCount(uint hash)
+    {
+        int overrideCount = DoodadVariationOverrides.GetValueOrDefault(hash);
+        if (overrideCount > 0) return overrideCount;
+        int models = DoodadTypeIndex.TryGetValue(hash, out var entry) ? (entry.Models?.Length ?? 0) : 0;
+        return Math.Max(1, models);
+    }
+
+    /// <summary>Clamps <paramref name="variation"/> to <c>[0, VariationCount(hash) - 1]</c>, wrapping invalid values
+    /// to 0.</summary>
+    public static byte ClampVariation(uint hash, byte variation) =>
+        variation < VariationCount(hash) ? variation : (byte)0;
+
+    /// <summary>Returns the clamped model path from <c>Variation_AOFiles</c> for <paramref name="hash"/> and
+    /// <paramref name="variation"/>, or null when the row has no models.</summary>
+    public static string? ModelForVariation(uint hash, int variation)
+    {
+        if (!DoodadTypeIndex.TryGetValue(hash, out var entry) || entry.Models is not { Length: > 0 } models)
+            return null;
+        int clamped = variation >= 0 && variation <= byte.MaxValue ? ClampVariation(hash, (byte)variation) : 0;
+        return models[Math.Clamp(clamped, 0, models.Length - 1)];
+    }
+
+    /// <summary>0-based index of <c>"HideoutDoodad"</c> in <see cref="TypeOf"/>'s components, or -1 if
+    /// absent.</summary>
+    public static int HideoutDoodadComponentIndex(string? type)
+    {
+        if (type is null || TypeOf(type) is not var (components, _)) return -1;
+        for (int i = 0; i < components.Count; i++)
+            if (components[i] == "HideoutDoodad") return i;
+        return -1;
+    }
+
+    /// <summary>Returns the <c>FixedHideoutDoodadTypes</c> group and whether <paramref name="hash"/> is its base
+    /// row.</summary>
+    public static (string GroupId, bool IsBase)? FixedGroupByHash(uint hash) =>
+        FixedGroupsByHash.TryGetValue(hash, out var info) ? info : null;
+
+    /// <summary>Returns the <c>MtxTypeGameSpecific.HASH32</c> of a <c>FixedHideoutDoodadTypes</c> group's base
+    /// row.</summary>
+    public static uint? FixedBaseHash(string groupId) =>
+        FixedBaseHashes.TryGetValue(groupId, out uint hash) ? hash : null;
+
+    /// <summary>Maps an <c>InheritsFrom</c> metadata path to its <c>MtxTypeGameSpecific.HASH32</c> (preferring base
+    /// rows from <c>FixedHideoutDoodadTypes</c>, then <c>HideoutDoodads</c>).</summary>
+    public static uint? DoodadHashByType(string type) =>
+        DoodadHashesByType.TryGetValue(type, out uint hash) ? hash : null;
+
+    /// <summary>Returns the canonical hideout NPC ID for any <c>HideoutDoodads</c> hash referenced by
+    /// <c>HideoutNPCs</c> (or matching a known hideout NPC ID / <c>CadiroHideout</c>).</summary>
+    public static string? HideoutNpcIdByHash(uint hash) =>
+        HideoutNpcIdsByHash.TryGetValue(hash, out var npcId) ? npcId : null;
 
     /// <summary>A map device's separate button (the object a click on opens the device, e.g. the Eldritch Reaper's
     /// brazier), from MapDevices.dat: the row whose HideoutDoodads row is the device's names the button's MiscObjects row
@@ -371,12 +440,19 @@ public static class HideoutCatalog
     }
 
     static Dictionary<uint, int> DoodadRows = new();
+    static Dictionary<uint, int> DoodadVariationOverrides = new();
+    static Dictionary<uint, (string GroupId, bool IsBase)> FixedGroupsByHash = new();
+    static Dictionary<string, uint> FixedBaseHashes = new(StringComparer.Ordinal);
+    static Dictionary<string, uint> DoodadHashesByType = new(StringComparer.Ordinal);
+    static HashSet<string> MapDeviceTypes = new(StringComparer.Ordinal);
+    static Dictionary<uint, string> HideoutNpcIdsByHash = new();
 
     // MtxTypeGameSpecific HASH32 → (HideoutDoodads InheritsFrom, Variation_AOFiles).
     static Dictionary<uint, (string? Type, string[]? Models)> DoodadTypes()
     {
         var result = new Dictionary<uint, (string?, string[]?)>();
         DoodadRows = new();
+        DoodadVariationOverrides = new();
         if (!ClientTables.Has("MtxTypeGameSpecific") || !ClientTables.Has("HideoutDoodads")) return result;
         var hashOfRow = ClientTables.Table("MtxTypeGameSpecific").Select(r => r.UInt("HASH32")).ToList();
         foreach (var r in ClientTables.Table("HideoutDoodads"))
@@ -385,7 +461,84 @@ public static class HideoutCatalog
             uint hash = hashOfRow[row];
             result.TryAdd(hash, (r.Text("InheritsFrom"), r.Texts("Variation_AOFiles")));
             DoodadRows.TryAdd(hash, r.Index);
+            if (r.IntOrNull("__col10") is > 0 and int countOverride)
+                DoodadVariationOverrides.TryAdd(hash, countOverride);
         }
         return result;
+    }
+
+    static void LoadFixedGroupsAndNpcs()
+    {
+        FixedGroupsByHash = new();
+        FixedBaseHashes = new(StringComparer.Ordinal);
+        DoodadHashesByType = new(StringComparer.Ordinal);
+        MapDeviceTypes = new(StringComparer.Ordinal);
+        HideoutNpcIdsByHash = new();
+        if (!ClientTables.Has("MtxTypeGameSpecific") || !ClientTables.Has("HideoutDoodads")) return;
+        var hashOfRow = ClientTables.Table("MtxTypeGameSpecific").Select(r => r.UInt("HASH32")).ToList();
+        var doodads = ClientTables.Table("HideoutDoodads").ToList();
+        uint? HashOfDoodad(int row) => row >= 0 && row < doodads.Count
+            && doodads[row].IntOrNull("MtxTypeGameSpecific") is (>= 0 and int mtx) && mtx < hashOfRow.Count
+                ? hashOfRow[mtx] : null;
+
+        const string genericHideoutDoodadType = "Metadata/MiscellaneousObjects/HideoutDoodad";
+        if (ClientTables.Has("FixedHideoutDoodadTypes"))
+        {
+            foreach (var r in ClientTables.Table("FixedHideoutDoodadTypes"))
+            {
+                if (r.TextOrNull("Id") is not { Length: > 0 } groupId) continue;
+                int baseRow = r.IntOrNull("BaseTypeHideoutDoodadsKey") ?? -1;
+                if (baseRow >= 0 && HashOfDoodad(baseRow) is uint baseHash)
+                {
+                    FixedBaseHashes.TryAdd(groupId, baseHash);
+                    FixedGroupsByHash[baseHash] = (groupId, true);
+                    if (doodads[baseRow].TextOrNull("InheritsFrom") is { Length: > 0 } baseType
+                        && baseType != genericHideoutDoodadType)
+                        DoodadHashesByType.TryAdd(baseType, baseHash);
+                    if (groupId == "MapDevice"
+                        && doodads[baseRow].TextOrNull("InheritsFrom") is { Length: > 0 } baseDevType)
+                        MapDeviceTypes.Add(baseDevType);
+                }
+                foreach (int key in r.Ints("HideoutDoodadsKeys"))
+                {
+                    if (key < 0 || key >= doodads.Count) continue;
+                    if (groupId == "MapDevice" && doodads[key].TextOrNull("InheritsFrom") is { Length: > 0 } devType)
+                        MapDeviceTypes.Add(devType);
+                    if (HashOfDoodad(key) is uint hash)
+                    {
+                        if (key == baseRow) FixedGroupsByHash[hash] = (groupId, true);
+                        else FixedGroupsByHash.TryAdd(hash, (groupId, false));
+                    }
+                }
+            }
+        }
+
+        foreach (var r in doodads)
+        {
+            if (r.IntOrNull("MtxTypeGameSpecific") is not (>= 0 and int mtx) || mtx >= hashOfRow.Count) continue;
+            if (r.TextOrNull("InheritsFrom") is { Length: > 0 } type && type != genericHideoutDoodadType)
+                DoodadHashesByType.TryAdd(type, hashOfRow[mtx]);
+        }
+
+        var knownNpcIds = new HashSet<string>(StringComparer.Ordinal) { "Metadata/NPC/Epilogue/CadiroHideout" };
+        if (ClientTables.Has("HideoutNPCs") && ClientTables.Has("NPCs"))
+        {
+            var npcs = ClientTables.Table("NPCs").ToList();
+            foreach (var r in ClientTables.Table("HideoutNPCs"))
+            {
+                if (r.IntOrNull("Hideout_NPCsKey") is not (>= 0 and int npcRow) || npcRow >= npcs.Count) continue;
+                if (npcs[npcRow].TextOrNull("Id") is not { Length: > 0 } rawNpcId) continue;
+                string canonical = HideoutUnlockCatalog.CanonicalHideoutNpcId(rawNpcId);
+                knownNpcIds.Add(canonical);
+                if (r.IntOrNull("HideoutDoodadsKey") is int doodadRow && HashOfDoodad(doodadRow) is uint npcHash)
+                    HideoutNpcIdsByHash.TryAdd(npcHash, canonical);
+            }
+        }
+        foreach (var r in doodads)
+        {
+            if (r.TextOrNull("InheritsFrom") is not { Length: > 0 } type || !knownNpcIds.Contains(type)) continue;
+            if (r.IntOrNull("MtxTypeGameSpecific") is not (>= 0 and int mtx) || mtx >= hashOfRow.Count) continue;
+            HideoutNpcIdsByHash.TryAdd(hashOfRow[mtx], HideoutUnlockCatalog.CanonicalHideoutNpcId(type));
+        }
     }
 }

@@ -21,7 +21,7 @@ sealed class ChatChannels
     /// </summary>
     public (ushort Channel, bool Changed) Join(string character, ChatChannelKind kind, ushort requested, byte language = 0)
     {
-        var key = (character.ToUpperInvariant(), kind);
+        var key = (Saves.SaveNames.Key(character), kind);
         bool had = _chosen.TryGetValue(key, out var previous);
         ushort channel = requested is 0 or InstanceChat.AnyChannel ? (had ? previous.Channel : DefaultChannel) : requested;
         _chosen[key] = (channel, language);
@@ -37,7 +37,8 @@ sealed class ChatChannels
     {
         var current = new List<(ChatChannelKind, ushort, byte)>();
         foreach (var kind in (ChatChannelKind[])[ChatChannelKind.Global, ChatChannelKind.Trade])
-            if (_chosen.TryGetValue((character.ToUpperInvariant(), kind), out var c)) current.Add((kind, c.Channel, c.Language));
+            if (_chosen.TryGetValue((Saves.SaveNames.Key(character), kind), out var c))
+                current.Add((kind, c.Channel, c.Language));
         return current;
     }
 

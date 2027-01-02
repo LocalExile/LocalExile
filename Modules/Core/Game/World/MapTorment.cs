@@ -572,8 +572,11 @@ public static partial class MapTorment
     static void Apply(Player player, Area area, uint id, SpawnedMonster m, TormentCatalog.Spirit spirit, bool grip, double now)
     {
         var (mods, stats) = grip ? RollGrip(player, spirit, Random.Shared) : TormentCatalog.Roll(spirit.Touch, Random.Shared);
+        if (grip) LoseSoulsOnPossession(player.Area, id, m, now);
         var before = m.Effects;
+        var beforeMods = m.Mods.Effects;
         m.Mods = m.Mods with { Mods = [.. m.Mods.Mods, .. mods], Effects = m.Mods.Effects.Combine(stats) };
+        InvalidateRemnantAuraRoster(player.Area);
         Show(player, area, id, m, mark =>
         {
             // The buff is the shown touch's: a possession shows its possessor's, a touch the Deserter's once it touched.
@@ -585,11 +588,12 @@ public static partial class MapTorment
             foreach (uint stat in DropStatIds)
                 if (stats.GetValueOrDefault(stat) is int value and not 0) mark.DropStats[stat] = mark.DropStats.GetValueOrDefault(stat) + value;
         }, refresh: true);
-        QueueDerivedStats(player, area, id, m, before, now);
+        QueueDerivedStats(player, area, id, m, before, beforeMods, now);
         Console.WriteLine($"[torment] {(grip ? "possessed" : "touched")} 0x{id:x} {m.Variety?.Id} ({m.Rarity}) by {spirit.Variety}");
     }
 
-    static void QueueDerivedStats(Player player, Area area, uint id, SpawnedMonster monster, MonsterModEffects before, double appliedAt)
+    static void QueueDerivedStats(Player player, Area area, uint id, SpawnedMonster monster,
+        MonsterModEffects before, MonsterModEffects beforeMods, double appliedAt)
     {
         if (PendingDerivedStats.TryGetValue(monster, out _)) return;
         PendingDerivedStats.GetValue(monster, static _ => new object());
@@ -604,18 +608,23 @@ public static partial class MapTorment
             if (oldScale != newScale)
             {
                 uint oldMaximum = monster.MaxLife;
-                monster.MaxLife = RebuiltMonsterMaximum(baseline, before, after);
+                monster.MaxLife = RebuiltMonsterMaximum(baseline, before, after, monster.LifeConvertedToShield);
                 monster.Life = (uint)Math.Clamp(Math.Ceiling(monster.Life * (double)monster.MaxLife / Math.Max(1, oldMaximum)), 1, monster.MaxLife);
                 world.Life.Changed(id, InstanceProtocol.LifeReasonHit);
             }
-            if (after.MovementPct != before.MovementPct)
-                monster.Walk.SetSpeed(monster.Walk.Speed * (100.0 + after.MovementPct)
-                    / Math.Max(1, 100.0 + before.MovementPct), ReferenceEquals(player.Area, world) ? AreaTime(player) : appliedAt);
+            if (monster.Mods.Effects.MovementPct != beforeMods.MovementPct)
+            {
+                double now = ReferenceEquals(player.Area, world) ? AreaTime(player) : appliedAt;
+                monster.Walk.SetSpeed(monster.Walk.Speed * (100.0 + monster.Mods.Effects.MovementPct)
+                    / Math.Max(1, 100.0 + beforeMods.MovementPct), now);
+            }
             if (oldScale != newScale || after[Stat.MaximumLifePctToAddAsMaximumEnergyShield] != before[Stat.MaximumLifePctToAddAsMaximumEnergyShield]
                 || after[Stat.MaximumEnergyShieldPlusPct] != before[Stat.MaximumEnergyShieldPlusPct])
             {
                 long baseLife = monster.Variety is { } variety ? Monsters.BaseLife(variety, monster.Level) ?? (long)monster.MaxLife : monster.MaxLife;
-                uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife, monster.MaxLife, after);
+                uint maximum = ComputeMonsterMaxEnergyShield(monster.Variety, monster.Level, baseLife,
+                    monster.MaxLife, after,
+                    monster.LifeConvertedToShield);
                 SyncMonsterMaxEnergyShieldLocked(world, id, monster, maximum);
             }
             if (ReferenceEquals(player.Area, world) && (oldScale != newScale || after.MovementPct != before.MovementPct
@@ -649,6 +658,18 @@ public static partial class MapTorment
             (Stat.ActorScalePlusPct, effects.ActorScalePct),
         };
         if (m.Attack is { } a) client.AddRange(a.Stats());
+        // A Soul Eater's or a held-back Berserking monster's size goes through the area's stats alone:
+        // the mark's record is sent apart from them and again to a later viewer, so a size in it would
+        // replace the one the souls or Berserking growth gave.
+        if (global::Game.MonsterSoulEaterSize(m) is not null || m.Mods.HeldBack)
+        {
+            // Drive reaches Show in its own area and QueueDerivedStats guards with ReferenceEquals, so the
+            // monster is in player.Area there; RefreshMark's caller only checks the world is unchanged, taking the
+            // player as still being in the monster's area.
+            var world = player.Area;
+            world.Stats.Set(id, Stat.ActorScalePlusPct, global::Game.BerserkingScale(world, m, effects));
+            client.RemoveAll(c => c.Key == Stat.ActorScalePlusPct);
+        }
         // The record a client that comes later is created from (SyncInstanceMonsters).
         string? name = null;
         if (origin is not null)
@@ -851,7 +872,7 @@ public static partial class MapTorment
     internal static ItemDrops.Drop? VaalItem(Player player, int level, Random random)
     {
         var catalog = ItemsFor(player);
-        var gems = catalog.All.Where(t => t.Supported && t.Id.Contains("/SkillGemVaal", StringComparison.Ordinal)
+        var gems = catalog.All.Where(t => t.Supported && t.Id.Contains("/SkillGemVaal", StringComparison.Ordinal) && !ItemDrops.IsRetired(t.Id)
             && t.DropLevel <= level && catalog.Gem(t) is { Variants: [{ Creatable: true }, ..] }).ToArray();
         return gems.Length == 0 ? null : ModDrop(player, gems[random.Next(gems.Length)].Id, level);
     }
@@ -878,7 +899,8 @@ public static partial class MapTorment
             var cell = player.Layout.Near((at.X + Random.Shared.Next(-4, 5), at.Y + Random.Shared.Next(-4, 5)));
             var ground = new WorldItemObject(cell.X, cell.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"torment: {label} drops {drop.Type.Name}", justDropped: true);
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            await SendGroundItem(player, id, ground, $"torment: {label} drops {name}", justDropped: true);
         }
     }
 

@@ -64,6 +64,7 @@ public static partial class Game
                     || BossKits.IsDamageTakenTrigger(skills, effect) || skills.IsAura(effect)
                     || MonsterCandidateCues.IsPayloadOnly(variety, effect)
                     || MonsterCandidateCues.IsDisgustVomit(variety, effect)
+                    || MonsterCandidateCues.IsArcherRain(variety, effect)
                     // A mercenary's way out is no attack: a variety with nothing else has no combat effect here (-1), so the
                     // duel opponent's kit has to supply the swing (MercenaryEncounter.KitOf); nothing here falls back to a plain hit.
                     || BossKits.IsLeavePortal(skills, effect)) continue;
@@ -77,8 +78,9 @@ public static partial class Game
                     || id.Contains("Bond", StringComparison.Ordinal)
                     || id.Contains("Mark", StringComparison.Ordinal)
                     || id.Contains("Souls", StringComparison.Ordinal)
-                    // Corpse-utility spells deal no direct hit damage and require a corpse target the ordinary AI does
-                    // not supply (e.g. Stygian Revenant's RevenantReviveUndead, Avian Retch's BirdmanConsumeCorpse).
+                    // Corpse-utility spells deal no direct hit damage and need a corpse, so none is picked as the
+                    // attack
+                    // here (e.g. Avian Retch's BirdmanConsumeCorpse; MonsterKits adds the Revenants' Revive Undead).
                     || id.Contains("Revive", StringComparison.Ordinal)
                     || id.Contains("ConsumeCorpse", StringComparison.Ordinal)
                     || id.Contains("Emerge", StringComparison.Ordinal))) continue;

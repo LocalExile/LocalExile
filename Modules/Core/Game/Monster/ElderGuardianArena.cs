@@ -583,7 +583,7 @@ public static partial class Game
                 {
                     var viewer = ElderLivePlayer(instance, player);
                     if (viewer is not null) await SetWorldHidden(viewer, currentId, current, false);
-                    else current.WorldHidden = false;
+                    else SetWorldHiddenField(current, false);
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             }
@@ -786,7 +786,7 @@ public static partial class Game
                 if (guardian.WorldHidden)
                 {
                     if (live is not null) _ = SetWorldHidden(live, id, guardian, false);
-                    else guardian.WorldHidden = false;
+                    else SetWorldHiddenField(guardian, false);
                 }
                 ReleaseElderGuardianHold(guardian, live);
             }

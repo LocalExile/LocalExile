@@ -7,7 +7,7 @@ public static partial class Game
     public sealed partial class ProjectileSession
     {
         // A burst can roll charges thousands of times with the same equipped items. Re-read the
-        // immutable inventory snapshot for each event. Transforms, inactive requirements, formula
+        // immutable inventory snapshot for each event. Transforms, manifested weapons, inactive requirements, formula
         // hooks and unarmed passives can change independently of that snapshot.
         sealed record ChargeWeapon(object Equipment, ItemCatalog Catalog, long Revision, object? Rules, WeaponProfile Profile);
         ChargeWeapon? chargeWeapon;
@@ -15,6 +15,7 @@ public static partial class Game
         internal WeaponProfile ChargeWeaponForHit()
         {
             if (Quantities.HasOverrides || GameEvents.ItemExtraMods.Any || CurrentEnergyBlade(Player) is not null
+                || DancingDervishManifested(Player)
                 || InactiveItems.GetValueOrDefault(CharacterName(Player)) is { Count: > 0 })
                 return WeaponProfileFor(Player);
             var items = ItemsOf(Player).EquipmentSnapshot();
@@ -32,6 +33,65 @@ public static partial class Game
         }
     }
 
+    // A transfer can invalidate the shooter's outbox after the stun cancelled the attack.
+    // The visit, displacement and recovery still identify that stun even when the transfer
+    // invalidates incoming attacks again. Do not keep a departed session alive for it.
+    internal sealed class TravelFlinch(MonsterSkills.TravelMotion motion, int generation, double until,
+        float seconds, ProjectileSession session)
+    {
+        readonly SpawnedMonster.AreaBinding binding = motion.Binding;
+        readonly WeakReference<ProjectileSession> shooter = new(session);
+        public GameArea Area => binding.Area;
+
+        // A replacement may have started and ended between two sweeps. Once either
+        // consumer rejects this recovery, the other cannot resurrect it.
+        public bool Current(SpawnedMonster? m)
+        {
+            if (!ReferenceEquals(motion.PendingFlinch, this)) return false;
+            if (m is not null && ReferenceEquals(m.Binding, binding) && !m.Dead && m.Life > 0
+                && m.ActorActionGeneration == generation && m.FlinchUntil == until && !motion.NewerAction
+                && m.Walk.DisplacementHistoryOwner == motion.Action) return true;
+            motion.RetireFlinch();
+            return false;
+        }
+
+        public byte[]? Present(Player viewer, SpawnedMonster m)
+        {
+            if (!Current(m)) return null;
+            motion.RetireFlinch();
+            var packet = ProjectileTakeHit(viewer, binding.Id, m, until, seconds);
+            return m.WorldHidden ? null : packet;
+        }
+
+        public bool Finish(Player viewer)
+        {
+            binding.Area.Monsters.TryGetValue(binding.Id, out var m);
+            if (!Current(m) || m is null) return true;
+            if (shooter.TryGetTarget(out var owner) && owner.Active) return false;
+            if (Present(viewer, m) is { } packet) binding.Area.Delta.Add(binding.Id, packet);
+            return true;
+        }
+    }
+
+    static readonly Store<GameArea, List<TravelFlinch>> PendingTravelFlinches = new();
+
+    // The first surviving viewer due for a frame can publish a lost TakeHit to the area.
+    static void FinishTravelFlinches(Player viewer)
+    {
+        if (!PendingTravelFlinches.TryGetValue(viewer.Area, out var pending) || !CurrentGameRules) return;
+        for (int i = pending.Count - 1; i >= 0; i--)
+            if (pending[i].Finish(viewer)) pending.RemoveAt(i);
+    }
+
+    static byte[] ProjectileTakeHit(Player player, uint id, SpawnedMonster target, double until, float stunSeconds)
+    {
+        StopForTakeHit(target, AreaTime(player));
+        if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame
+            && target.FlinchUntil == until)
+            target.FlinchUntil = LockstepRecoveryEnds(frame, stunSeconds);
+        return InstanceProtocol.ActorAnimation(id, stunSeconds, PlayerHitRecovery.TakeHitAnimation);
+    }
+
     public static void CommitBossStage(Player player, uint id, SpawnedMonster monster, double at)
     {
         var session = ProjectilesFor(player);
@@ -40,7 +100,12 @@ public static partial class Game
 
     // Called synchronously under XP -> combat lock. The outbox contains notifications of committed results.
     public static void CommitProjectileHit(ProjectileSession session, ProjectileDamage contact, SpawnedMonster target,
-        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun)
+        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun) =>
+        CommitProjectileHit(session, contact, target, hit, damage, shot, critical, stun, playerStats: null);
+
+    public static void CommitProjectileHit(ProjectileSession session, ProjectileDamage contact, SpawnedMonster target,
+        MonsterHit hit, int damage, ProjectileOffense shot, bool critical, StunHit stun,
+        IReadOnlyDictionary<uint, int>? playerStats)
     {
         var player = session.Player;
         double now = contact.At / (double)ProjectileRuntime.QuantaPerSecond;
@@ -59,18 +124,16 @@ public static partial class Game
         // Native Actor TakeHit recovery (0x1d1), as the melee path sends: a rig-only clip (0x1b2) leaves the client
         // monster walking while the server's estimate has stopped (11-skills.md "Hit reaction").
         // Built in the send gate, which places a lockstep client's recovery in its frames (TakeHitPacket).
+        var interrupted = MonsterSkills.TravelForFlinch(target)?.CaptureInterruption();
         if (HitReaction.TryFlinch(target, stun, now, random))
         {
             double until = target.FlinchUntil;
             float stunSeconds = MathF.Max(0.05f, (float)(until - now));
-            session.World(id, () =>
-            {
-                double gateNow = AreaTime(player);
-                if (target.Walk.OnFrames(gateNow)) target.Walk.Cancel(gateNow);
-                if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } frame && target.FlinchUntil == until)
-                    target.FlinchUntil = LockstepRecoveryEnds(frame, stunSeconds);
-                return InstanceProtocol.ActorAnimation(id, stunSeconds, PlayerHitRecovery.TakeHitAnimation);
-            }, GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Projectiles
+            var travel = interrupted?.Queue(until, stunSeconds, session);
+            if (travel is not null) PendingTravelFlinches.GetOrCreateValue(travel.Area).Add(travel);
+            session.World(id, () => travel is null
+                ? ProjectileTakeHit(player, id, target, until, stunSeconds) : travel.Present(player, target),
+                GameServer.Core.Diagnostics.ServerTrace.Combat || GameServer.Core.Diagnostics.ServerTrace.Projectiles
                 ? $"0x01d1 monster 0x{id:x} TakeHit recovery {stunSeconds:0.000} s (projectile {shot.Label})" : null);
         }
         // The life update follows its hit message in the attacker's turn (HitOrder); one with no hit message stays.
@@ -134,18 +197,19 @@ public static partial class Game
         var charges = ChargesOf(player);
         if (charges.Pending)
         {
-            var final = CharacterPlayerStats(player);
+            var final = playerStats ?? CharacterPlayerStats(player);
             int Get(uint key) => final.GetValueOrDefault(key);
-            charges.Observe(Get);
-            var step = charges.Step(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
-                player.Walk.Moving(now), InTown(player), random);
+            charges.Observe(final, PlayerStatVersion(player, final));
+            var step = charges.StepWithActiveRules(now, Get, session.ChargeWeaponForHit, player.PlayerLife > 0,
+                player.Walk.Moving(now), InTown(player), random, mineDetonatedRecently: false, channelling: false,
+                activeRules: PlayerActiveEffectRulesOf(player));
             foreach (string line in step.Log) Console.WriteLine($"[gateway] {player.Connection.Remote} {line} (projectile hit)");
             ChargeSideEffectsLocked(player, charges, now);
-            if (ChargePresentationPending(charges)) session.PresentCharges();
+            if (ChargePresentationPending(charges)) session.QueueChargePresentation();
             if (step.CountsChanged)
             {
                 player.Pools = PoolsFor(player, player.Pools.Level); player.ApplyMovementSpeed();
-                session.Enqueue(() => SendChargeStats(player, "projectile hit"));
+                session.QueueChargeStats("projectile hit");
             }
         }
     }
@@ -201,6 +265,7 @@ public static partial class Game
     {
         var player = session.Player;
         using var statScope = new PlayerStatScope(player);
+        var recipients = GameEvents.TakeKillRecipients(player, monster);
         BeginPortTransition(player, id, monster);
         bool sharedWorldMonster = player.Instance?.World.MonsterOrigins.ContainsKey(id) == true;
         if (player.Area.Owned) player.Area.Delta.DiscardActions(id);
@@ -261,30 +326,44 @@ public static partial class Game
             var shatterArea = player.Area;
             var shatterInstance = player.Instance;
             int shatterEpoch = player.ProjectileEpoch;
-            session.Enqueue(() => SendShatter(player, id, monster, position, shatterArea, shatterInstance, shatterEpoch));
+            // SendShatter picks a viewer still in the area; the killer's queue would drop it before it could.
+            StartPastDeparture(() =>
+                SendShatter(player, id, monster, position, shatterArea, shatterInstance, shatterEpoch));
         }
         // Hit-kill corpse destruction (Axe Mastery, Kitava's Feast, Unhinged, Pyre, Cremator): remove the corpse before
         // death skills (e.g. Porcupine spines), corpse consumption, or targeting can observe it.
         bool corpseDestroyed = !shattered && destroyCorpse && DestroyHitKillCorpseLocked(player, id, monster);
         if (corpseDestroyed)
-            session.Enqueue(async () =>
+        {
+            // Art and 0x02bd removal must reach a player still here when the killer has left (#2771): re-select
+            // a viewer still in the area the way DeathBursts does.
+            var corpseArea = player.Area;
+            var corpseInstance = player.Instance;
+            StartPastDeparture(async () =>
             {
-                await SendDestroyedCorpseArt(player, position);
-                await SendWorldRemoval(player, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
+                if (!CurrentGameRules) return;
+                bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, corpseArea);
+                if (DeathBursts.Actor(player, corpseInstance?.PlayersExcept(player.Id) ?? [], Here) is { } artActor)
+                    await SendDestroyedCorpseArt(artActor, position);
+                await RemoveThroughPlayersHere(player, corpseArea, corpseInstance, id,
+                    $"0x02bd corpse 0x{id:x} ({monster.Label}) destroyed on hit kill");
             });
+        }
         // Devour consumes the killing blow's corpse: its object leaves before the kill's loot and quest work.
         bool devoured = !corpseDestroyed
             && ConsumeDevouredCorpseLocked(player, id, monster, now, playerConsumes: !IsTotemKill(monster));
         if (devoured)
-            session.Enqueue(() => SendWorldRemoval(player, id,
-                $"0x02bd corpse 0x{id:x} ({monster.Label}) devoured by the supported skill"));
+            RemoveCorpsePastDeparture(player, id,
+                $"0x02bd corpse 0x{id:x} ({monster.Label}) devoured by the supported skill");
         else if (!corpseDestroyed && ConsumeVoidSphereCorpseLocked(player, id, monster, now))
-            session.WorldRecords(id, () => [InstanceProtocol.RemoveObject(id)], remove: true);
+            RemoveCorpsePastDeparture(player, id, $"0x01a8+0x02bd corpse 0x{id:x} consumed by Void Sphere",
+                destroy: true);
         // The mods (Program.Mods.cs) as in MonsterKilled: their modifiers here, inside the commit; the kill after it.
         var killer = PlayerOf(player);
-        var modMonster = ModMonster(monster, position);
+        var modMonster = DescribeMonster(monster, position, recipients);
         var partyShares = PartyExperienceShares(player, position);
-        ShareKillCore(player, id, monster, variety, position, partyShares, now, gravebindRecipient, sharedWorldMonster);
+        ShareKillCore(player, id, monster, variety, position, partyShares, now, gravebindRecipient,
+            sharedWorldMonster, modMonster);
         if (personalKill)
         {
             WitchbaneOnKill(player, monster, now);
@@ -305,7 +384,8 @@ public static partial class Game
             var killSkill = skillStats ?? TakeAcceptedKillSkill(player);
             var killEvent = ChargesOnKillEvent(player, monster, killSkill);
             if (RecoverOnKill(player, monster, tinctureKill) is int deathEpoch)
-                session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch));
+                session.EnqueueLater(() => PlayerDiedAtEpoch(player, "death from life lost on kill", deathEpoch,
+                    cause: DeathCause.LifeLostOnKill));
             else if (player.PlayerLife > 0)
             {
                 if (killEvent is not null) GainAfterKillRecovery(player, killEvent);
@@ -326,10 +406,16 @@ public static partial class Game
         MinionSoulEaterSoulLocked(player, monster, position, now);
         MonsterKits.GrantKinDeathChargesLocked(player.Area, id, monster, now, player);
         session.EnqueueLater(() => MonsterKits.ExecuteDeathSkills(player, id, monster, position));
-        bool firstBossKill = HasUnsetKillQuestFlag(player, variety.Id);
+        bool firstBossKill = AnyFirstKill(player, variety.Id);
+        // Queued on the player as a minion kill's flags are: a session item would be lost if an area change started
+        // before it ran and then failed.
         if (CommitQuestFlags(player, QuestFlagsOnKill(player, variety.Id)) is { } quest)
-            session.EnqueueLater(() => PublishQuestFlags(player, quest));
-        var kill = new KillContext(player, monster, variety.Id, position) { PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind };
+            QueueKillQuestFlagsLocked(player, quest);
+        var kill = new KillContext(player, monster, variety.Id, position)
+        {
+            PlayerKill = playerKill, CreditedByGravebind = creditedByGravebind,
+            RecipientsAtDeath = recipients,
+        };
         if (gravebindRecipient is null)
         {
             foreach (var run in GameEvents.Kill.For(player)) run(kill);
@@ -365,12 +451,15 @@ public static partial class Game
                 session.Enqueue(async () => { await SynchronizeAccountLevel(player); });
             }
         }
-        if (MonsterGrantsKillFlaskCharges(monster))
+        int speciesFlaskPct = SpeciesFlaskChargesPct(player, monster);
+        if (MonsterGrantsKillFlaskCharges(monster, speciesFlaskPct))
         {
             int flaskChargesPct = ActorScale.Saturate((long)(tinctureKill?.FlaskChargesPct ?? 0)
                 + BleedingKillFlaskChargesPct(player, monster.BleedSourcesAtDeath?.Contains(player.Id) == true));
             double? killGain = null;
-            CommitProjectileFlaskGain(session, (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct),
+            CommitProjectileFlaskGain(session,
+                (_, _) => killGain ??= ScaledKillFlaskCharges(player, monster.Rarity, flaskChargesPct,
+                null, speciesFlaskPct),
                 MarkedKillFlaskGain(player, monster));
         }
         // The map overlay's "X monsters remain" (S→C 0x1a0): coalesced once per batch instead of once per kill.
@@ -411,25 +500,8 @@ public static partial class Game
         session.Create(id, () => GroundItemPresentation(session.Player, id, justDropped: true, expected: ground, includeWake: false),
             wake: true);
 
-    sealed class FlaskLocalEntry(ModCatalog mods, IReadOnlyDictionary<uint, int> local)
-    {
-        public readonly ModCatalog Mods = mods;
-        public readonly IReadOnlyDictionary<uint, int> Local = local;
-    }
-
-    static readonly IReadOnlyDictionary<uint, int> EmptyFlaskLocalStats = new Dictionary<uint, int>();
-    static readonly System.Runtime.CompilerServices.ConditionalWeakTable<IReadOnlyList<ItemMod>, FlaskLocalEntry> FlaskLocalCache = new();
-
-    static IReadOnlyDictionary<uint, int> FlaskLocalStats(Player player, Item item)
-    {
-        if (item.Mods is not { Count: > 0 } itemMods) return EmptyFlaskLocalStats;
-        var catalog = ItemsFor(player).Mods;
-        if (FlaskLocalCache.TryGetValue(itemMods, out var cached) && ReferenceEquals(cached.Mods, catalog))
-            return cached.Local;
-        var local = ItemModStats.Local(item, catalog);
-        FlaskLocalCache.AddOrUpdate(itemMods, new(catalog, local));
-        return local;
-    }
+    static IReadOnlyDictionary<uint, int> FlaskLocalStats(Player player, Item item) =>
+        ItemModStats.LocalReadOnly(item, ItemsFor(player).Mods);
 
     public static void CommitProjectileFlaskGain(ProjectileSession session,
         Func<InventoryItem, IReadOnlyDictionary<uint, int>, double> gain) => CommitProjectileFlaskGain(session, gain, 0);
@@ -441,41 +513,60 @@ public static partial class Game
         if (HardcoreProgressBlocked(player)) return;
         var items = ItemsOf(player);
         var catalog = ItemsFor(player);
-        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain)>? gaining = null;
-        foreach (var flask in items.Items(PlayerInventories.Flask))
+        IReadOnlyDictionary<uint, int>? stats = null;
+        List<(InventoryItem Flask, IReadOnlyDictionary<uint, int> Local, Flasks.Flask Charges, double Gain,
+            bool AlreadyFull)>? gaining = null;
+        var flasks = Flasks.OrderedBar(items);
+        for (int i = 0; i < flasks.Count; i++)
         {
-            if (catalog.ByHash(flask.Item.TypeHash) is not { } type || catalog.FlaskChargesOf(type) is not { } basis) continue;
+            var flask = flasks[i];
+            if (catalog.ByHash(flask.Item.TypeHash) is not { } type
+                || catalog.FlaskChargesOf(type) is not { } basis) continue;
             var local = FlaskLocalStats(player, flask.Item);
             var charges = FlaskCharges.Of(basis, local);
-            if (flask.Item.Charges >= charges.MaxCharges) continue;
+            bool alreadyFull = flask.Item.Charges >= charges.MaxCharges;
+            if (alreadyFull && !ShouldTriggerFullFlask(player, flask, local, ref stats)) continue;
             double amount = gain(flask, local);
-            if (amount > 0) (gaining ??= []).Add((flask, local, charges, amount));
+            if (amount > 0) (gaining ??= []).Add((flask, local, charges, amount, alreadyFull));
         }
         if (gaining is null) return;
         int areaIncrease = ActorScale.Saturate((long)MapFlaskChargeGain(player) + killIncrease);
-        var stats = PlayerStatValues(player);
-        int Get(uint key) => stats.GetValueOrDefault(key);
-        var changed = new List<InventoryItem>(gaining.Count);
-        foreach (var (flask, local, charges, amount) in gaining)
+        var resolved = stats ??= PlayerStatValues(player);
+        int Get(uint key) => resolved.GetValueOrDefault(key);
+        List<InventoryItem>? changed = null;
+        foreach (var (flask, local, charges, amount, alreadyFull) in gaining)
         {
-            if (!CanGainFlaskCharges(player, flask, local, stats)) continue;
-            int whole = player.FlaskChargeCarry.Take(flask.Id, amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease));
-            if (whole > 0 && items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, value => Flasks.Gain(value, charges, whole)) is { } item)
+            if (!CanGainFlaskCharges(player, flask, local, resolved)) continue;
+            double scaled = amount * FlaskGainMultiplier(player, flask.Id, local, Get, areaIncrease);
+            if (!double.IsFinite(scaled) || scaled <= 0) continue;
+            if (alreadyFull)
             {
-                if (item.Item.Charges >= charges.MaxCharges) player.FlaskChargeCarry.ClearPartial(item.Id);
-                changed.Add(item);
+                QueueFlaskTrigger(player, FlaskEnchantments.Trigger.Full, flask.Id, flask.X);
+                continue;
+            }
+            int whole = player.FlaskChargeCarry.Take(flask.Id, scaled);
+            if (whole > 0 && items.ChangeUnsaved(
+                PlayerInventories.Flask, flask.Id, value => Flasks.Gain(value, charges, whole)) is { } item)
+            {
+                if (item.Item.Charges >= charges.MaxCharges)
+                {
+                    player.FlaskChargeCarry.ClearPartial(item.Id);
+                    QueueFullFlaskIfMatching(player, item, local, ref stats);
+                }
+                (changed ??= new List<InventoryItem>(gaining.Count)).Add(item);
             }
         }
-        session.FlaskBarChanged(changed);
+        if (changed is not null) session.FlaskBarChanged(changed);
     }
 
     public static void CommitProjectileCritFlasks(ProjectileSession session, double at, Random random)
     {
         var player = session.Player;
         if (!player.FlaskChargeCarry.CritReady(at)) return;
-        var bar = CritFlaskBar(player);
-        if (bar.All(f => f.Full)) return;
-        var stats = PlayerStatValues(player);
+        IReadOnlyDictionary<uint, int>? stats = null;
+        var bar = CritFlaskBar(player, ref stats);
+        if (bar.TrueForAll(static f => f.Full && !f.TriggerFull)) return;
+        stats ??= PlayerStatValues(player);
         bool precision = AffectingAuras(player).Any(a => a.EffectId == "Precision");
         var gains = FlaskCharges.OnCrit(bar, PlayerFlaskCritSources(player, stats, precision), player.FlaskChargeCarry, at, random.Next);
         if (gains.Count > 0) CommitProjectileFlaskGain(session, (f, _) => gains.GetValueOrDefault(f.Id));

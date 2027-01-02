@@ -187,7 +187,8 @@ static class TempleRewards
         }
         if (!opened) state.Closed[id] = cache;
         if (cache.Kind == "Door") BlockDoor(player, id, at, opened);
-        else if (info.Blocking) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest);
+        else if (info.Blocking) player.SetObjectBlocker(id, at.X, at.Y, info.Size, info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(info.Type));
     }
 
     static void BlockDoor(Player player, uint id, PlacedTileObject at, bool opened)
@@ -195,13 +196,12 @@ static class TempleRewards
         if (opened)
         {
             player.RemoveBlocker(id);
-            player.DoorBarriers.Remove(id);
-            player.SightDoorBarriers.Remove(id);
+            player.RemoveDoorBarrier(id);
         }
         else if (ServerLevels.ModelWalkCells(at.Model, at.X, at.Y, at.Rotation) is { Count: > 0 } cells)
         {
-            player.DoorBarriers[id] = cells;
-            player.SightDoorBarriers[id] = ServerLevels.ModelSightCells(at.Model, at.X, at.Y, at.Rotation);
+            player.SetDoorBarrier(id, cells,
+                ServerLevels.ModelSightCells(at.Model, at.X, at.Y, at.Rotation));
         }
         else player.SetBlocker(id, at.X, at.Y, 4);
         player.UpdateBarrier();

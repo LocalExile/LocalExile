@@ -34,7 +34,7 @@ jobs:
           days-before-issue-stale: 5
           days-before-issue-close: 9
           stale-issue-label: "stale"
-          exempt-issue-labels: "Planned,In progress,BLOCKED"
+          exempt-issue-labels: "Planned,In progress,BLOCKED,review-followup"
           stale-issue-message: >-
             This issue has had no activity for 5 days and has been marked stale.
             Does it still reproduce on current main? Leaving a comment removes the stale

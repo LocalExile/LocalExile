@@ -89,7 +89,8 @@ public static partial class Game
         int variation = StormCallVariation(player, skillId, gem.Effect, gem.Gem, SupportedSkill(player, skillId).Stats);
         bool TokenCurrent() => cooldownUse?.Current(player) ?? (actionToken is null || player.ActionCount == actionToken);
         double delay;
-        delay = sealDelay + castMs.Value / 1000.0 * (repeat + Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject));
+        delay = sealDelay + castMs.Value / 1000.0
+            * (repeat + Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject));
         await AreaDelay(player, Math.Max(0.05, delay));
         await WhilePaused(player);
         await PlaceStormCallMarker(player, skillId, gem, at, repeat, criticalRoll, sacrifice, damageMore, TokenCurrent,
@@ -340,8 +341,7 @@ public static partial class Game
         {
             if (marker.Use is not TotemStormCallUse { Loop: not null }) return;
             if (!Active) { RetireSkillEffectObject(marker.Object); return; }
-            Player.UntrackProjectileObject(marker.Object);
-            WorldRecords(marker.Object, () => [InstanceProtocol.RemoveObject(marker.Object)], remove: true);
+            RemoveTrackedObject(marker.Object);
         }
 
         void StrikeTotemStormCall(TotemState.Totem totem, StormCallMarkers.Marker marker, TotemStormCallUse use)
@@ -452,8 +452,7 @@ public static partial class Game
             if (Player.ProjectileEpoch != marker.Epoch) return;
             if (removeMarker && use.Loop is not null)
             {
-                Player.UntrackProjectileObject(marker.Object);
-                WorldRecords(marker.Object, () => [InstanceProtocol.RemoveObject(marker.Object)], remove: true);
+                RemoveTrackedObject(marker.Object);
             }
             if (Player.PlayerLife == 0 || !use.Current()) return;
             var device = use.Placement.Device;
@@ -463,7 +462,8 @@ public static partial class Game
             use.Placement.Apply(Player, marker.At, radius, ProjectileWorldTime(Player));
             if (SkillsFor(Player).EffectId(device.Effect) == "StormCallAltX")
                 PlaceStormCallBlood(marker.At, radius, device.Own,
-                    device.Offense?.Caster ?? TotemCasterStats(CharacterPlayerStats(Player)), use.Placement.DamageMore, device.Mine);
+                    device.Offense?.Caster ?? PlacedCasterStats(CharacterPlayerStats(Player)), use.Placement.DamageMore,
+                    device.Mine);
         }
 
         internal void PlaceStormCallBlood((int X, int Y) at, int radius, IReadOnlyDictionary<uint, int> own,
@@ -475,7 +475,8 @@ public static partial class Game
             double duration = SkillDurationModifiers.Seconds(Own(Stat.BaseSecondarySkillEffectDuration), Caster, Own,
                 SkillDurationModifiers.Kinds.Secondary);
             double increased = Get(Stat.DamagePlusPct) + Get(Stat.OnWeaponGlobalDamagePlusPct) + Get(Stat.PhysicalDamagePlusPct) + Get(Stat.AreaDamagePlusPct)
-                + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct);
+                + Get(Stat.DamageOverTimePlusPct) + Get(Stat.PhysicalDamageOverTimePlusPct)
+                + Get(Stat.DamageOverTimePlusPctWithSpells);
             if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
                 increased += DamageStats.SpellIncrease(s => ActorScale.Saturate(Get(s)));
             if (mine is { } isMine)
@@ -486,7 +487,8 @@ public static partial class Game
             if (Own(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
                 more *= PlayerHitDamage.SpellDamageMore(Caster, DamageTypeHistory.Physical);
             more *= LifetapDamageOverTimeMore(Player, ProjectileWorldTime(Player), Own);
-            double multiplier = Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)) / 100d);
+            double multiplier = Math.Max(0, 1 + (Get(Stat.DotMultiplierPlus) + Get(Stat.PhysicalDotMultiplierPlus)
+                + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
             double dps = Own(Stat.BasePhysicalDamageToDealPerMinute) / 60d
                 * Math.Max(0, 1 + increased / 100d) * more * multiplier
                 * Game.SupportedDotMore(DamageType.Physical, key => ActorScale.Saturate(Get(key)), lifetap: false);

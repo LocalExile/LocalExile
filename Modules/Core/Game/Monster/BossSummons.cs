@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using GameServer.Core.Projectiles;
 using System.Text.RegularExpressions;
 using static Game;
 
@@ -25,13 +26,13 @@ public static partial class BossSummons
         (.150, new(74.123f, 80.961f, 0)),
     ];
 
-    static readonly ConcurrentDictionary<(int Boss, int Effect), SkillCatalog.MonsterSummonInfo?> Cache = new();
+    static readonly ConcurrentDictionary<(int Boss, int Effect, long CooldownVersion), SkillCatalog.MonsterSummonInfo?> Cache = new();
 
     /// <summary>The summon for a boss's skill whose tables name no monster, or null for a skill that summons nothing
     /// (or nothing the server can create).</summary>
     public static SkillCatalog.MonsterSummonInfo? For(SkillCatalog catalog, MonsterCatalog.Variety boss, int effect)
     {
-        var info = Cache.GetOrAdd((boss.Row, effect), _ => Resolve(catalog, boss, effect));
+        var info = Cache.GetOrAdd((boss.Row, effect, SkillCatalog.CooldownHookRevision), _ => Resolve(catalog, boss, effect));
         // A guessed summon takes the count the caller last set (a test or a runtime override): the cached row was
         // built with the count at its first resolution, and an explicit row names its own count, so only a guessed
         // one is re-counted here.
@@ -63,6 +64,34 @@ public static partial class BossSummons
         [6675] = ("Metadata/Monsters/Totems/ShavronneTowerLightningBook", 2),                 // ShavronneSummonLightningBooksOnTarget
         [DwellerSummonEffect] = ("Metadata/Monsters/SandSpitters/SandSpitterColdDwellerMinion", 2),
     };
+
+    internal const int IntiBloodProjectile = 2629;
+
+    /// <summary>The smaller copy Inti of the Blood Moon's blood projectile leaves where it ends
+    /// (kiweth_projectile_spawn_kiweth). The tables name no monster and no number: taking the Vassal of Inti is ours
+    /// (by its name), and so is how many may stand at once: four, a small pack, since each throws its own blood balls
+    /// in a low-level side area. Not an override: the cast stays a projectile attack.</summary>
+    internal static SkillCatalog.MonsterSummonInfo? IntiVassal() =>
+        Game.Monsters.Find("Metadata/Monsters/Kiweth/KiwethBossMinion") is { Supported: true } vassal
+            ? new(vassal.Row, 1, 0, NoRewards: true, 0, 0) { Limit = 4, DiesWithParent = true,
+                DiesWhenParentDeleted = true }
+            : null;
+
+    /// <summary>Where the copy goes: where the ball ends, or the first cell back towards where it was thrown from that
+    /// its body fits on, so a ball stopped by a thin wall does not leave it on the far side.</summary>
+    internal static (int X, int Y) IntiVassalSpot(Player player, int variety, ProjectileVector from, (int X, int Y) end)
+    {
+        int size = Math.Max(0, (Game.Monsters.Find(variety)?.ObjectSize ?? 1) - 1);
+        double dx = from.X - end.X, dy = from.Y - end.Y;
+        int steps = (int)Math.Ceiling(Math.Sqrt(dx * dx + dy * dy));
+        for (int i = 0; i <= steps; i++)
+        {
+            double back = steps == 0 ? 0 : i / (double)steps;
+            (int X, int Y) cell = ((int)Math.Round(end.X + dx * back), (int)Math.Round(end.Y + dy * back));
+            if (player.Layout.WalkableFor(cell.X, cell.Y, size) && !player.Barrier.Contains(cell)) return cell;
+        }
+        return end;
+    }
 
     /// <summary>Whether the row has an explicit summon override (<see cref="Overrides"/>).</summary>
     public static bool HasOverride(int effect) => Overrides.ContainsKey(effect);

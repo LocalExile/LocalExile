@@ -27,11 +27,14 @@ public static partial class Game
             return corpses;
         });
 
-    static void RememberCursedCorpse(Player player, uint id, SpawnedMonster corpse)
+    static void RememberCursedCorpse(Player player, uint id, SpawnedMonster corpse) =>
+        RememberCursedCorpse(player.Area, id, corpse);
+
+    static void RememberCursedCorpse(GameArea area, uint id, SpawnedMonster corpse)
     {
         if (!corpse.CorpseConsumed && corpse.Curses.Applications.Any(c => c.RemainsOnDeath))
         {
-            var corpses = CursedCorpsesOf(player.Area);
+            var corpses = CursedCorpsesOf(area);
             lock (corpses) corpses[id] = corpse;
         }
     }
@@ -178,26 +181,30 @@ public static partial class Game
     /// the target-state modifiers. Secondary damage is neither an attack nor a spell, so typed attack/spell additions
     /// are left out.</summary>
     internal static int SecondaryExplosionCriticalChance(Player player, uint targetId, int baseChancePermyriad,
-        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)
+        IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null,
+        WeaponProfile? capturedWeapons = null)
     {
         int Player(uint key) => playerStats.GetValueOrDefault(key);
         int Skill(uint key) => skillStats?.GetValueOrDefault(key) ?? 0;
-        long basis = (long)baseChancePermyriad + Player(Stat.AdditionalBaseCriticalStrikeChance)
-            + Skill(Stat.AdditionalBaseCriticalStrikeChance);
-        long increased = (long)Player(Stat.CriticalStrikeChancePlusPct) + Skill(Stat.CriticalStrikeChancePlusPct);
-        int chance = CriticalChanceFinal.Project(basis, increased, Player, Skill);
+        var weapons = capturedWeapons ?? WeaponProfileFor(player, activeSet: true);
+        int chance = SecondaryCriticalChance(baseChancePermyriad, weapons, Player, Skill);
         return CriticalChanceOn(player, targetId, chance, null);
     }
 
     internal static bool RollSecondaryExplosionCritical(Player player, uint targetId, SpawnedMonster target,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats,
-        int baseChancePermyriad, double now)
+        int baseChancePermyriad, double now, WeaponProfile? capturedWeapons = null)
     {
         if (!CanCritTarget(target, playerStats, now) || CriticalProhibitedBy(playerStats, attack: false, own: skillStats))
             return false;
         return RollSecondaryCriticalStrike(player, SecondaryExplosionCriticalChance(player, targetId,
-            baseChancePermyriad, playerStats, skillStats), playerStats, skillStats);
+            baseChancePermyriad, playerStats, skillStats, capturedWeapons), playerStats, skillStats);
     }
+
+    static readonly IReadOnlyDictionary<uint, int> NeverShockSkillStats =
+        new Dictionary<uint, int> { [Stat.NeverShock] = 1 };
+    static readonly IReadOnlyDictionary<uint, int> NeverIgniteSkillStats =
+        new Dictionary<uint, int> { [Stat.NeverIgnite] = 1 };
 
     /// <summary>The outgoing rolls for one secondary explosion target: damage multipliers, double/triple damage,
     /// per-hit area chance, chaos gain and per-type luck, then strike-damage rules. The packet's ranges are rolled
@@ -206,8 +213,11 @@ public static partial class Game
         SpawnedMonster target, bool critical, double now, Random random,
         IReadOnlyDictionary<uint, int> playerStats, IReadOnlyDictionary<uint, int>? skillStats = null)
     {
-        var contact = rolls.Against(target, now).ForCriticalStrike(critical, playerStats, skillStats)
-            .RollOutgoingHit(packet, random);
+        var resolved = rolls.Against(target, now).ForCriticalStrike(critical, playerStats, skillStats);
+        if (!critical && resolved.NonCritLightningLucky && resolved.DamageExtraRolls == 0
+            && resolved.ElementalExtraRolls == 0 && resolved.LightningExtraRolls == 0)
+            resolved = resolved with { LightningExtraRolls = 1 };
+        var contact = resolved.RollOutgoingHit(packet, random);
         return HitRollModifiers.ApplyStrikeDamage(contact, critical, playerStats);
     }
 
@@ -253,8 +263,8 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? skillStats, bool playerOwned)
     {
         var stun = OwnerStun(player, sourceEffect, target, damage, mitigated, melee: false, spell: false, critical,
-            playerStats, skillStats, localStunReduction: 0, weaponClass: "");
-        return playerOwned ? stun : stun with { Owner = null };
+            playerStats, skillStats, localStunReduction: 0, weaponClass: "", secondary: true);
+        return playerOwned ? stun : stun.NotThePlayers();
     }
 
     sealed record SkillCorpseExplosionContact(int Effect, IReadOnlyDictionary<uint, int> Caster,
@@ -271,29 +281,25 @@ public static partial class Game
         return PoisonSettingsFrom(profile, "secondary", get, player: player);
     }
 
-    static void ApplySecondaryExplosionPoison(Player player, uint id, SpawnedMonster target, DamagePacket mitigated,
-        bool critical, IReadOnlyDictionary<uint, int> stats, MonsterPoisons.Settings poison, double now, Random rng)
-    {
-        if (!TryPoisonOnHitLocked(player, target, mitigated, spell: false, critical, stats, null, poison, now, rng,
-            out _, out _)) return;
-        player.Area.ActivePoisonMonsters.Add(id);
-        ShowPoisonBuff(player, id, target, PoisonBuffToShow(player, target, now));
-    }
-
     static void ReleaseSkillCorpseExplosion(ProjectileSession session, uint corpseId, SpawnedMonster corpse,
         (int X, int Y) at, double now, int radius, DamagePacket basis, Func<DamagePacket, DamagePacket> resolveHit,
         IReadOnlyDictionary<uint, int> playerStats, Penetration.PerType penetration, int cannotPenetrate, string skill, SkillCorpseExplosionContact? source = null,
         Cull? cull = null, LeechSources? leech = null,
         MonsterIgnites.Settings ignite = default, bool playerOwned = true, bool consumeCorpse = true,
-        DamageConversion? conversion = null, int baseCriticalChance = 0, double ailmentMore = 1)
+        DamageConversion? conversion = null, int baseCriticalChance = 0, double ailmentMore = 1,
+        WeaponProfile? capturedWeapons = null)
     {
         var player = session.Player;
         if (consumeCorpse && !corpse.CorpseConsumed)
         {
             corpse.CorpseConsumed = true;
-            player.Area.Monsters.Remove(corpseId);
-            session.WorldRecords(corpseId, () => [InstanceProtocol.RemoveObject(corpseId)],
-                $"{skill} consumes corpse", remove: true);
+            // A shattered one is removed by its kill (ShatterCorpseLocked, SendShatter).
+            if (!corpse.Ailments.Shattered)
+            {
+                player.Area.Monsters.Remove(corpseId);
+                session.WorldRecords(corpseId, () => [InstanceProtocol.RemoveObject(corpseId)],
+                    $"{skill} consumes corpse", remove: true);
+            }
         }
         var packet = resolveHit(basis);
         var ownerStats = source?.Caster ?? playerStats;
@@ -309,18 +315,21 @@ public static partial class Game
         bool lowestElemental = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
         int witherElementalPerStack = Get(Stat.EnemiesWitheredByYouTakePlusPctIncreasedElementalDamageFromYourHits);
         bool hitOwned = source?.PlayerOwned ?? playerOwned;
+        var weapons = capturedWeapons ?? WeaponProfileFor(player, activeSet: true);
+        int baseCritMultiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
+            + GlobalCriticalMultiplierBonus(weapons, Get), ownerStats, source?.Skill);
         MonsterPoisons.Settings? poisonBase = null;
         MonsterIgnites.Settings? igniteBase = null;
         var poacherType = AddedDamageTarget(Get) ?? DamageType.Physical;
         foreach (var (id, enemy) in player.Area.MonstersNear(at, radius, now))
         {
-            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || Dist(at, enemy.Walk.Position(now)) > radius)
+            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.NonTargetable || Dist(at, enemy.Walk.Position(now)) > radius)
                 continue;
             var added = PoachersAddedPhysical(enemy, now);
             var rawBasis = added.IsZero ? basis : basis.Add(poacherType, added.Normalized.NonNegative);
             var contact = added.IsZero ? packet : resolveHit(rawBasis);
             bool critical = RollSecondaryExplosionCritical(player, id, enemy, ownerStats, source?.Skill,
-                baseCriticalChance, now);
+                baseCriticalChance, now, capturedWeapons: weapons);
             if (source is not null)
             {
                 int hypothermia = source.Skill.GetValueOrDefault(Stat.SupportHypothermiaDamagePlusPctVsChilledEnemiesFinal);
@@ -335,16 +344,14 @@ public static partial class Game
             int witheredElemental = WitheredElementalHitTaken(enemy, player.Id, now, witherElementalPerStack);
             uint lifeBefore = enemy.Life;
             int damage = MonsterTakesMitigated(enemy, resisted, false, now, random: rng,
-                additionalElementalTakenPct: witheredElemental);
+                additionalElementalTakenPct: witheredElemental, secondary: true);
             int criticalMultiplier = 100;
             if (critical)
             {
-                int multiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
-                    + (long)Get(Stat.BaseCriticalStrikeMultiplierPlus), ownerStats, source?.Skill);
-                criticalMultiplier = CriticalMultiplierOn(enemy, multiplier, now, ownerStats, source?.Skill, player);
+                criticalMultiplier = CriticalMultiplierOn(enemy, baseCritMultiplier, now, ownerStats, source?.Skill, player);
                 damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
             }
-            var taken = new HitTakenRules(0, witheredElemental, false);
+            var taken = new HitTakenRules(0, witheredElemental, false, Secondary: true);
             int chaosDamage = MonsterHitChaosDamage(enemy, resisted, false, now, damage, taken);
             bool resonance = source is { PlayerOwned: true, SkillId: not null }
                 && (ElementalResonance.Supports(source.Skill) || UnholyResonance.Supports(source.Skill));
@@ -373,28 +380,26 @@ public static partial class Game
                     if (source.PlayerOwned && source.SkillId is { } skillId)
                         CrueltyOnHitLocked(player, skillId, damage, lifeBefore, enemy.MaxLife, source.Skill, now);
                 }
-                if (hit.Life > 0)
+                // A killing hit inflicts its ailments too (AilmentsOnHitLocked handles the corpse).
+                var poison = default(MonsterPoisons.Settings);
+                if (canPoison)
                 {
-                    var poison = default(MonsterPoisons.Settings);
-                    if (canPoison)
-                    {
-                        poison = added.IsZero
-                            ? poisonBase ??= SecondaryExplosionPoison(player, basis, conversionUse, Get)
-                            : SecondaryExplosionPoison(player, rawBasis, conversionUse, Get);
-                        if (ailmentMore != 1) poison = poison.ScaleDamage(ailmentMore);
-                    }
-                    targetIgnite = ignite.Seconds > 0 ? ignite
-                        : added.IsZero
-                            ? igniteBase ??= SecondaryExplosionIgniteSettings(player, basis, conversionUse, Get,
-                                ownerStats, source?.Skill)
-                            : SecondaryExplosionIgniteSettings(player, rawBasis, conversionUse, Get,
-                                ownerStats, source?.Skill);
-                    if (ignite.Seconds <= 0 && ailmentMore != 1 && targetIgnite.Seconds > 0)
-                        targetIgnite = targetIgnite.ScaleDamage(ailmentMore);
-                    ApplySecondaryExplosionOnHitLocked(player, id, enemy, resisted, critical, criticalMultiplier,
-                        ownerStats, source?.Skill, -1, hitOwned, at, now, rng, poison, blind,
-                        playerHit: hitOwned, playerAilmentOwned: hitOwned);
+                    poison = added.IsZero
+                        ? poisonBase ??= SecondaryExplosionPoison(player, basis, conversionUse, Get)
+                        : SecondaryExplosionPoison(player, rawBasis, conversionUse, Get);
+                    if (ailmentMore != 1) poison = poison.ScaleDamage(ailmentMore);
                 }
+                targetIgnite = ignite.Seconds > 0 ? ignite
+                    : added.IsZero
+                        ? igniteBase ??= SecondaryExplosionIgniteSettings(player, basis, conversionUse, Get,
+                            ownerStats, source?.Skill)
+                        : SecondaryExplosionIgniteSettings(player, rawBasis, conversionUse, Get,
+                            ownerStats, source?.Skill);
+                if (ignite.Seconds <= 0 && ailmentMore != 1 && targetIgnite.Seconds > 0)
+                    targetIgnite = targetIgnite.ScaleDamage(ailmentMore);
+                ApplySecondaryExplosionOnHitLocked(player, id, enemy, resisted, critical, criticalMultiplier,
+                    ownerStats, source?.Skill, -1, hitOwned, at, now, rng, poison, blind,
+                    playerHit: hitOwned, playerAilmentOwned: hitOwned);
                 stunMs = RollActionHitRecoveryLocked(player, id, enemy, stun, now, rng);
                 if (enemy.NativeKnockbackPending is not null || stunMs > 0 || hit.Life == 0)
                 {
@@ -414,7 +419,7 @@ public static partial class Game
             if (hit.Life == 0) SetStats(player, id, [(Stat.HideMiniLifeBar, 1), (Stat.IsDead, 1)]);
             session.World(id, InstanceProtocol.LifeUpdate(id, hit.Life),
                 $"{skill} corpse explosion target=0x{id:x} damage={damage} life={hit.Life}/{enemy.MaxLife}");
-            if (hit.Life > 0 && damage > 0 && targetIgnite.Seconds > 0)
+            if (damage > 0 && targetIgnite.Seconds > 0)
                 SecondaryExplosionIgnite(player, id, enemy, targetIgnite, contact, critical, now,
                     ownerStats, source?.Skill, hitOwned);
             if (hit.Life == 0) CommitProjectileKill(session, id, enemy, session.Runtime.Now, rng, playerKill: hitOwned,
@@ -515,7 +520,7 @@ public static partial class Game
         uint best = uint.MaxValue;
         foreach (var (id, enemy) in player.Area.MonstersNear(origin, Slayer.NearbyRadius, now))
         {
-            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.WorldHidden) continue;
+            if (!enemy.Hostile || enemy.Dead || enemy.Life == 0 || enemy.WorldHidden || enemy.NonTargetable) continue;
             var at = enemy.Walk.Position(now);
             double distance = Dist(origin, at);
             if (distance < nearest || distance == nearest && id < best)
@@ -532,9 +537,11 @@ public static partial class Game
         if (effect < 0) return;
         var plan = new SingleUseCooldown(skills.CooldownMs(effect, 1), stats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct),
             skills.CooldownUses(effect, 1));
+        plan = WithAreaCooldown(player, plan, stats);
         var state = UniqueKeystoneStateOf(player);
         if (!(state.ToadCooldown ??= new(now, plan.RecoveryRate)).TryUse(now, plan)) return;
         var aim = ExplosiveToadAim(player, origin, now);
+        var weapons = WeaponProfileFor(player, activeSet: true);
         var own = skills.EffectStats(effect, 1).ToDictionary(pair => pair.Item1, pair => pair.Item2);
         int radius = SkillRadius(player, own, spell: false, effect);
         double raw = (corpse.MaxLifeWithoutParty ?? corpse.MaxLife) * .4;
@@ -552,7 +559,8 @@ public static partial class Game
                 ReleaseSkillCorpseExplosion(session, id, corpse, aim, at, radius, basis,
                     damage.Resolve, stats, Penetration.Of(stats, Stats, attack: false), stats.GetValueOrDefault(Stat.CannotPenetrateOrIgnoreElementalResistances),
                     "Explosive Toad", source: new(effect, stats, own, true),
-                    leech: SecondaryHitLeechSources(stats, own), consumeCorpse: false, conversion: conversion);
+                    leech: SecondaryHitLeechSources(stats, own), consumeCorpse: false, conversion: conversion,
+                    capturedWeapons: weapons);
                 if (TakeExplosionArt(player, at))
                     QueueUtilityEffect(player, aim, ChaosExplosionAo, ArtMs(ChaosExplosionAo) / 1000d, "Explosive Toad",
                         scale: AreaArtScale(radius, ChaosExplosionAo));
@@ -580,6 +588,7 @@ public static partial class Game
         // The stat's id says 500%, but the 3.29 client describes it as "dealing 250% of their maximum Life as Fire Damage".
         long totalFirePercent = hinekoraProc ? HinekoraFirePercent : 0L;
         long hinekoraPercent = totalFirePercent;
+        int berekFirePercent = 0;
 
         if (!totemOnly)
         {
@@ -636,8 +645,9 @@ public static partial class Game
             bool shocked = corpse.ShockedAtDeath ?? corpse.Ailments.ShockedAtDeath(now);
             inpulsaPercent = shocked ? Get(Stat.ShockedEnemiesExplodeForPctLifeAsLightningDamage) : 0;
             // Foulborn Berek's Respite: ignited enemies you kill explode for X% of their Life as Fire Damage (cannot ignite).
-            if (corpse.Ignites.DiedBurning || corpse.Ignites.BurningAt(now))
-                totalFirePercent += Math.Max(0, Get(Stat.IgnitedEnemiesExplodeForPctLifeAsFireDamage));
+            berekFirePercent = corpse.Ignites.DiedBurning || corpse.Ignites.BurningAt(now)
+                ? Math.Max(0, Get(Stat.IgnitedEnemiesExplodeForPctLifeAsFireDamage)) : 0;
+            totalFirePercent += berekFirePercent;
             int fireOnHit = corpse.HitFireExplosionPercent;
             corpse.HitFireExplosionPercent = 0;
             int toadChance = Get(Stat.ExplodingToadTriggerPctChanceFromUnique);
@@ -650,31 +660,39 @@ public static partial class Game
             return false;
         var conversion = DamageStats.Conversion(playerStats, Stats, attack: null);
         // Resolve mitigation and on-hit effects independently, even when conversion yields the same type.
-        var explosions = new List<(DamagePacket Hit, DamagePacket Basis, double Radius)>(7);
-        void AddExplosion(DamageType kind, long pct, double reach = KillExplosionRadius)
+        // Preserve per-source ailment prohibitions (Inpulsa cannot shock, Foulborn Berek's Respite cannot ignite).
+        var explosions = new List<(DamagePacket Hit, DamagePacket Basis, double Radius, bool NeverShock, bool NeverIgnite)>(8);
+        void AddExplosion(DamageType kind, long pct, double reach = KillExplosionRadius,
+            bool neverShock = false, bool neverIgnite = false)
         {
             if (pct <= 0) return;
             double raw = corpse.MaxLife * (double)pct / 100;
             explosions.Add((ApplyRoilingTempest(SecondaryKillExplosionPacket(corpse.MaxLife, kind, pct, playerStats, conversion), Get),
-                DamagePacket.Of(kind, raw, raw), reach));
+                DamagePacket.Of(kind, raw, raw), reach, neverShock, neverIgnite));
         }
+        long otherFirePercent = totalFirePercent - (hinekoraProc ? hinekoraPercent : 0) - berekFirePercent;
         AddExplosion(DamageType.Physical, percent);
         AddExplosion(DamageType.Chaos, chaosPercent);
-        AddExplosion(DamageType.Lightning, inpulsaPercent);
+        AddExplosion(DamageType.Lightning, inpulsaPercent, neverShock: true);
         if (element is { } oriathElement) AddExplosion(oriathElement, 10);
         if (annihilationElement is { } annElement) AddExplosion(annElement, 10);
-        AddExplosion(DamageType.Fire, totalFirePercent - (hinekoraProc ? hinekoraPercent : 0));
+        AddExplosion(DamageType.Fire, otherFirePercent);
+        AddExplosion(DamageType.Fire, berekFirePercent, neverIgnite: true);
         if (hinekoraProc) AddExplosion(DamageType.Fire, hinekoraPercent, HinekoraExplosionRadius);
         var hitRolls = CorpseExplosionRolls(playerStats);
-        double damageFactor = hitRolls.DamageFactor;
-        var cull = Cull.Of(playerStats, null, critical: false, spell: false, weaponHit: false);
         var leech = SecondaryHitLeechSources(playerStats);
         var blind = BlindHitInput.CaptureSecondary(playerStats);
         bool canPoison = CanPoisonWithSecondaryExplosion(Get);
         var cachedPoisons = canPoison ? new MonsterPoisons.Settings?[explosions.Count] : null;
+        var cachedIgnites = new MonsterIgnites.Settings?[explosions.Count];
         var penetration = Penetration.Of(playerStats, Stats, attack: false);
         int cannotPenetrate = Get(Stat.CannotPenetrateOrIgnoreElementalResistances);
         bool lowestResist = Get(Stat.ElementalDamageResistedByLowestElementalResistance) != 0;
+        int witherElementalPerStack = Get(Stat.EnemiesWitheredByYouTakePlusPctIncreasedElementalDamageFromYourHits);
+        bool playerOwned = !totemOnly;
+        var weapons = WeaponProfileFor(player, activeSet: true);
+        int baseCritMultiplier = CriticalHitMultiplier(DamageModel.BaseCriticalStrikeMultiplier
+            + GlobalCriticalMultiplierBonus(weapons, Get), playerStats, null);
         long basePhysical = percent > 0 ? (long)Math.Clamp(corpse.MaxLife * (long)percent / 100, 0, int.MaxValue) : 0;
         long baseChaos = chaosPercent > 0 ? (long)Math.Clamp(corpse.MaxLife * (long)chaosPercent / 100, 0, int.MaxValue) : 0;
         long baseLightning = inpulsaPercent > 0 ? (long)Math.Clamp(corpse.MaxLife * (long)inpulsaPercent / 100, 0, int.MaxValue) : 0;
@@ -688,6 +706,7 @@ public static partial class Game
             totalFirePercent > 0 ? "fire" : null }.Where(x => x is not null).Distinct());
         int radius = hinekoraProc ? HinekoraExplosionRadius : KillExplosionRadius;
         var hits = new List<(uint Id, SpawnedMonster M, MonsterHit Hit)>();
+        List<(uint Id, byte[] ActionHit)>? actionHits = null;
         uint effect;
         bool showArt;
         bool removeCorpse;
@@ -695,54 +714,88 @@ public static partial class Game
         // A hit can remove or replace a later victim. Snapshot the nearby identities in table order before the first hit.
         foreach (var (id, m) in player.Area.MonstersNear(at, radius, now).ToArray())
         {
-            if (!m.Hostile || m.Dead || m.Life == 0 || ReferenceEquals(m, corpse)) continue;
+            if (!m.Hostile || m.Dead || m.Life == 0 || m.NonTargetable || ReferenceEquals(m, corpse)) continue;
             double distance = Dist(m.Walk.Position(now), at);
             if (distance > radius) continue;
             for (int i = 0; i < explosions.Count; i++)
             {
-                var (packet, basis, reach) = explosions[i];
-                if (distance > reach) continue;
-                bool rollLightning = Get(Stat.KeystoneLightningPurist) != 0
-                    && packet[DamageType.Lightning].Min != packet[DamageType.Lightning].Max;
+                var entry = explosions[i];
+                if (distance > entry.Radius) continue;
                 var added = PoachersAddedPhysical(m, now);
-                DamagePacket contact;
-                if (added.IsZero) contact = rollLightning ? hitRolls.RollBeforeDamageMultiplier(packet, rng)
-                    : hitRolls.WithPerHitChances(packet, rng);
-                else
-                {
-                    var addedPacket = PlayerHitDamage.Resolve(DamagePacket.Of(poacherType, added), Get,
-                        conversion, spell: false, area: true, secondary: true);
-                    contact = !rollLightning && packet.PendingChaosGain.IsZero && addedPacket.PendingChaosGain.IsZero && hitRolls.MoreAreaDamageChance <= 0
-                        ? packet.Add(addedPacket.Roll(rng))
-                        : hitRolls.RollWithExtraRolls(packet.Add(addedPacket), rng, 0);
-                }
-                if (damageFactor != 1) contact = contact.Scale(damageFactor);
-            if (!totemOnly) contact = GameEvents.WithOutgoingDamage(player, playerStats, m, contact);
-                contact = hitRolls.Against(m, now).ApplyDamageMultiplier(contact, rng);
+                var rawBasis = added.IsZero ? entry.Basis : entry.Basis.Add(poacherType, added.Normalized.NonNegative);
+                var contact = added.IsZero
+                    ? entry.Hit
+                    : ApplyRoilingTempest(PlayerHitDamage.Resolve(rawBasis, Get, conversion,
+                        spell: false, area: true, secondary: true), Get);
+                IReadOnlyDictionary<uint, int>? entrySkillStats = entry.NeverShock ? NeverShockSkillStats
+                    : entry.NeverIgnite ? NeverIgniteSkillStats : null;
+                bool critical = RollSecondaryExplosionCritical(player, id, m, playerStats, entrySkillStats,
+                    baseChancePermyriad: 0, now, capturedWeapons: weapons);
+                contact = RollSecondaryExplosionDamage(hitRolls, contact, m, critical, now, rng, playerStats, entrySkillStats);
+                bool invert = hitRolls.InvertsResistance(rng);
+                if (playerOwned) contact = GameEvents.WithOutgoingDamage(player, playerStats, m, contact);
                 var mitigated = MitigateMonsterHit(m, contact, now, PenetrationAgainst(player, id, now, penetration),
-                    cannotPenetrate, lowestResist);
-                int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, playerStats);
-                int damage = MonsterTakesMitigated(m, mitigated, false, now, additionalElementalTakenPct: witheredElemental);
-                var taken = new HitTakenRules(0, witheredElemental, false);
+                    cannotPenetrate, lowestResist, invertElemental: invert);
+                int witheredElemental = WitheredElementalHitTaken(m, player.Id, now, witherElementalPerStack);
+                int damage = MonsterTakesMitigated(m, mitigated, false, now, random: rng,
+                    additionalElementalTakenPct: witheredElemental, secondary: true);
+                int criticalMultiplier = 100;
+                if (critical)
+                {
+                    criticalMultiplier = CriticalMultiplierOn(m, baseCritMultiplier, now, playerStats, entrySkillStats, player);
+                    damage = DamageModel.CriticalDamage(damage, criticalMultiplier);
+                }
+                var taken = new HitTakenRules(0, witheredElemental, false, Secondary: true);
                 int bypass = MonsterHitChaosDamage(m, mitigated, false, now, damage, taken);
                 void LeechFromExplosion() => LeechOnHitTargetLocked(player, m,
-                    MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id);
-                if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at, playerStats: playerStats, cull: cull,
-                    onAccepted: leech is null ? null : LeechFromExplosion, breakdown: mitigated) is not { } hit) continue;
+                    MonsterTakenComponents(m, mitigated, spell: false, now, taken), damage, leech!, id, critical: critical);
+                var targetCull = Cull.Of(playerOwned ? playerStats : null, null, critical, spell: false, weaponHit: false);
+                var stun = SecondaryExplosionStun(player, -1, m, damage, mitigated, critical, playerStats, entrySkillStats, playerOwned);
+                if (playerOwned) targetCull = StunCullsLocked(ref stun, targetCull, m, playerStats, entrySkillStats, now, rng);
+                if (ApplyTypedMonsterHitLocked(player, m, damage, bypass, allyAt: at,
+                    playerStats: playerOwned ? playerStats : null, cull: targetCull, critical: critical,
+                    onAccepted: playerOwned && leech is not null ? LeechFromExplosion : null, breakdown: mitigated) is not { } hit) continue;
+                if (totemOnly && hit.Life == 0) TotemKillLocked(m, hit.Life);
                 if (damage > 0)
                 {
-                    GainConvergenceOnHitLocked(player, m, now, playerStats);
-                    if (hit.Life > 0)
+                    if (playerOwned)
                     {
-                        if (canPoison)
-                        {
-                            var poisonOnTarget = added.IsZero
-                                ? (cachedPoisons![i] ??= SecondaryExplosionPoison(player, basis, conversion, Get))
-                                : SecondaryExplosionPoison(player, basis.Add(DamageType.Physical, added), conversion, Get);
-                            ApplySecondaryExplosionPoison(player, id, m, mitigated, critical: false, playerStats, poisonOnTarget, now, rng);
-                        }
-                        InflictMonsterBlind(player, id, m, now, blind, spell: false, critical: false, rng);
+                        GainConvergenceOnHitLocked(player, m, now, playerStats);
+                        ReservationHitLocked(player, m);
                     }
+                    var poison = default(MonsterPoisons.Settings);
+                    if (canPoison)
+                        poison = added.IsZero
+                            ? (cachedPoisons![i] ??= SecondaryExplosionPoison(player, entry.Basis, conversion, Get))
+                            : SecondaryExplosionPoison(player, rawBasis, conversion, Get);
+                    MonsterIgnites.Settings targetIgnite = default;
+                    if (!entry.NeverIgnite)
+                        targetIgnite = added.IsZero
+                            ? (cachedIgnites[i] ??= SecondaryExplosionIgniteSettings(player, entry.Basis, conversion, Get,
+                                playerStats, entrySkillStats))
+                            : SecondaryExplosionIgniteSettings(player, rawBasis, conversion, Get,
+                                playerStats, entrySkillStats);
+                    ApplySecondaryExplosionOnHitLocked(player, id, m, mitigated, critical, criticalMultiplier,
+                        playerStats, entrySkillStats, sourceEffect: -1, playerOwned, at, now, rng, poison, blind,
+                        playerHit: playerOwned, playerAilmentOwned: playerOwned);
+                    ushort stunMs = RollActionHitRecoveryLocked(player, id, m, stun, now, rng);
+                    if (m.NativeKnockbackPending is not null || stunMs > 0)
+                    {
+                        var targetAt = m.Walk.Position(now);
+                        ushort flags = (ushort)(MonsterHitFlags(blocked: false, critical: critical)
+                            | (stunMs > 0 ? InstanceProtocol.ActionHitStun : 0)
+                            | (hit.Life == 0 ? InstanceProtocol.ActionHitKillingBlow : 0));
+                        byte kind = 3, angle = HitAngle(targetAt.X - at.X, targetAt.Y - at.Y);
+                        ushort speed = 0, knockDistance = 0;
+                        if (m.NativeKnockbackPending is not null)
+                            ConsumeNativeKnockbackLocked(m, ref flags, ref kind, ref angle, out speed, out knockDistance);
+                        (actionHits ??= []).Add((id, InstanceProtocol.ActionHit(player.Id,
+                            (ushort)(stunMs > 0 ? 0xfffe : 0xffff), id, flags: flags, kind: kind,
+                            code: HitCode(mitigated), angle: angle, u34: stunMs, u3c: speed, u3e: knockDistance)));
+                    }
+                    if (!entry.NeverIgnite && targetIgnite.Seconds > 0)
+                        SecondaryExplosionIgnite(player, id, m, targetIgnite, contact, critical, now,
+                            playerStats, entrySkillStats, playerOwned);
                 }
                 hits.Add((id, m, hit));
                 if (hit.Life == 0 || hit.StageStarts) break;
@@ -788,7 +841,7 @@ public static partial class Game
         bool sent = false;
         try
         {
-            sent = await SendKillExplosionBatch(player, effects, at, removeCorpse, corpseId, corpse.Label, hits, area, epoch);
+            sent = await SendKillExplosionBatch(player, effects, at, removeCorpse, corpseId, corpse.Label, hits, area, epoch, actionHits);
         }
         catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
         {
@@ -807,7 +860,7 @@ public static partial class Game
             if (hit.Life == 0)
             {
                 SetStats(player, id, [(Stat.HideMiniLifeBar, 1)]);
-                await MonsterKilled(player, id, m);
+                await MonsterKilled(player, id, m, byMinion: totemOnly);
             }
         }
         return removeCorpse;
@@ -942,26 +995,32 @@ public static partial class Game
         while (pending.TryDequeue(out var entry))
         {
             var (id, dead) = entry;
-            if (dead.CorpseConsumed || !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), dead)) continue;
+            // A shattered one still explodes, though its kill has already removed it (ShatterCorpseLocked).
+            bool shattered = dead.Ailments.Shattered && !player.Area.Monsters.ContainsKey(id);
+            if (dead.CorpseConsumed || !shattered && !ReferenceEquals(player.Area.Monsters.GetValueOrDefault(id), dead)) continue;
             var at = dead.Walk.Position(now);
             dead.CorpseConsumed = true;
-            player.Area.Monsters.Remove(id);
-            player.Minions.OutputQueue.Add(new([], "minion kill explosion removes corpse", WorldId: id, RemovesObject: true));
+            if (!shattered)
+            {
+                player.Area.Monsters.Remove(id);
+                player.Minions.OutputQueue.Add(new([], "minion kill explosion removes corpse", WorldId: id, RemovesObject: true));
+            }
             if (player.Connection.Connected && TakeExplosionArt(player, now))
                 QueueExplosionEffect(player, at, ChaosExplosionAo, "minion chaos kill explosion");
             double raw = factor <= 0 ? 0 : dead.MaxLife * .25 * factor;
             var packet = DamagePacket.Of(DamageType.Chaos, raw, raw);
             foreach (var (targetId, target) in player.Area.MonstersNear(at, radius, now))
             {
-                if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
+                if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable
                     || Dist(target.Walk.Position(now), at) > radius) continue;
                 var added = PoachersAddedPhysical(target, now);
                 int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(source, DamageType.Physical, skill) * loyalFewMore).Roll(rng);
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
                 if (contact.IsZero) continue;
                 var resisted = MitigateMonsterHit(target, contact, now);
-                int damage = MonsterTakesMitigated(target, resisted, spell: false, now);
-                int chaosDamage = MonsterHitChaosDamage(target, resisted, spell: false, now, damage);
+                int damage = MonsterTakesMitigated(target, resisted, spell: false, now, additionalElementalTakenPct: 0, secondary: true);
+                int chaosDamage = MonsterHitChaosDamage(target, resisted, spell: false, now, damage,
+                    new HitTakenRules(0, 0, false, Secondary: true));
                 if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, chaosDamage, allyAt: at,
                     breakdown: resisted) is not { } hit) continue;
                 if (hit.StageStarts)
@@ -1011,10 +1070,10 @@ public static partial class Game
         int cannotPenetrate = source.Effects[Stat.CannotPenetrateOrIgnoreElementalResistances];
         foreach (var (targetId, target) in player.Area.MonstersNear(at, radius, now))
         {
-            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable
+            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var mitigated = MitigateMonsterHit(target, packet, now, penetration, cannotPenetrateOrIgnore: cannotPenetrate);
-            int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
+            int damage = MonsterTakesMitigated(target, mitigated, spell: false, now, additionalElementalTakenPct: 0, secondary: true);
             if (damage <= 0 || ApplyTypedMonsterHitLocked(player, target, damage, 0, allyAt: at,
                 cull: MinionIgniteKillRule(playerStats, target, now), singleType: type) is not { } hit) continue;
             if (hit.StageStarts)
@@ -1049,7 +1108,8 @@ public static partial class Game
     // separate messages, but the server no longer waits behind four separate world sends for each corpse.
     static async Task<bool> SendKillExplosionBatch(Player player, IReadOnlyList<(uint Id, string Art, byte[] Create)> effects,
         (int X, int Y) at, bool removeCorpse, uint corpseId, string corpseLabel,
-        IReadOnlyList<(uint Id, SpawnedMonster M, MonsterHit Hit)> hits, GameArea area, int epoch)
+        IReadOnlyList<(uint Id, SpawnedMonster M, MonsterHit Hit)> hits, GameArea area, int epoch,
+        IReadOnlyList<(uint Id, byte[] ActionHit)>? actionHits = null)
     {
         string corpseLog = $"0x02bd corpse 0x{corpseId:x} ({corpseLabel}) explodes";
         bool StillInArea() => !player.Closed && !player.LeavingArea && player.ProjectileEpoch == epoch
@@ -1062,6 +1122,8 @@ public static partial class Game
                 all.AddRange(bytes);
                 all.AddRange(InstanceProtocol.EnterWakeZone(effect));
             }
+            if (actionHits is not null)
+                foreach (var (_, bytes) in actionHits) all.AddRange(bytes);
             if (removeCorpse) all.AddRange(InstanceProtocol.RemoveObject(corpseId));
             if (all.Count == 0) return false;
             byte[] payload = [.. all];
@@ -1078,6 +1140,7 @@ public static partial class Game
         // such target dropped every other victim's life update, and those monsters stayed alive on the client.
         var output = player.Connection.WorldOutput;
         bool corpseBorn = removeCorpse && await output.AwaitBirths([output.PublishedObject(corpseId)]);
+        bool playerBorn = actionHits is { Count: > 0 } && await output.AwaitBirths([output.PublishedObject(player.Id)]);
         var born = new HashSet<uint>();
         foreach (var (id, _, _) in hits)
             if (await output.AwaitBirths([output.PublishedObject(id)])) born.Add(id);
@@ -1093,6 +1156,13 @@ public static partial class Game
                 records.Add(OutputRecord.Create(effectObject, create,
                     $"0x02bb create effect 0x{effect:x} {art} at ({at.X}, {at.Y})"));
                 records.Add(OutputRecord.AfterBirth(effectObject, WorldOrder.First, InstanceProtocol.EnterWakeZone(effect), null));
+            }
+            if (playerBorn && actionHits is not null)
+            {
+                var actor = player.Connection.WorldOutput.PublishedObject(player.Id);
+                foreach (var (id, bytes) in actionHits)
+                    if (born.Contains(id))
+                        records.Add(OutputRecord.AfterBirth(actor, WorldOrder.First, bytes, null));
             }
             if (corpseBorn)
             {

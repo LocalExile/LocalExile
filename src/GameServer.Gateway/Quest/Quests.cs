@@ -71,11 +71,14 @@ public static partial class Quests
     /// or not.</summary>
     public sealed record NearExitRule(string Area, string To, string[] Flags) : Rule;
     /// <summary>Flags set when the player enters the area. (WorldAreas StartQuestFlags, the Visited- flags, come with the
-    /// World panel's visits already, 16-waypoints.md §4.)</summary>
+    /// World panel's visits already, 16-waypoints.md §4.) With an <see cref="Until"/>, an instance flag is not set on
+    /// entry: it is set only when the character first sets <see cref="Until"/> while in the rule's area, as the mark of
+    /// that instance (MarkedWhenSet).</summary>
     public sealed record EnteredRule(string Area, string[] Flags) : Rule
     {
-        /// <summary>Optional completion flag that retires <see cref="Flags"/> once set (never re-set on re-entry, and
-        /// cleared when <see cref="Until"/> is set).</summary>
+        /// <summary>Optional completion flag. Once the character has it, the character flags of <see cref="Flags"/> are
+        /// no longer set on entry and are cleared when it is first set; the instance flags are set then, if the
+        /// character is in the rule's area, as that instance's mark, and never cleared.</summary>
         public string? Until { get; init; }
     }
     /// <summary>Flags set when the player uses (C→S 0x24) a quest object of this type the engine created, when the
@@ -160,6 +163,8 @@ public static partial class Quests
     public sealed record ExistsRule(string ObjectType, string? From, string? Until) : Rule
     {
         public string? To { get; init; }
+        /// <summary>Optional area restriction (null: applies in every area, matching client serialisation flags).</summary>
+        public string? Area { get; init; }
     }
     /// <summary>When the monster dies the NPC appears where it fell (the god Sins, SinInnocence): the real server's boss
     /// scripts spawn them, no room places them. Until <see cref="GoneWith"/> (null: it stays for the instance); with
@@ -308,6 +313,8 @@ public static partial class Quests
             };
         public static Rule Exists(string objectType, string? from = null, string? until = null, string? to = null) =>
             new ExistsRule(objectType, from, until) { To = to };
+        public static Rule Exists(string objectType, string? from, string? until, string? to, string? area) =>
+            new ExistsRule(objectType, from, until) { To = to, Area = area };
         // The 7-parameter signature compiled mods call, from before replacesBody.
         public static Rule Appears(string area, string variety, string npcType, string? goneWith, bool stayAfterReward,
             bool advanceOnAppearance, string? atObject) =>
@@ -347,13 +354,15 @@ public static partial class Quests
         public override string ToString() => $"Act {Number} ({Table.Count} quests)";
     }
 
-    // The registered acts, by who gave them (a module's id); the joined quests and rules are rebuilt on each change and
-    // read without a lock.
+    // The registered acts, by who gave them (a module's id), changed and read under RegistryGate; the joined quests and
+    // rules are rebuilt on each change into one published view, read without a lock.
     static readonly Lock RegistryGate = new();
     static readonly Dictionary<string, IReadOnlyList<Act>> Registered = new(StringComparer.Ordinal);
-    static volatile RuleSet _everything = RuleSet.Empty;
-    static volatile string[] _sourceList = [];
-    static System.Collections.Concurrent.ConcurrentDictionary<string, RuleSet> _bySources = new(StringComparer.Ordinal);
+    static volatile View _view = new([], RuleSet.Empty, new(StringComparer.Ordinal));
+
+    // One registry state: its sources in order, every table, and the sets of some of the sources built from it.
+    sealed record View(string[] Sources, RuleSet Everything,
+        System.Collections.Concurrent.ConcurrentDictionary<string, RuleSet> BySources);
 
     /// <summary>Gives the engine these acts' tables, replacing what <paramref name="source"/> gave before (a module's reload);
     /// disposing the result takes them away again (the module unloads). Every connection asks the same tables.</summary>
@@ -379,9 +388,9 @@ public static partial class Quests
 
     static void Rebuild()
     {
-        _sourceList = [.. Registered.Where(r => r.Value.Count > 0).Select(r => r.Key).Order(StringComparer.Ordinal)];
-        _bySources = new(StringComparer.Ordinal);
-        _everything = Build(_sourceList);
+        string[] sources =
+            [.. Registered.Where(r => r.Value.Count > 0).Select(r => r.Key).Order(StringComparer.Ordinal)];
+        _view = new(sources, Build(sources), new(StringComparer.Ordinal));
     }
 
     // The tables of these sources, act by act in the game's order, each rule knowing its source.
@@ -436,6 +445,7 @@ public static partial class Quests
         readonly IReadOnlyDictionary<Rule, string> sourceOf;
         readonly HashSet<string> sources = new(StringComparer.Ordinal);
         readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlySet<string>> watched = new(StringComparer.Ordinal);
+        readonly HashSet<string> marks = new(StringComparer.Ordinal);
 
         public RuleSet(IReadOnlyList<Quest> quests, IReadOnlyDictionary<Rule, string> sourceOf)
         {
@@ -447,6 +457,7 @@ public static partial class Quests
             foreach (var g in rules.GroupBy(r => (r.GetType(), AreaOf(r))).Where(g => g.Key.Item2 is not null))
                 byArea[(g.Key.Item1, g.Key.Item2!)] = Typed(g.Key.Item1, [.. g]);
             foreach (var r in rules) if (sourceOf.GetValueOrDefault(r) is { } source) sources.Add(source);
+            foreach (var r in Of<EnteredRule>()) foreach (string f in r.Flags) if (!SetOnEntry(r, f)) marks.Add(f);
         }
 
         static Array Typed(Type type, List<Rule> rules)
@@ -506,15 +517,34 @@ public static partial class Quests
         public IReadOnlyList<NearExitRule> NearExits(string areaId) => In<NearExitRule>(areaId);
 
         public IReadOnlyList<string> OnEntered(string areaId) =>
-            [.. In<EnteredRule>(areaId).SelectMany(r => r.Flags).Distinct()];
+            [.. In<EnteredRule>(areaId).SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
 
         public IReadOnlyList<string> OnEntered(string areaId, Func<string, bool> has) =>
-            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until)).SelectMany(r => r.Flags).Distinct()];
+            [.. In<EnteredRule>(areaId).Where(r => r.Until is null || !has(r.Until))
+                .SelectMany(r => r.Flags.Where(f => SetOnEntry(r, f))).Distinct()];
+
+        /// <summary>The instance flags of the area's <see cref="EnteredRule"/>s with an <see cref="EnteredRule.Until"/>
+        /// among <paramref name="setFlags"/> (the flags the character has just set for the first time): such a flag is
+        /// not set on entry but marks the instance of the area where the character first set its Until.</summary>
+        public IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags)
+        {
+            var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
+            return [.. In<EnteredRule>(areaId).Where(r => r.Until is { } until && set.Contains(until))
+                .SelectMany(r => r.Flags.Where(f => !SetOnEntry(r, f))).Distinct()];
+        }
+
+        /// <summary>Whether <paramref name="flag"/> is an instance flag some area's rule sets as a character's own mark
+        /// (<see cref="MarkedWhenSet"/>).</summary>
+        public bool IsMark(string flag) => marks.Contains(flag);
+
+        static bool SetOnEntry(EnteredRule rule, string flag) => rule.Until is null || !IsInstanceFlag(flag);
 
         public IReadOnlyList<string> ClearedWhenSet(IEnumerable<string> setFlags)
         {
             var set = setFlags as IReadOnlySet<string> ?? setFlags.ToHashSet(StringComparer.Ordinal);
-            return [.. Of<EnteredRule>().Where(r => r.Until is { } until && set.Contains(until)).SelectMany(r => r.Flags).Distinct()];
+            // Only character flags: an instance flag of such a rule is a mark, never cleared (MarkedWhenSet).
+            return [.. Of<EnteredRule>().Where(r => r.Until is { } until && set.Contains(until))
+                .SelectMany(r => r.Flags.Where(f => !IsInstanceFlag(f))).Distinct()];
         }
 
         /// <summary>The flags using the object sets: its rules without needs, and those whose needs the character has
@@ -591,9 +621,13 @@ public static partial class Quests
         public IReadOnlyList<NpcRule> Npcs(string areaId) => In<NpcRule>(areaId);
 
         /// <summary>Whether an object of the type exists for a character with these flags (<see cref="ExistsRule"/>; true without
-        /// a rule or a type).</summary>
-        public bool Exists(string? objectType, Func<string, bool> has) =>
-            objectType is null || Of<ExistsRule>().Where(r => r.ObjectType == objectType)
+        /// a rule or a type). Unscoped rules apply everywhere; rules with <see cref="ExistsRule.Area"/> apply only there.</summary>
+        public bool Exists(string? objectType, Func<string, bool> has) => Exists(null, objectType, has);
+
+        /// <summary>Whether an object of the type exists in <paramref name="areaId"/> for a character with these flags.</summary>
+        public bool Exists(string? areaId, string? objectType, Func<string, bool> has) =>
+            objectType is null || Of<ExistsRule>().Where(r => r.ObjectType == objectType
+                    && (r.Area is null || areaId is not null && r.Area == areaId))
                 .All(r => (r.From is null || has(r.From)) && (r.Until is null || !has(r.Until)));
 
         /// <summary>Where an exit of this tile type leads (<see cref="ExistsRule.To"/>), or null.</summary>
@@ -610,14 +644,16 @@ public static partial class Quests
         /// <summary>Whether a rule decides when the NPC type is in the area (<see cref="NpcRule"/>, <see cref="ExistsRule"/>,
         /// <see cref="AppearsRule"/>).</summary>
         public bool ManagesNpc(string areaId, string npcType) =>
-            In<NpcRule>(areaId).Any(r => r.NpcType == npcType) || Of<ExistsRule>().Any(r => r.ObjectType == npcType)
+            In<NpcRule>(areaId).Any(r => r.NpcType == npcType)
+            || Of<ExistsRule>().Any(r => r.ObjectType == npcType && (r.Area is null || r.Area == areaId))
             || In<AppearsRule>(areaId).Any(r => r.NpcType == npcType);
 
         /// <summary>The NPC types a room places that a rule of the area manages (its NpcRules, and the NPCs with a serialisation
         /// flag: ExistsRule), outside towns.</summary>
         public IEnumerable<string> PlacedNpcTypes(string areaId) =>
             In<NpcRule>(areaId).Select(r => r.NpcType)
-                .Concat(Of<ExistsRule>().Select(r => r.ObjectType).Where(t => t.StartsWith("Metadata/NPC/", StringComparison.Ordinal))).Distinct();
+                .Concat(Of<ExistsRule>().Where(r => r.Area is null || r.Area == areaId).Select(r => r.ObjectType)
+                    .Where(t => t.StartsWith("Metadata/NPC/", StringComparison.Ordinal))).Distinct();
 
         /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
         public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague = null) =>
@@ -625,7 +661,7 @@ public static partial class Quests
 
         /// <summary>Whether a room or town NPC of the type stands in the area for a character with these flags.</summary>
         public bool NpcPresent(string areaId, string npcType, Func<string, bool> has, Func<int, bool>? hasLeague, bool alreadyPresent) =>
-            Exists(npcType, has) && In<NpcRule>(areaId).Where(r => r.NpcType == npcType)
+            Exists(areaId, npcType, has) && In<NpcRule>(areaId).Where(r => r.NpcType == npcType)
                 .All(r => (r.ShownBy is null || has(r.ShownBy))
                     && (r.ShownByAny is null || r.ShownByAny.Length == 0 || r.ShownByAny.Any(has))
                     && (r.GoneWith is null || !has(r.GoneWith) || alreadyPresent && r.StayInInstance)
@@ -677,18 +713,32 @@ public static partial class Quests
     }
 
     /// <summary>Every registered table.</summary>
-    public static RuleSet Everything => _everything;
+    public static RuleSet Everything => _view.Everything;
 
     /// <summary>The tables that run for a league with these modules: those of the modules it lists that registered some
     /// (each source on its own: a league runs a module's tables only when it lists that module).</summary>
     public static RuleSet For(IReadOnlySet<string> modules)
     {
-        var everything = _everything;
-        var sources = _sourceList.Where(modules.Contains).ToArray();
+        if (Known(_view, modules, out _, out _) is { } known) return known;
+        // A miss builds under the registry's gate, from the view published then: Build reads Registered, which Register
+        // and its disposal change only under the gate, so the sources, the key and the cache all match what it reads.
+        lock (RegistryGate)
+        {
+            var view = _view;
+            return Known(view, modules, out var sources, out string key)
+                ?? view.BySources.GetOrAdd(key, _ => Build(sources));
+        }
+    }
+
+    // The set of one view for these modules when it needs no build: none, every table, or one already built.
+    static RuleSet? Known(View view, IReadOnlySet<string> modules, out string[] sources, out string key)
+    {
+        sources = view.Sources.Where(modules.Contains).ToArray();
+        key = string.Empty;
         if (sources.Length == 0) return RuleSet.Empty;
-        if (sources.Length == _sourceList.Length) return everything;
-        string key = string.Join(',', sources);
-        return _bySources.GetOrAdd(key, _ => Build(sources));
+        if (sources.Length == view.Sources.Length) return view.Everything;
+        key = string.Join('\0', sources);
+        return view.BySources.GetValueOrDefault(key);
     }
 
     // The registry's static queries: every registered table (Everything).
@@ -702,6 +752,8 @@ public static partial class Quests
     public static IReadOnlyList<NearRule> NearObjects(string areaId) => Everything.NearObjects(areaId);
     public static IReadOnlyList<NearExitRule> NearExits(string areaId) => Everything.NearExits(areaId);
     public static IReadOnlyList<string> OnEntered(string areaId) => Everything.OnEntered(areaId);
+    public static IReadOnlyList<string> MarkedWhenSet(string areaId, IEnumerable<string> setFlags) =>
+        Everything.MarkedWhenSet(areaId, setFlags);
     public static IReadOnlyList<string> OnUsed(string areaId, string objectType, Func<string, bool>? has = null) => Everything.OnUsed(areaId, objectType, has);
     public static IReadOnlyList<string> UseMissing(string areaId, string objectType, Func<string, bool> has) => Everything.UseMissing(areaId, objectType, has);
     public static IReadOnlyList<NearSpawnRule> NearSpawns(string areaId) => Everything.NearSpawns(areaId);
@@ -721,6 +773,7 @@ public static partial class Quests
     public static IReadOnlyList<string> DropsOnKill(string areaId, string varietyId) => Everything.DropsOnKill(areaId, varietyId);
     public static IReadOnlyList<NpcRule> Npcs(string areaId) => Everything.Npcs(areaId);
     public static bool Exists(string? objectType, Func<string, bool> has) => Everything.Exists(objectType, has);
+    public static bool Exists(string? areaId, string? objectType, Func<string, bool> has) => Everything.Exists(areaId, objectType, has);
     public static string? ExitTo(string? objectType) => Everything.ExitTo(objectType);
     public static IEnumerable<(string Type, string To)> ExitDestinations() => Everything.ExitDestinations();
     public static bool ManagesNpc(string areaId, string npcType) => Everything.ManagesNpc(areaId, npcType);
@@ -898,9 +951,9 @@ public static partial class Quests
                 if (r.Index < 0 || r.Index > byte.MaxValue) continue;
                 if (r.IntOrNull("QuestFlagComplete") is not int flagRow || !flagNames.TryGetValue(flagRow, out string? flag)) continue;
                 byRow[(byte)r.Index] = flag;
-                // Rows without a UIFile are the tutorial completion flags (0..18) and HidePopups (77); rows with a UIFile
-                // are Help Panel articles (23..76, ArticleRead*), which stay unread individually when tutorials are skipped.
-                if (string.IsNullOrEmpty(r.TextOrNull("UIFile")) && seen.Add(flag))
+                // Retail 3.29 AllTutorials skip sets all Tutorial.dat QuestFlagComplete flags,
+                // including Help Panel ArticleRead* rows (23..76) and HidePopups (77).
+                if (seen.Add(flag))
                     allFlags.Add(flag);
             }
             if (seen.Add(CompletedAllTutorials)) allFlags.Add(CompletedAllTutorials);

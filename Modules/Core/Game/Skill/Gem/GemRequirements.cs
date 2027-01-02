@@ -40,6 +40,22 @@ public static partial class Game
         };
     }
 
+    /// <summary>The character's side of <see cref="GemRequirementsUnmetAt(Player, Item?, GemRequirementSnapshot?, uint?)"/>
+    /// (level, attributes, waivers), for the key of a kept answer that depends on which gems are admitted.</summary>
+    readonly record struct GemRequirementInputs(int Level, int RequirementLevel, int Strength, int Dexterity, int Intelligence,
+        bool IgnoreAttributeRequirements, long ExemptionsRevision)
+    {
+        public static GemRequirementInputs Of(Player player)
+        {
+            var pools = player.Pools;
+            return new(pools.Level, GameEvents.ResolveRequirementLevel(player, pools.Level),
+                RequirementAttribute(player, Stat.Strength, pools.Strength),
+                RequirementAttribute(player, Stat.Dexterity, pools.Dexterity),
+                RequirementAttribute(player, Stat.Intelligence, pools.Intelligence),
+                pools.IgnoreAttributeRequirements, GameEvents.RequirementExemptions.Revision);
+        }
+    }
+
     static bool SocketedGemAttributeRequirementsIgnored(ItemCatalog catalog, Item host, SocketColour colour) =>
         ItemModStats.LocalValue(host, catalog.Mods, Stat.LocalGemsSocketedHaveNoAttributeRequirements) != 0
         || colour == SocketColour.Blue && ItemModStats.LocalValue(host, catalog.Mods, Stat.LocalGemsSocketedInBlueSocketsHaveNoAttributeRequirements) != 0;

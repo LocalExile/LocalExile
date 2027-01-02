@@ -56,7 +56,7 @@ public static class MtxStatisticTracking
     sealed class RunKillTracker
     {
         public readonly object Lock = new();
-        public readonly Dictionary<string, ulong[]> ByCharacter = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, ulong[]> ByCharacter = new(Saves.SaveNames);
         public readonly HashSet<uint> CountedMonsters = [];
         public long Version;
         public long LastTouchedMs = Environment.TickCount64;
@@ -462,11 +462,18 @@ public static class MtxStatisticTracking
         return Task.CompletedTask;
     }
 
+    static Task OnPlayerEntered(Player player)
+    {
+        _ = StateFor(player);
+        return Task.CompletedTask;
+    }
+
     /// <summary>Subscribes the tracker's game events for a loaded module.</summary>
     internal static void Register(string owner)
     {
         Volatile.Write(ref _catalog, BuildCatalog());
         GameEvents.BeforeSaveFlush.Add(owner, () => FlushAccounts(retire: false));
+        GameEvents.PlayerEntered.Add(owner, OnPlayerEntered);
         GameEvents.ClientReady.Add(owner, Prepare);
         GameEvents.AreaTick.Add(owner, GameEvents.Always(Tick));
         GameEvents.PlayerLeaving.Add(owner, OnPlayerLeaving);
@@ -707,8 +714,8 @@ public static class MtxStatisticTracking
 
         rows.Sort((a, b) =>
         {
-            bool aViewer = string.Equals(a.Name, viewer, StringComparison.OrdinalIgnoreCase);
-            bool bViewer = string.Equals(b.Name, viewer, StringComparison.OrdinalIgnoreCase);
+            bool aViewer = Saves.SaveNames.Equals(a.Name, viewer);
+            bool bViewer = Saves.SaveNames.Equals(b.Name, viewer);
             if (aViewer != bViewer) return aViewer ? -1 : 1;
             return StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
         });

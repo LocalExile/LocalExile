@@ -26,6 +26,12 @@ uses. A list of plain values (passive ids, quest flags, an item's links) is a JS
 doesn't know (a newer build wrote it) is kept as it is by the next write, in the `unknown` column of its record: an older
 build drops an item field it doesn't know, such as `Influences`, when it saves that item.
 
+Names in these tables are `NOCASE`, which folds only ASCII A-Z: "Éva" and "éva" are two characters. What is kept in
+memory by name and decides which save is read or written compares names with `Saves.SaveNames`, not
+`OrdinalIgnoreCase`. `AccountService` refuses a new character name equal to another character's under
+`OrdinalIgnoreCase`, and the same for accounts; adding a row to the store directly does not. A name typed for someone
+online goes through `Saves.TypedName` first, which allows any case unless that could mean the wrong one of such a pair.
+
 Before the save tables, each save was one JSON row (`characters`, `stashes` with `stash_tabs`, `deleted_characters`,
 the character list in what is now `account_characters_json`). The first Gateway start with them copies the database
 (`characters.db.backup-<time>`), moves every save over, reads each one back and stops with nothing changed if one does
@@ -90,19 +96,26 @@ A stash change writes the stash's header and only the tab it changed: a click in
 
 When a save fails (a full disk, a database another program holds too long), the database rolls the whole transaction
 back, the objects it changed in memory are dropped and loaded again from the database on their next use (a dropped copy
-refuses any further change), and the error closes the connection. Memory is never ahead of the disk, and the next login
-finds everything as last saved. A pickup from the ground whose save fails puts the item back on the ground.
+refuses any further change), and the error closes the connection. The next login finds everything as last saved. A pickup
+from the ground whose save fails puts the item back on the ground.
 
 The Gateway is a single-player server: one player plays at a time, and each connection's messages are handled in order.
 A transaction holds the database's lock from its first change to its commit, so no other save lands in between.
 
-## Experience and flask charges: saved every few seconds
+## Experience and flask charges: saved at the checkpoint
 
 Kills come by the hundred per second, and a committed write per kill would queue the Gateway behind the disk. So
-experience and the flask charges kills refill are kept in memory and saved within 5 s (`CharacterSaves.ExperienceSaveInterval`),
-at a level-up (at once, before the account hears of it), when the connection ends (a logout, an area change, a client
-crash), when the Gateway stops, and with any other write of the character's save (an item move carries them along). A
-crash or a power cut loses at most those few seconds of them; items are never kept this way.
+experience and flask charges (gained and spent) are kept in memory and saved at the next save checkpoint
+(`Program.SaveCheckpointInterval`: 45 s, `Game_SAVE_CHECKPOINT_SECONDS` sets it and 0 turns it off), when the
+connection ends (a logout, an area change, a client crash), when the Gateway stops, and with any inventory save (an item
+move carries them along). Experience is also saved at a level-up (at once, before the account hears of it). A feature
+that only flushes the session (`Saves.FlushSession`) writes what is already in the character's save, not these. When an
+inventory save fails, the dropped copy takes its unsaved charges with it: flasks go back to their last saved charges.
+
+An item change goes into the character's save at once (except the Legion crystal's charge, saved like the flask
+charges). While the character is in an area that save is itself kept in memory (`Saves.PinSession`) and written to the
+database at the same checkpoint or exit, or by a feature's flush. A crash or a power cut loses at most what came after
+the last of these.
 
 The experience total in memory is the character's, shared by its connections, not a connection's copy: kills from
 projectiles or Righteous Fire and an older connection still finishing during an area change all add to it, and none

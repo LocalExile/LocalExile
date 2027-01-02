@@ -60,10 +60,10 @@ public sealed class DeliriumMirrorEncounter
     static int MaxRewardTiles => MirrorRewardPool.Length;
 
     static readonly string[] FallbackMirrorComponents = ["Positioned", "BaseEvents", "Functions", "Animated", "MinimapIcon", "StateMachine"];
-    // AfflictionRewardTypes kinds the mirror offers. 20 (Labyrinth) is in; 7 (Abyss) and 22 (Legion) are out: in 3.29 only Abyss
-    // gives Abyss Jewels and Stygian Vises, and Timeless Splinters drop only from Legion with Incubators removed.
-    // SimulacrumRewards.Eligible still handles 7 and 22 for saves that already rolled them.
-    internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 8, 10, 11, 13, 14, 15, 17, 20, 23, 24, 25];
+    // AfflictionRewardTypes kinds the mirror offers. 20 (Labyrinth) is in. Out are the kinds whose items other content no
+    // longer gives in 3.29: 7 (Abyss), 10 (Breach, 3.27), 15 (Fossils, 3.28), 19 (Talismans), 22 (Legion) and 24 (Catalysts).
+    // SimulacrumRewards still pays them for saves that already rolled them: 10, 19 and 22 as currency.
+    internal static readonly int[] MirrorRewardPool = [0, 1, 2, 3, 4, 5, 6, 8, 11, 13, 14, 17, 20, 23, 25];
     static readonly uint[] EndgameRewardStats =
     [
         Stat.MapEndgameAfflictionReward1, Stat.MapEndgameAfflictionReward2, Stat.MapEndgameAfflictionReward3,
@@ -154,16 +154,20 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public bool TilesDirty;
         [System.Text.Json.Serialization.JsonIgnore] public bool SuppressRewardTypes;
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning;
-        internal MirrorState? Pending;
+        internal int DirtyVersion;
+        internal int FlushedVersion;
         internal bool Retired;
 
-        // All persisted collections are detached under the synchronous state lock.
-        // Runtime-only data such as the fog grid is ignored by the serializer.
+        // Mark dirty under lock(state) without cloning 9 collections per kill; Flush materializes once per flush.
         internal void Checkpoint()
         {
             if (Retired) return;
+            DirtyVersion++;
+        }
+
+        internal MirrorState DetachSnapshot()
+        {
             var copy = (MirrorState)MemberwiseClone();
-            copy.Pending = null;
             copy.Rewards = [.. Rewards];
             copy.RewardPoints = [.. RewardPoints];
             copy.RewardCounts = [.. RewardCounts];
@@ -173,7 +177,7 @@ public sealed class DeliriumMirrorEncounter
             copy.Bosses = new(Bosses);
             copy.RewardedBosses = [.. RewardedBosses];
             copy.RewardedBossVarieties = [.. RewardedBossVarieties];
-            Pending = copy;
+            return copy;
         }
         internal int[] PreviousRewards = [];
         internal readonly List<EntityId> FogCandidates = [];
@@ -352,8 +356,9 @@ public sealed class DeliriumMirrorEncounter
                     state.Checkpoint();
                     volatiles = DeliriumVolatiles.Snapshot(state.Volatiles);
                 }
+                snapshot = state.DirtyVersion != state.FlushedVersion ? state.DetachSnapshot() : null;
+                state.FlushedVersion = state.DirtyVersion;
                 state.Retired = true;
-                snapshot = state.Pending;
                 if (state.FogArea is { } area)
                 {
                     if (area.Owned) ClearFogDifficulty(state);
@@ -394,7 +399,7 @@ public sealed class DeliriumMirrorEncounter
             // character of level 72+ in an area below 65 (poewiki Delirium).
             if (!global::Game.AllowsRandomLeagueEncounters(request.Area, id, request.Map)
                 || ServerLevels.AreaLevel(id) < 65 && InGame.Keys.FirstOrDefault(p => !p.Closed
-                    && string.Equals(CharacterName(p), request.Character, StringComparison.OrdinalIgnoreCase)) is { Pools.Level: >= 72 })
+                    && Saves.SaveNames.Equals(CharacterName(p), request.Character)) is { Pools.Level: >= 72 })
                 return null;
         }
         else if (!DeliriumScarabs.Eligible(request.Area, stats) || S(Stat.MapAreaUnderlevelled) > 0) return null;
@@ -479,21 +484,27 @@ public sealed class DeliriumMirrorEncounter
     void SaveLocked(InstanceState instance, MirrorState state)
     {
         if (unloaded || state.Retired) return;
+        state.DirtyVersion++;
         instance.ContentState[StateKey] = JsonSerializer.Serialize(state, _json);
-        state.Pending = null;
+        state.FlushedVersion = state.DirtyVersion;
     }
 
     void Flush(InstanceState instance, MirrorState state)
     {
-        MirrorState? pending;
-        lock (state) pending = state.Pending;
-        if (pending is null) return;
-        string text = JsonSerializer.Serialize(pending, _json);
+        MirrorState? snapshot;
+        int version;
         lock (state)
         {
-            if (unloaded || state.Retired || !ReferenceEquals(pending, state.Pending)) return;
+            if (unloaded || state.Retired || state.DirtyVersion == state.FlushedVersion) return;
+            version = state.DirtyVersion;
+            snapshot = state.DetachSnapshot();
+        }
+        string text = JsonSerializer.Serialize(snapshot, _json);
+        lock (state)
+        {
+            if (unloaded || state.Retired || state.DirtyVersion != version || state.FlushedVersion >= version) return;
             instance.ContentState[StateKey] = text;
-            state.Pending = null;
+            state.FlushedVersion = version;
         }
     }
 
@@ -1057,7 +1068,7 @@ public sealed class DeliriumMirrorEncounter
                     state.Retire.Clear();
                     foreach (uint id in state.Monsters)
                     {
-                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantMonsters.TryGetValue(id, out m))
+                        if ((!player.Area.Monsters.TryGetValue(id, out var m) && !player.Area.DormantRoster.TryGetValue(id, out m))
                             || m.Dead || m.Life == 0)
                         {
                             state.Retire.Add(id);
@@ -1711,12 +1722,12 @@ public sealed class DeliriumMirrorEncounter
             bool dormant = false;
             if (!player.Area.Monsters.TryGetValue(id, out var m))
             {
-                if (!player.Area.DormantMonsters.TryGetValue(id, out m)) continue;
+                if (!player.Area.DormantRoster.TryGetValue(id, out m)) continue;
                 dormant = true;
             }
             if (m.Dead || m.Life == 0) continue;
             m.Life = 0; m.Dead = true; m.Aggro = false; m.ActionGeneration++;
-            if (dormant) player.Area.DormantMonsters.Remove(id);
+            if (dormant) player.Area.DormantRoster.Remove(id);
             else player.Area.Monsters.Remove(id);
             player.Instance.World.MonsterOrigins.TryRemove(id, out _);
             gone.Add(id);
@@ -1919,7 +1930,7 @@ public sealed class DeliriumMirrorEncounter
                 centre.Y + (int)Math.Round(Math.Sin(a) * radius)));
             if (!player.Layout.WalkableFor(at.X, at.Y, 1)) at = centre;
             await SpawnMonster(player, variety, level, rarity, at.X, at.Y,
-                mods: rolledMods, extraMods: extra, unrisen: false, log: GameServer.Core.Diagnostics.ServerTrace.Packets,
+                mods: rolledMods, extraMods: extra, unrisen: false, bulk: true, log: GameServer.Core.Diagnostics.ServerTrace.Packets,
                 ownedCurrent: () => _context.Lifetime.IsActive && Current(player) && IsActive(state),
                 owned: (spawnedId, monster) =>
                 {
@@ -1950,6 +1961,6 @@ public sealed class DeliriumMirrorEncounter
     /// so the HUD shows the Delirium fast-forward button even when no other owner-flagged encounter spawned.</summary>
     public IReadOnlyList<string> QuestFlags(Player player) =>
         IsEligibleMap(player) && !IsDeliriousMap(player) && (MapRunOf(player)?.Owner is not { Length: > 0 } owner
-            || string.Equals(owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            || Saves.SaveNames.Equals(owner, CharacterName(player)))
             ? OwnerFlags : NoFlags;
 }

@@ -196,7 +196,20 @@ public static partial class Game
     // ---- Hollow Palm Technique ----
 
     public static WeaponProfile WithHollowPalm(this WeaponProfile profile, bool unencumbered) =>
-        unencumbered ? profile with { DualWield = true } : profile;
+        profile.Unarmed && unencumbered ? profile with { DualWield = true } : profile;
+
+    /// <summary>True when <paramref name="equipment"/> has no active Weapon1, Offhand1, or Gloves.</summary>
+    public static bool IsUnencumberedSlots(
+        IReadOnlyList<(byte Row, InventoryItem Item)> equipment, Func<uint, bool> isInactive)
+    {
+        for (int i = 0; i < equipment.Count; i++)
+        {
+            var (row, item) = equipment[i];
+            if (row is PlayerInventories.Weapon1 or PlayerInventories.Offhand1 or PlayerInventories.Gloves
+                && !isInactive(item.Id)) return false;
+        }
+        return true;
+    }
 
     /// <summary>True when <paramref name="player"/> has no active Weapon1, Offhand1, or Gloves equipped.</summary>
     public static bool IsUnencumberedSlots(Player player)
@@ -232,8 +245,9 @@ public static partial class Game
             if (NodeHasStat(tree, node, statId)) return true;
         if (player.Character.ClusterPassives.Count > 0)
         {
+            var jewels = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
             foreach (var (key, value) in ClusterJewelStats.For(
-                player, ItemsOf(player).Items(PlayerInventories.PassiveJewels), ItemsFor(player).Mods, Stats))
+                player, jewels, ItemsFor(player).Mods, Stats))
                 if (key == statId && value != 0) return true;
         }
         return false;

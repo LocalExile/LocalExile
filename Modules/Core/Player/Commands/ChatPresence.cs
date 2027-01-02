@@ -43,7 +43,7 @@ static class ChatPresence
 
     readonly record struct State(bool Afk, string AfkMessage, bool Dnd, string DndMessage, string? AutoReply);
 
-    static readonly ConcurrentDictionary<string, State> Table = new(StringComparer.OrdinalIgnoreCase);
+    static readonly ConcurrentDictionary<string, State> Table = new(Saves.SaveNames);
 
     public static bool IsActionPacket(ushort id) => ActionPackets.Contains(id);
 
@@ -135,14 +135,16 @@ static class ChatPresence
             Table.TryRemove(name, out _);
             return;
         }
-        _ = ClearIfNotReturned(player, name);
+        if (ExecutionContext.IsFlowSuppressed()) _ = ClearIfNotReturned(new WeakReference<Player>(player), name);
+        else using (ExecutionContext.SuppressFlow()) _ = ClearIfNotReturned(new WeakReference<Player>(player), name);
     }
 
-    static async Task ClearIfNotReturned(Player leaving, string name)
+    static async Task ClearIfNotReturned(WeakReference<Player> leavingRef, string name)
     {
         await Task.Delay(TransferGrace);
-        if (!leaving.Closed || InGame.Keys.Any(p => !ReferenceEquals(p, leaving) && !p.Closed
-            && string.Equals(CharacterName(p), name, StringComparison.OrdinalIgnoreCase)))
+        if (leavingRef.TryGetTarget(out var leaving) && !leaving.Closed) return;
+        if (InGame.Keys.Any(p => !ReferenceEquals(p, leaving) && !p.Closed
+            && Saves.SaveNames.Equals(CharacterName(p), name)))
             return;
         Table.TryRemove(name, out _);
     }

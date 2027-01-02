@@ -82,12 +82,21 @@ public sealed class QuestSimulator
 
     public QuestSimulator Set(IEnumerable<string> flags, bool on = true)
     {
+        List<string> firstSet = [];
         foreach (var f in flags)
         {
             // A session flag, or an instance's own state (Quests.IsInstanceFlag): both go with the area.
             var target = QuestStates.Default.IsSession(f) || Quests.IsInstanceFlag(f) ? SessionFlags : Flags;
-            if (on ? target.Add(f) | Unearned.Remove(f) : target.Remove(f)) Log.Add($"{(on ? "+" : "-")}{f}");
+            if (on ? target.Add(f) | Unearned.Remove(f) : target.Remove(f))
+            {
+                Log.Add($"{(on ? "+" : "-")}{f}");
+                if (on) firstSet.Add(f);
+            }
         }
+        // The instance marks set with a first-set flag, as the server's CommitQuestFlags (Quests.MarkedWhenSet).
+        if (Area is { } here && firstSet.Count > 0)
+            foreach (var mark in Quests.MarkedWhenSet(here, firstSet))
+                if (SessionFlags.Add(mark)) Log.Add($"+{mark}");
         var (points, due) = rewards.NewRefunds(Flags, credited);
         RefundPoints += points;
         credited.UnionWith(due);
@@ -295,7 +304,7 @@ public sealed class QuestSimulator
     {
         var appears = Quests.Appearing(area).Where(r => r.NpcType == npc).ToList();
         if (appears.Count > 0)
-            return Appeared.Contains(npc) && Quests.Exists(npc, Has) && appears.All(r => r.GoneWith is null || !Has(r.GoneWith))
+            return Appeared.Contains(npc) && Quests.Exists(area, npc, Has) && appears.All(r => r.GoneWith is null || !Has(r.GoneWith))
                 || appears.Any(r => r.GoneWith is { } gone && !Has(gone) && Quests.SpawnEncounterFinished(area, r.Variety, Has));
         return !Quests.ManagesNpc(area, npc) || Quests.NpcPresent(area, npc, Has);
     }

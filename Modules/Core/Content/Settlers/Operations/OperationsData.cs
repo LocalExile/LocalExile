@@ -555,7 +555,7 @@ public static class OperationsData
             var r = baseTypes[row];
             string id = r.TextOrNull("Id") ?? "";
             string name = r.TextOrNull("Name") ?? "";
-            if (!id.Contains("Runegraft", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!id.Contains("Runegraft", StringComparison.OrdinalIgnoreCase) || ItemDrops.IsRetired(id)) continue;
             if (name.Contains("[DNT", StringComparison.OrdinalIgnoreCase) || string.IsNullOrWhiteSpace(name)) continue;
             uint hash = r.UIntOrNull("HASH32") ?? 0;
             if (hash == 0) hash = ItemCatalog.ComputeHash32(id);

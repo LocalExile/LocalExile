@@ -69,7 +69,7 @@ public sealed class SanctumEncounter
         /// whoever in the party lands the kill.</summary>
         public Player? Owner { get; set; }
         public bool OwnsRun(Player player) => Owner is null || ReferenceEquals(Owner, player)
-            || string.Equals(Owner.Character.Name, player.Character.Name, StringComparison.OrdinalIgnoreCase);
+            || Saves.SaveNames.Equals(Owner.Character.Name, player.Character.Name);
         // The instance can stay occupied while the owner reconnects. Only keep what is needed to credit those kills.
         internal List<(uint Id, string Variety, (int X, int Y) At)>? PendingKills;
         /// <summary>Lycia, Unholy Heretic (floor 4's boss): her id, the corridor spots she falls back to, how many she
@@ -2117,7 +2117,8 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
     {
         uint id = player.TakeObjectId();
         var gate = new AreaTransitionObject(pos.X, pos.Y, destination, template.Model, Rotation: template.Rotation,
-            Height: float.IsNaN(template.Z) ? null : template.Z) { Label = label };
+            Height: float.IsNaN(template.Z) ? null : template.Z)
+            { Flipped = template.Mirrored, Scale = template.Scale, Label = label };
         byte[] blob = InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(AreaTransitionObject.MetadataPath), gate.Blob());
         await SendWorldCreate(player, id, () => blob, $"0x02bb {name} 0x{id:x} at ({pos.X}, {pos.Y})", wake: true, awaitBirth: false);
         return id;
@@ -3096,8 +3097,12 @@ e.Object.Type == BeyondTransitionType || e.Object.Model.Contains(BeyondTransitio
             if (bt is not { Supported: true }) continue;
             int qty = offer.StackCount;
 
-            var item = ItemCatalog.Create(bt) with { StackSize = (ushort)Math.Clamp(qty, 1, ushort.MaxValue) };
-            await DropGroundItem(player, at, item, $"Sanctum {label} Reward ({qty}x {offer.DisplayName})");
+            // Prepared here so the log names what drops; the ground add does not prepare it again.
+            var item = GameEvents.PrepareGroundItem(player,
+                ItemCatalog.Create(bt) with { StackSize = (ushort)Math.Clamp(qty, 1, ushort.MaxValue) });
+            string name = item.TypeHash == bt.Hash
+                ? offer.DisplayName : ItemsFor(player).ByHash(item.TypeHash)?.Name ?? offer.DisplayName;
+            await DropGroundItem(player, at, item, $"Sanctum {label} Reward ({item.StackSize}x {name})");
             dropped++;
         }
         if (SanctumTables.SanctumRulesRow is { } ruleRow)

@@ -212,7 +212,9 @@ public static partial class Game
             {
                 Use = null,
                 Projectile = null,
-                Damage = attack.Damage.Convert(new DamageConversion().AddSkill(DamageType.Physical, element,
+                Damage = MonsterModEffects.ConvertHit(attack.Damage,
+                    new DamageConversion().AddSkill(DamageType.Physical,
+                    element,
                     Own(Stat.ElementalStrikePhysicalDamagePctToConvert))),
             };
             var direction = from == aim ? new ProjectileVector(1, 0) : (Vector(aim) - Vector(from)).Unit;
@@ -346,28 +348,82 @@ public static partial class Game
             return range > 0 ? Math.Clamp(flight.Distance / range, 0, 1) : 0;
         }
 
+        // A projectile's own hit on a skill object (Tornado, Hydrosphere). It takes the projectile's
+        // per-hit damage rolls and exerted damage multiplier. It is not the whole hit on an enemy:
+        // what that hit changes by the enemy's state is never applied here. Double and triple damage are
+        // already applied; the caller applies the strike damage modifiers and the returned critical multiplier.
+        DamagePacket SkillObjectHit(ProjectileDamage contact, ProjectileOffense shot,
+            IReadOnlyDictionary<uint, int> stats, out bool critical, out int criticalMultiplier)
+        {
+            var rng = contact.Projectile.RandomSource;
+
+            // Also resolves the contact's random-element gains, as for a target in no particular state.
+            shot = shot.Against(false, 0, false, false, false, false,
+                contact: new TargetContact { AddedFire = FlameWallAddedFire(contact.Projectile) },
+                areaContact: contact.IsArea, random: rng);
+            double more = contact.Multiplier;
+            if (shot.FreezingPulseFalloff)
+                more *= 1 - FreezingPulseFlightProgress(contact.Projectile) * .5;
+            var baseHit = contact.IsArea ? shot.AreaHit ?? shot.Hit : shot.Hit;
+            baseHit = ProjectileChainChaos(baseHit, stats, contact.Projectile.CompletedChains);
+            var hit = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
+                .Hit(baseHit).Scale(more);
+            bool exertedAttack = shot.DirectAttackContact && !shot.Mirage;
+            int warcries = !exertedAttack ? 0
+                : (shot.IntimidatingCryExerted ? 1 : 0) + shot.OtherWarcryExertions + (shot.RallyingDamage.HasValue ? 1 : 0);
+            var damageRoll = WithExertedAttackRollModifiers(HitRollsFor(stats).WithoutDamageScaling()
+                    .ForSkill(name => shot.SkillStats.GetValueOrDefault(name), shot.Spell,
+                        finalRepeat: contact.Projectile.Use.RepeatsLeft == 0,
+                        elementalSkill: IsElementalSkill(Player, shot.Effect), effectId: SkillsFor(Player).EffectId(shot.Effect),
+                        area: contact.IsArea),
+                    shot.IntimidatingCryExerted,
+                    shot.CriticalRoll?.MirageWarcryExerted == true ? Math.Max(1, warcries) : warcries, stats, shot.SkillStats)
+                .ForWeapon(shot.WeaponLocal);
+            long criticalDoubleDamage = HitRollModifiers.CriticalDoubleDamageOf(stats, shot.SkillStats);
+            var packet = damageRoll.RollBeforeCritical(hit, rng, criticalDoubleDamage, out var lightningLuck);
+            if (exertedAttack && shot.CriticalRoll?.MirageWarcryExerted != true)
+                packet = WithExertedAttackDamage(packet, shot.SkillStats, shot.IntimidatingCryExerted, shot.OtherWarcryExertions,
+                    shot.RallyingDamage, stats, ambush: shot.CriticalRoll?.AmbushExerted == true);
+            critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats,
+                !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
+            packet = damageRoll.CompleteCriticalMultiplier(packet, rng, critical, criticalDoubleDamage, lightningLuck);
+            criticalMultiplier = !critical ? 100 : BifurcatedCriticalMultiplier(shot.NoExtraCriticalDamage ? 100
+                : Math.Max(100, shot.CriticalMultiplier), twiceCritical);
+            return packet;
+        }
+
         ProjectileHitResult ContactTornado(TornadoOrb orb, ProjectileDamage contact, ProjectileOffense shot)
         {
             if (!orb.Absorbs(contact.At) || !orb.Current() || !contact.IsDirectContact || shot.ActualCaster is not null
                 || shot.FromTrapOrMine || shot.FromTotem || contact.Projectile.Use.Owner.Id != Player.Id)
                 return ProjectileHitResult.Miss;
 
-            var stats = CharacterPlayerStats(Player);
             var rng = contact.Projectile.RandomSource;
-            var addedFire = FlameWallAddedFire(contact.Projectile);
-            if (!addedFire.IsZero)
-                shot = shot.Against(false, 0, false, false, false, false,
-                    contact: new TargetContact { AddedFire = addedFire }, areaContact: false, random: rng);
-            double more = contact.Multiplier;
-            if (shot.FreezingPulseFalloff)
-                more *= 1 - FreezingPulseFlightProgress(contact.Projectile) * .5;
-            var packet = new SkillDamageContext(shot.Spell ? SkillHitKind.Spell : SkillHitKind.Attack, stats)
-                .Hit(shot.Hit).Scale(more).Roll(rng);
-            bool critical = RollCriticalStrikeCore(Player, shot.CriticalChance, out bool twiceCritical, shot.SkillStats,
-                !shot.Spell, shot.Spell, shot.CriticalRoll, stats, forced: false, random: null, shot.FinalSpellRepeat);
+            // A Rampage shot rolls as its hit on an enemy does, with no player damage roll here,
+            // and ends with its streak.
+            if (shot.RampageEpoch is long epoch)
+            {
+                if (!RampageEffectCurrent(Player, epoch)) return ProjectileHitResult.Miss;
+                var daemonHit = shot.Hit;
+                var wallFire = FlameWallAddedFire(contact.Projectile);
+                if (!wallFire.IsZero)
+                    daemonHit = daemonHit.Add(DamageType.Fire, wallFire.Scale(shot.RampageAddedEffectiveness));
+                var daemonPacket = daemonHit.Scale(contact.Multiplier).Roll(rng);
+                if (rng.Next(10000) < shot.CriticalChance)
+                    daemonPacket = daemonPacket.Scale(CriticalHitMultiplier(Math.Max(100, shot.CriticalMultiplier),
+                        shot.NoExtraCriticalDamage, shot.TargetCritical.FixedMultiplier) / 100d);
+                return AbsorbIntoTornado(orb, daemonPacket, contact);
+            }
+
+            var stats = CharacterPlayerStats(Player);
+            var packet = SkillObjectHit(contact, shot, stats, out bool critical, out int multiplier);
             packet = HitRollModifiers.ApplyStrikeDamage(packet, critical, stats);
-            if (critical)
-                packet = packet.Scale(BifurcatedCriticalMultiplier(Math.Max(100, shot.CriticalMultiplier), twiceCritical) / 100d);
+            packet = packet.Scale(multiplier / 100d);
+            return AbsorbIntoTornado(orb, packet, contact);
+        }
+
+        static ProjectileHitResult AbsorbIntoTornado(TornadoOrb orb, DamagePacket packet, ProjectileDamage contact)
+        {
             orb.Absorbed = orb.Absorbed.Add(packet.Scale(orb.Absorb / 100d));
             orb.Hits++;
             if (ServerTrace.Projectiles)

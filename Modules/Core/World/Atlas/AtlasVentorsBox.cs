@@ -210,7 +210,9 @@ public static partial class AtlasAnomalies
             return await use.Refuse(player, "You cannot use this strongbox right now.");
         if (!PlayerWalk.InWalkUpRange(player.Walk.Position(AreaTime(player)), (state.ObjX, state.ObjY), 20))
             return await use.Refuse(player, "You are too far from the strongbox.");
-        if (use.Find(player) is not { } stack)
+        // Validation, payment and the box state share Saves.Atomically's persistence gate. External currency sources
+        // are deliberately out of scope here: their callbacks must never run while that gate and its transaction are held.
+        if (use.Find(player, includeExternalSources: false) is not { } stack)
             return await use.Refuse(player, "The item is unavailable. Carry the currency in your inventory.");
         string? orb = ItemsFor(player).ByHash(stack.Used.Item.TypeHash)?.Id;
         if (orb is not (CurrencyEffects.VaalOrb or CurrencyEffects.DivineOrb))
@@ -243,7 +245,8 @@ public static partial class AtlasAnomalies
                 return;
             }
             bool vaal = orb == CurrencyEffects.VaalOrb;
-            if (use.Pay(player, stack, $"{(vaal ? "Vaal" : "Divine")} Orb used on Ventor's Strongbox 0x{use.TargetId:x}") is not { } paid)
+            if (use.Pay(player, stack, $"{(vaal ? "Vaal" : "Divine")} Orb used on Ventor's Strongbox 0x{use.TargetId:x}",
+                includeExternalSources: false) is not { } paid)
             {
                 refusal = "The item is no longer available.";
                 return;

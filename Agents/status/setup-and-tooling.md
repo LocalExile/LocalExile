@@ -23,6 +23,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   missing or whose manifest version changed (stamps in `data/extract-stamps.json`); `live.ps1` runs its `-Servers`
   entries (`game-files.zip`, the GGPK root hash) on every start (`-NoExtract` to skip), the full manifest is the
   maintainer's input to `client-sql.ps1 diff`, and the Gateway warns once at startup about any missing file.
+  Each game pack build uses its own temporary archive, so an interrupted build cannot block the next one.
   Code: `scripts/dev/extract-data.ps1`, `GameDataFiles.cs`.
   Docs: [GettingStarted](../GettingStarted.md) step 7.
 - The servers run without `Client/`: level generation and the Phrecia graph check read `data/game-files.zip` (every file
@@ -163,7 +164,15 @@ Part of [Status](../Status.md); what to build next in this area is in
   `example`, `hello`, `bossloot` and `doubleexperience` were
   later removed; Waypoint installs mods. A release ships none.
   A mod reaches what a module reaches (the Gateway and Game are public; `depends` may name a module). `GameEvents` is
-  the shared hook system for modules and mods. `InstancePacks` lets them change an instance's packs before the draw.
+  the shared hook system for modules and mods. `ItemStackLimit` lets a mod change an item type's per-cell stack limit in
+  the player inventory and normal grid stash tabs without changing the catalogue's stack size for loot and rewards.
+  Stackable types with a Stack component only; both directions of stack limit are allowed (stacks above a lowered limit
+  stay until split or moved), while full-stack conversions, card sets, special stash tabs/lockers and generated
+  reward piles stay on catalogue sizes. Subscribers run before inventory/stash locks are taken, so they may read
+  another store without deadlocking.
+  `InstancePacks` lets them change an instance's packs before the draw.
+  Mods can read reflected ailments while active and use `PlayerDeath.Cause` for deaths such as an expired Offering.
+  `DropRoll.AddTransform` can use the kill or preview's random stream in registration order with existing transforms.
   Changes to `DerivedStats`, pool, source and skill subscriptions refresh the affected player stats on the next frame.
   A mod runs in every league unless it requires listing. On unload the host releases its subscriptions and switches
   (`ChatRoutes.Use`, `ExchangeRateStore.Use`). `GameServer.Modding` is only
@@ -248,6 +257,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   still to do, and so is checking that `trace-crash.js` reads the client's receive pump right.
   Code: `ServerLog.cs`, `PacketHistory.cs`, `Program.Connection.cs`, `scripts/dev/live.ps1`.
   Docs: [debugging](../docs/dev/debugging.md).
+
+- In-game bug reporting (`/bug`, `Game.BugReports`): captures redacted local drafts with 4-character short codes,
+  co-op ownership checks, per-player cooldowns, and off-frame relay submission; mods call `Game.BugReports.CaptureAsync`
+  and `SubmitAsync`. Unit-tested locally; live client confirmation flow not yet verified.
+  Code: `src/GameServer.Gateway/BugReport/`, `Modules/Core/Game/BugReports.cs`.
+  Docs: [bug reporting](../docs/dev/bug-reporting.md).
 
 - Cheap session clients: `live.ps1 -Session S` starts every session client through `scripts/dev/nullifier.py`, which
   spawns it in its session folder inside a kill-on-close job, with a Frida agent that gives its two-copies mutexes

@@ -128,16 +128,8 @@ public static class InstantLocationSkill
             ? x >= 0 && y >= 0 && !walkBarrier.Contains((x, y))
             : x >= 0 && y >= 0 && x < player.Layout.GridW && y < player.Layout.GridH
                 && walkable!(x, y) && !walkBarrier.Contains((x, y));
-        bool Blocked(int x, int y)
-        {
-            for (int i = 0; i < blockers.Count; i++)
-            {
-                var b = blockers[i];
-                if (Math.Max(Math.Abs((long)x - b.X), Math.Abs((long)y - b.Y)) - b.Size < 2)
-                    return true;
-            }
-            return false;
-        }
+        bool Blocked(int x, int y) => ClientPathfinder.ObjectBlocks(blockers, x, y,
+            LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4);
         bool ClearSightLine((int X, int Y) target)
         {
             // 0x141c006d0 -> 0x141d8c6d0(..., 1) -> 0x141d98830: every cell along the line must have layer-1 sight >= 1
@@ -181,15 +173,9 @@ public static class InstantLocationSkill
         {
             // Aiming onto or beside a monster's footprint should slide to the nearest clear cell around it rather
             // than silently dropping the blink.
-            int maxBlockingSize = 0;
-            for (int i = 0; i < blockers.Count; i++)
-            {
-                var b = blockers[i];
-                if (Math.Max(Math.Abs((long)endpoint.X - b.X), Math.Abs((long)endpoint.Y - b.Y)) - b.Size < 2
-                    && b.Size > maxBlockingSize)
-                    maxBlockingSize = b.Size;
-            }
-            int maxRadius = Math.Clamp(maxBlockingSize + 3, 8, 32);
+            int maxBlockingSize = ClientPathfinder.BlockingExtent(blockers, endpoint.X, endpoint.Y,
+                LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4);
+            int maxRadius = Math.Clamp(maxBlockingSize + 3, 8, 36);
             (int X, int Y)? fallback = null;
             long bestDistSq = long.MaxValue;
             for (int r = 1; r <= maxRadius && fallback is null; r++)

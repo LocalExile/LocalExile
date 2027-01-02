@@ -36,13 +36,16 @@ public static partial class Game
     {
         if (player.Area.Monsters.GetValueOrDefault(id) is not { } body || MonsterModRolls.Mods.ById(AstralTouchedMod) is not { } mod) return;
         if (!IsAstralTouched(body.Mods))
+        {
             body.Mods = body.Mods with { Mods = [.. body.Mods.Mods, new ItemMod(ModSection.Implicit, mod.Hash, [])] };
+            InvalidateRemnantAuraRoster(player.Area);
+        }
         ShowAstralTouched(player, id, body.Mods);
     }
 
     /// <summary>Ends it at death (the row is CancelOnDeath; the area's buffs would send it again on the corpse).</summary>
-    static void ClearAstralTouched(Player player, uint id, SpawnedMonster m)
+    static void ClearAstralTouched(GameArea area, uint id, SpawnedMonster m)
     {
-        if (m.Rarity == MonsterRarity.Unique && IsAstralTouched(m.Mods)) player.Area.Buffs.ClearRow(id, AstralEmpoweredBuff);
+        if (m.Rarity == MonsterRarity.Unique && IsAstralTouched(m.Mods)) area.Buffs.ClearRow(id, AstralEmpoweredBuff);
     }
 }

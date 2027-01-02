@@ -97,8 +97,9 @@ public static class Client
         bool answered = row == DefaultRulesetId && await LeceHandshake.ObserveAsync(channel, payload);
         if (answered && LeceHandshake.ContentRefusal(player) is { } refusal)
         {
-            player.Connection.CloseReason = refusal;
+            player.Connection.SetCloseReasonIfUnset(refusal);
             player.Closed = true;
+            player.Connection.Disconnect();
             return true;
         }
         if (await channel.DispatchRulesetLocalAsync(row, payload))

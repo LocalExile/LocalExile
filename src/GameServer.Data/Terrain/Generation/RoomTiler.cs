@@ -55,8 +55,9 @@ sealed class RoomTiler(LevelRandom rng, TileGrid grid, int offsetX, int offsetY,
                 int sw = 1 - slot.Key.Width, sh = 1 - slot.Key.Height, so = Math.Min(o, 7) * 4;
                 int x = x0 + gx + sw * SlotShift[so] + sh * SlotShift[so + 2];
                 int y = y0 + gy + sw * SlotShift[so + 1] + sh * SlotShift[so + 3];
-                var key = slot.Key.Rotate(o);
-                if (slot.Tag.Length == 0 && key.Edges.All(e => e is null) && key.Grounds.Distinct().Count() == 1)
+                var key = slot.RotatedKey(o)!;
+                if (slot.Tag.Length == 0 && key.Edges[0] is null && key.Edges[1] is null && key.Edges[2] is null && key.Edges[3] is null &&
+                    key.Grounds[1] == key.Grounds[0] && key.Grounds[2] == key.Grounds[0] && key.Grounds[3] == key.Grounds[0])
                 {
                     // The slot's vertices take its ground (as the client loops: w columns, h + 1 rows).
                     if (fillGrounds && key.Grounds[0] is { } ground)
@@ -75,7 +76,9 @@ sealed class RoomTiler(LevelRandom rng, TileGrid grid, int offsetX, int offsetY,
                     if (list.Count == 0)
                         throw new InvalidOperationException($"{room.Path}: slot ({col}, {row}) {key} tag '{slot.Tag}' has no tile in the tile set or pool store");
                 }
-                int r = (int)rng.Next((uint)list.Sum(c => c.Weight));
+                int total = 0;
+                for (int i = 0; i < list.Count; i++) total += list[i].Weight;
+                int r = (int)rng.Next((uint)total);
                 var pick = list[^1];
                 foreach (var c in list)
                 {

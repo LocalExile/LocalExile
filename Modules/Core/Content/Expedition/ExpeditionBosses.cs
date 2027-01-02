@@ -899,7 +899,8 @@ public static class ExpeditionBosses
         {
             if (prop.Id == 0 || prop.Removed) continue;
             if (prop.Blocked)
-                player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false);
+                player.SetObjectBlocker(prop.Id, prop.X, prop.Y, 12, false,
+                    collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(prop.Type));
             if (HasObject(player, prop.Id)) continue;
             if (BuildPropCreatePacket(prop) is not { } blob) continue;
             shown.Add(prop.Id);
@@ -1334,7 +1335,7 @@ public static class ExpeditionBosses
             }
         }
 
-        if (now < s.NextSkillAt || now < boss.BusyUntil) return dirty;
+        if (now < s.NextSkillAt || boss.Busy(now)) return dirty;
 
         var pos = boss.Walk.Position(now);
         var tPos = target.Walk.Position(now);
@@ -1469,7 +1470,7 @@ public static class ExpeditionBosses
             }
         }
 
-        if (now < s.NextSkillAt || now < boss.BusyUntil) return false;
+        if (now < s.NextSkillAt || boss.Busy(now)) return false;
 
         var pos = boss.Walk.Position(now);
         var tPos = target.Walk.Position(now);
@@ -1637,7 +1638,7 @@ public static class ExpeditionBosses
             return false;
         }
 
-        if (challenger is null || now < u.NextSkillAt || now < boss.BusyUntil) return false;
+        if (challenger is null || now < u.NextSkillAt || boss.Busy(now)) return false;
 
         var pos = boss.Walk.Position(now);
         var tPos = challenger.Walk.Position(now);
@@ -2054,7 +2055,7 @@ public static class ExpeditionBosses
             return;
         }
 
-        if (now < o.NextSkillAt || now < boss.BusyUntil) return;
+        if (now < o.NextSkillAt || boss.Busy(now)) return;
 
         var bPos = boss.Walk.Position(now);
         var pPos = target.Walk.Position(now);

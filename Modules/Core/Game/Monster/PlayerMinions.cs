@@ -82,10 +82,13 @@ public static partial class Game
         if (!Current()) return;
         await TickMonsterModSkillTriggers(player);
         if (!Current()) return;
+        await TickMonsterSoulEaterPhantasms(player);
+        if (!Current()) return;
         await TickMonsterGroundsAndMarks(player);
         if (!Current()) return;
         await TickMonsterModBeaconBlasts(player);
         if (!Current()) return;
+        TickThornedVines(player);
         MinionUtilityTick(player, now);
         InfernalLegionTickLocked(player, now);
         TickEssenceAurasLocked(player, now);
@@ -109,7 +112,7 @@ public static partial class Game
                     CompanionIncomingContactsLocked(player, now);
         if (player.Minions.All.Count == 0 && player.Minions.Bodies.Count == 0
             && player.Minions.PendingRelics == 0 && player.Minions.OutputQueue.Count == 0
-            && player.Summons.PresentedOwnership.Count == 0)
+            && player.Minions.PendingKillQuestFlags.IsEmpty && player.Summons.PresentedOwnership.Count == 0)
             return;
         var ended = new List<PlayerMinions.Minion>();
         var bytes = new List<byte>();
@@ -355,9 +358,9 @@ public static partial class Game
             var packet = DamagePacket.Of(blast.Type, scaled, scaled);
             int cursedPenetration = ownerStats.GetValueOrDefault(Stat.MinionsPenetrateElementalResistancesPctVsCursedEnemies);
             var rng = AreaRng(player);
-            foreach (var (id, m) in player.Area.Monsters.ToArray())
+            foreach (var (id, m) in SnapshotMonstersNear(player.Area, at, blast.Radius, now))
             {
-                if (!m.Hostile || m.Dead || m.Life == 0 || Dist(m.Walk.Position(now), at) > blast.Radius) continue;
+                if (!m.Hostile || m.Dead || m.Life == 0 || m.NonTargetable || Dist(m.Walk.Position(now), at) > blast.Radius) continue;
                 int physical = PoachersAddedPhysical(m, now).Roll(rng);
                 var contact = packet.Add(DamageType.Physical, new(physical, physical));
                 if (coldOnly) contact = ColdOnlyMinionHit(contact);

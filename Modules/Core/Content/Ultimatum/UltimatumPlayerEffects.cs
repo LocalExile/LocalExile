@@ -39,8 +39,13 @@ public sealed partial class UltimatumModule
         bool disabled = false;
         foreach (ushort hash in hashes)
         {
-            live.EffectsAt.TryAdd(hash, now);
-            double elapsed = Math.Max(0, now - live.EffectsAt[hash]);
+            double since;
+            lock (live.Checkpoint)
+            {
+                live.EffectsAt.TryAdd(hash, now);
+                since = live.EffectsAt[hash];
+            }
+            double elapsed = Math.Max(0, now - since);
             string? id = UltimatumTables.Find(hash)?.Id;
             foreach (var buff in UltimatumTables.PlayerBuffs(hash))
             {
@@ -59,7 +64,8 @@ public sealed partial class UltimatumModule
             }
             if (id == "PlayerDebuffUltimatumLoseChargesEverySecond" && live.Run.Current == UltimatumRun.Stage.Fighting)
             {
-                int losses = live.Party.TakeChargeLosses(CharacterName(p), elapsed);
+                int losses;
+                lock (live.Checkpoint) losses = live.Party.TakeChargeLosses(CharacterName(p), elapsed);
                 if (losses > 0)
                     foreach (var type in new[] { ChargeType.Power, ChargeType.Frenzy, ChargeType.Endurance })
                         ChargesOf(p).Enqueue(new ChargeEvent.Grant(type, -losses, "Ultimatum charge loss"));

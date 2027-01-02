@@ -60,6 +60,7 @@ public static class QuestObjectTypes
         "Metadata/Terrain/Labyrinth/Objects/LabyrinthAirlockDoor"
         or "Metadata/QuestObjects/Library/HiddenDoor"
         or "Metadata/QuestObjects/Act5/InnocenceShortcutDoor"
+        or "Metadata/QuestObjects/Act5/BloodWingBlockingDoor"
         or "Metadata/Terrain/Act5/Area6/Objects/Ossuary_HiddenDoor"
         or "Metadata/Terrain/Act7/Area12Level2/Objects/Arakaali_Bridge"
         or "Metadata/Monsters/IncaShadowBoss/IncaBossSpawner"
@@ -130,6 +131,7 @@ public static class QuestObjectTypes
             var found = tiles.Where(o => o.Type == type)
                 .Select(o => new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, o.Code)
                 {
+                    Flipped = o.Mirrored,
                     Scale = o.Scale,
                     VirtualModel = true,
                 }).ToList();
@@ -138,7 +140,7 @@ public static class QuestObjectTypes
             found = [.. serverRooms.Where(o => o.Type == type)
                 .Select(o => new GlyphQuest.Placement(o.Type, o.Model, o.X, o.Y, o.Rotation, float.IsNaN(o.Z) ? null : o.Z, o.Code)
                 {
-                    Flipped = LabyrinthTrials.PlacedMirrored(o.Code, o.Flip),
+                    Flipped = o.Mirrored,
                     Scale = o.Scale,
                 })];
             if (found.Count > 0) return found;

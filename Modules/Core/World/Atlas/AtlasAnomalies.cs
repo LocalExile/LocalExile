@@ -241,7 +241,7 @@ public static partial class AtlasAnomalies
 
     static bool OwnsAnomalyRun(Player p) =>
         RunAnomalyLqf(p) is int flag && FindByLqf(flag)?.AreaId == p.Layout.Id
-        && string.Equals(MapDevice.ForInstance(p)?.Owner, CharacterName(p), StringComparison.OrdinalIgnoreCase);
+        && Saves.SaveNames.Equals(MapDevice.ForInstance(p)?.Owner, CharacterName(p));
 
     static IReadOnlyList<string> TransientAnomalyFlags(Player player) =>
         OwnsAnomalyRun(player) && (player.Layout.Id != PerandusArea || PerandusOwner(player))
@@ -305,6 +305,7 @@ public static partial class AtlasAnomalies
         // A new Anomaly never inherits the saved state of an earlier one.
         var stash = PersonalStashOf(player);
         stash.ChangeModuleData(OfferKey(anomaly.UnlockLqf), _ => "");
+        stash.ChangeModuleData(OfferVersionKey(anomaly.UnlockLqf), _ => "");
         if (anomaly.AreaId == VentorsStrongboxArea) ResetVentorsBox(stash);
         if (anomaly.AreaId is NamelessSeerArea or VaalTraderArea)
             stash.ChangeModuleData(GiftDiscovery(anomaly.UnlockLqf), _ => Guid.NewGuid().ToString("N"));
@@ -537,7 +538,7 @@ public static partial class AtlasAnomalies
         // those with a reward still to take (consumed when it is taken).
         if (!state.EntryConsumed && MapDevice.ForInstance(player) is { } run && RunAnomalyLqf(player) is int runLqf)
         {
-            if (string.Equals(run.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase))
+            if (Saves.SaveNames.Equals(run.Owner, CharacterName(player)))
             {
                 state.EntryConsumed = true;
                 // A reloaded instance must not consume another discovery of the same node.
@@ -621,20 +622,20 @@ public static partial class AtlasAnomalies
         if (player.Layout.Id is not (NamelessSeerArea or VaalTraderArea) || player.Instance is not { } instance) return false;
         bool corrupted = player.Layout.Id == VaalTraderArea;
         if (option.Row != (corrupted ? 3530 : 3529)) return false;
+        var dialogue = NpcDialogue.ForOption(player);
         lock (player.Npcs)
-            if (player.Npcs.GetValueOrDefault(player.TalkingTo)?.Npc.Id != (corrupted ? VaalUniqueDealerPath : NamelessSeerPath))
+            if (!dialogue.Current() || player.Npcs.GetValueOrDefault(dialogue.Id)?.Npc.Id != (corrupted ? VaalUniqueDealerPath : NamelessSeerPath))
                 return false;
         var state = Instances.GetOrCreateValue(instance);
         if (!state.Cleared && CurrentGiftOwner(player, out int flag) && GameEvents.AllowsLoot(player))
         {
             state.AnomalyLqf = flag;
-            await OpenOfferAsync(player, state, corrupted);
+            await OpenOfferAsync(dialogue, state, corrupted);
         }
         else
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
-            await Send(player, InstanceNpcs.Talk(0), "0x0084 close Anomaly dealer dialogue");
+            if (dialogue.TryClose() is { } closed)
+                await closed.SendClose("0x0084 close Anomaly dealer dialogue");
         }
         return true;
     }
@@ -713,6 +714,6 @@ public static partial class AtlasAnomalies
     {
         if (MapDevice.ForInstance(player)?.Owner is not { Length: > 0 } name) return null;
         return InGame.Keys.FirstOrDefault(c => !c.Closed && !c.LeavingArea
-            && string.Equals(CharacterName(c), name, StringComparison.OrdinalIgnoreCase));
+            && Saves.SaveNames.Equals(CharacterName(c), name));
     }
 }

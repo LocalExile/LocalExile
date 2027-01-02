@@ -19,6 +19,128 @@ public static class DepravedTrinity
     static readonly string[] PortalNames = ["DoedrePortal", "MaligaroPortal", "ShavronnePortal"];
     sealed class Routes { public readonly Dictionary<AreaTransitionObject, (int Soul, bool Return)> Gates = []; }
     static readonly Store<Player, Routes> Routing = new();
+    // A body can leave the area (consumed or destroyed) as soon as it dies, whoever or whatever killed it: hold on to
+    // each tracked monster while alive to read the death off it, put that death on the instance (which outlives a
+    // reload of this module), and retain only the monster id once dead.
+    sealed class SeenState
+    {
+        public readonly ConcurrentDictionary<string, (uint Id, SpawnedMonster? Monster)> Entries =
+            new(StringComparer.Ordinal);
+        public long MonstersVersion = -1;
+        public int MonstersCount = -1;
+    }
+    static readonly Store<InstanceState, SeenState> Seen = new();
+    static readonly Dictionary<string, string> DeathStates = Souls.Append(Boss)
+        .ToDictionary(variety => variety,
+            variety => Quests.InstanceFlag("rotting-core-death:" + variety),
+            StringComparer.Ordinal);
+    // Area frame only: enumerating the monster table is not safe off it. Off the frame, Record what is already held.
+    static void Watch(Player c)
+    {
+        // With every death on the instance nothing is left to record. A reloaded module holds no entry yet, so it
+        // scans once more for the bodies still in the area.
+        if (Seen.TryGetValue(c.Instance, out var state))
+        {
+            Record(c.Instance, state);
+            if (AllRecorded(c.Instance))
+            {
+                PruneMonsters(state);
+                return;
+            }
+            if (state.MonstersVersion == c.Area.MonstersVersion && state.MonstersCount == c.Area.Monsters.Count)
+                return;
+        }
+        state ??= Seen.GetValue(c.Instance, static _ => new());
+        foreach (var (id, m) in c.Area.Monsters)
+        {
+            if (m.Variety?.Id is not { } variety || !DeathStates.TryGetValue(variety, out var flag)) continue;
+            bool dead = c.Instance.HasState(flag) || Dead(m);
+            if (dead)
+            {
+                if (!c.Instance.HasState(flag)) c.Instance.SetState(flag);
+                state.Entries[variety] = (id, null);
+            }
+            else if (!state.Entries.TryGetValue(variety, out var held) || !ReferenceEquals(held.Monster, m))
+            {
+                state.Entries[variety] = (id, m);
+            }
+        }
+        state.MonstersVersion = c.Area.MonstersVersion;
+        state.MonstersCount = c.Area.Monsters.Count;
+        Record(c.Instance, state);
+        if (AllRecorded(c.Instance)) PruneMonsters(state);
+    }
+    static void Record(InstanceState instance, SeenState state)
+    {
+        foreach (var (variety, flag) in DeathStates)
+        {
+            if (!state.Entries.TryGetValue(variety, out var held)) continue;
+            if (instance.HasState(flag))
+            {
+                if (held.Monster is not null) state.Entries[variety] = (held.Id, null);
+                continue;
+            }
+            if (Dead(held.Monster))
+            {
+                instance.SetState(flag);
+                state.Entries[variety] = (held.Id, null);
+            }
+        }
+    }
+    static void PruneMonsters(SeenState state)
+    {
+        foreach (var (variety, held) in state.Entries)
+            if (held.Monster is not null)
+                state.Entries[variety] = (held.Id, null);
+    }
+    static bool AllRecorded(InstanceState instance)
+    {
+        foreach (var state in DeathStates.Values)
+            if (!instance.HasState(state)) return false;
+        return true;
+    }
+    public static Task OnMonsterKilled(MonsterKill kill)
+    {
+        RecordKill(kill.Player, null, kill.Monster.ObjectId, kill.Monster.VarietyId);
+        return Task.CompletedTask;
+    }
+    public static void OnKill(KillContext kill) =>
+        RecordKill(kill.Player, kill.Monster, kill.Monster.ObjectId, kill.VarietyId);
+    static void RecordKill(Player c, SpawnedMonster? monster, uint objectId, string varietyId)
+    {
+        if (c.Layout.Id != Area || !DeathStates.TryGetValue(varietyId, out var flag)) return;
+        c.Instance.SetState(flag);
+        var state = Seen.GetValue(c.Instance, static _ => new());
+        uint id = objectId != 0 ? objectId : state.Entries.GetValueOrDefault(varietyId).Id;
+        if (id == 0 && monster is not null)
+            foreach (var (k, v) in c.Area.Monsters)
+                if (ReferenceEquals(v, monster)) { id = k; break; }
+        state.Entries[varietyId] = (id, null);
+        if (AllRecorded(c.Instance)) PruneMonsters(state);
+    }
+    public static bool Died(Player c, string variety) =>
+        DeathStates.TryGetValue(variety, out var state) && c.Instance.HasState(state);
+    static bool SoulDead(Player c, int n) => Died(c, Souls[n]);
+    // A held body can be on neither list Game.ReleaseMonsterRunnerLocked walks (the area's monsters and dormant
+    // roster): drop on it the targets that release drops on those monsters, and on a dead one its LastHitBy (and walk
+    // when no other players remain in the instance).
+    internal static void ReleaseHeldBodies(InstanceState instance, Player left, double now)
+    {
+        if (!Seen.TryGetValue(instance, out var state)) return;
+        bool lastPlayer = !instance.Presence.PlayersExcept(left.Id).Any(p => !p.Closed && !p.LeavingArea);
+        foreach (var (_, m) in state.Entries.Values)
+        {
+            if (m is null) continue;
+            if (ReferenceEquals(m.Target, left)) m.Target = null;
+            if (MonsterBrains.Find(m) is { } brain && ReferenceEquals(brain.Target, left)) brain.Target = null;
+            // A living one is in the table and keeps what the area's monsters keep.
+            if (!Dead(m)) continue;
+            if (ReferenceEquals(m.LastHitBy, left)) m.LastHitBy = null;
+            if (!lastPlayer) continue;
+            var at = m.Walk.Position(now);
+            m.Walk = new(at.X, at.Y, Math.Max(1, m.Walk.Speed), static (_, _) => false, 1, 1);
+        }
+    }
 
     public static void ConfigureRoutes(Player c)
     {
@@ -77,7 +199,12 @@ public static class DepravedTrinity
                 c.ReplaceAreaTransition(id, gate with { DestinationHash16 = c.Layout.Hash, TeleportTo = backToCore, Label = null, Kind = 1 });
     }
     static readonly int[] Effects = [406, 209, 3101, 4995, 6446, 8479, 1490, 8480, 8546, 5573, 5574, 5606, 5607, 8878];
-    static readonly Store<InstanceState, Fight> Fights = new();
+    sealed class FightSlot
+    {
+        public readonly Lock Gate = new();
+        public Fight? Current;
+    }
+    static readonly Store<InstanceState, FightSlot> Fights = new();
     static readonly Store<InstanceState, SeedScene> Seeds = new();
     sealed class CleanupClock { public double Next; }
     static readonly Store<InstanceState, CleanupClock> CleanupClocks = new();
@@ -92,7 +219,7 @@ public static class DepravedTrinity
             if (c.Layout.Level?.RoomObjects.FirstOrDefault(o => o.Type == SeedType) is not { } point
                 || QuestObjectTypes.Find(SeedType) is not { } info || !QuestObject.CanSerialize(info.Components)) return;
             LastRunner = c;
-            bool wanted = Enumerable.Range(0, 3).All(n => Dead(Soul(c, n)))
+            bool wanted = Enumerable.Range(0, 3).All(n => SoulDead(c, n))
                 && c.Frames.Players().Any(p => ReferenceEquals(p.Instance, c.Instance) && p.Character.HasQuestFlag("a9q1-BlackHeartOpen"));
             if (Id == 0)
             {
@@ -124,12 +251,13 @@ public static class DepravedTrinity
             return new(row.Level, row.Stats, row.Multiplier);
         });
     }
-    static int Stat(Player c, int effect, int level, uint name)
+    internal static IReadOnlyDictionary<uint, int> Stats(Player c, int effect, int level)
     {
         var catalog = Game.SkillsFor(c);
-        var values = CachedStats.GetValue(catalog, _ => new()).GetOrAdd((effect, level), p => catalog.EffectStats(p.Effect, p.Level).ToDictionary(s => s.Item1, s => s.Item2));
-        return name is var key ? values.GetValueOrDefault(key) : 0;
+        return CachedStats.GetValue(catalog, _ => new()).GetOrAdd((effect, level),
+            p => catalog.EffectStats(p.Effect, p.Level).ToDictionary(s => s.Item1, s => s.Item2));
     }
+    static int Stat(Player c, int effect, int level, uint name) => Stats(c, effect, level).GetValueOrDefault(name);
     sealed class Exposure
     {
         public readonly List<double> Red = [], Purple = [];
@@ -177,13 +305,22 @@ public static class DepravedTrinity
     static double Distance((int X, int Y) a, (int X, int Y) b) => Math.Sqrt((double)(a.X - b.X) * (a.X - b.X) + (double)(a.Y - b.Y) * (a.Y - b.Y));
     public static bool IsBoss(MonsterCatalog.Variety? variety) => variety?.Id == Boss;
     static ushort Skill(int effect) => (ushort)(0x4000 + Array.IndexOf(Effects, effect));
-    static SpawnedMonster? Soul(Player c, int n) => c.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == Souls[n]);
+    // When the area is driven off-frame (e.g. fallback/teardown Use), only the held body answers: the monster table
+    // is not enumerated there.
+    static SpawnedMonster? Soul(Player c, int n) =>
+        (c.Area.Driven && !c.Area.Owned ? null : c.Area.Monsters.Values.FirstOrDefault(m => m.Variety?.Id == Souls[n]))
+        ?? (Seen.TryGetValue(c.Instance, out var state) && state.Entries.TryGetValue(Souls[n], out var held)
+            ? held.Monster : null);
     static bool Dead(SpawnedMonster? m) => m is not null && (m.Dead || m.Life == 0);
     public static int Portal(string? model) => Array.FindIndex(PortalNames, n => model?.Contains(n, StringComparison.OrdinalIgnoreCase) == true);
     static int ReturnPortal(Player c, AreaTransitionObject t)
     {
         if (Routing.TryGetValue(c, out var routes) && routes.Gates.TryGetValue(t, out var route))
             return route.Return ? route.Soul : -1;
+        // Each organ room's return portal is a PortalToggleable wearing its spirit's art. A module reload empties the
+        // routes, and the spirit's body may be gone by then.
+        if (t.SourceType == "Metadata/MiscellaneousObjects/PortalToggleable"
+            && Portal(t.Model) is >= 0 and var own) return own;
         if (Portal(t.Model) < 0 && t.SourceType?.Contains("PortalToggleable", StringComparison.Ordinal) != true
             && t.SourceType?.EndsWith("UnholyTrioSubbossPortal", StringComparison.OrdinalIgnoreCase) != true) return -1;
         return Enumerable.Range(0, 3).FirstOrDefault(i => Soul(c, i) is { } m && Distance(m.Walk.Position(AreaTime(c)), (t.GridX, t.GridY)) < 180, -1);
@@ -192,14 +329,17 @@ public static class DepravedTrinity
     {
         if (c.Layout.Id != Area) return null;
         if (Routing.TryGetValue(c, out var routes) && routes.Gates.TryGetValue(t, out var route))
-            return route.Return ? Dead(Soul(c, route.Soul)) : !Dead(Soul(c, route.Soul))
+            return route.Return ? SoulDead(c, route.Soul) : !SoulDead(c, route.Soul)
                 && (c.Character.HasQuestFlag("a9q1-PortalsOpen") || c.Character.HasQuestFlag("a9q1-BlackHeartOpen") || c.Connection.ScriptShownTransitions.Contains(id));
         int n = ReturnPortal(c, t);
-        if (n >= 0) return Dead(Soul(c, n));
+        if (n >= 0) return SoulDead(c, n);
         n = Portal(t.Model);
-        if (n >= 0) return !Dead(Soul(c, n)) && (c.Character.HasQuestFlag("a9q1-PortalsOpen") || c.Character.HasQuestFlag("a9q1-BlackHeartOpen") || c.Connection.ScriptShownTransitions.Contains(id));
+        if (n >= 0)
+            return !SoulDead(c, n) && (c.Character.HasQuestFlag("a9q1-PortalsOpen")
+                || c.Character.HasQuestFlag("a9q1-BlackHeartOpen")
+                || c.Connection.ScriptShownTransitions.Contains(id));
         if (t.SourceType == "Metadata/QuestObjects/Act9/HarvestFinalBossTransition")
-            return Enumerable.Range(0, 3).All(i => Dead(Soul(c, i))) && c.Character.HasQuestFlag("a9q1-BlackHeartOpen");
+            return Enumerable.Range(0, 3).All(i => SoulDead(c, i)) && c.Character.HasQuestFlag("a9q1-BlackHeartOpen");
         return null;
     }
     public static (int X, int Y)? Landing(Player c) => c.Layout.Level?.RoomObjects.FirstOrDefault(o =>
@@ -228,7 +368,10 @@ public static class DepravedTrinity
     {
         (int X, int Y)[] safe;
         lock (c.Npcs) safe = [.. c.Npcs.Values.Where(n => n.Npc.Id is "Metadata/NPC/Act9/SinCore" or "Metadata/NPC/Act9/Lilly").Select(n => (n.X, n.Y))];
-        var dead = c.Area.Monsters.Where(m => Dead(m.Value) && (IsBoss(m.Value.Variety) || Souls.Contains(m.Value.Variety?.Id))).Select(m => m.Key).ToHashSet();
+        var dead = Seen.TryGetValue(c.Instance, out var state)
+            ? state.Entries.Where(e => DeathStates.TryGetValue(e.Key, out var flag) && c.Instance.HasState(flag)
+                || Dead(e.Value.Monster)).Select(e => e.Value.Id).ToHashSet()
+            : [];
         double now = AreaTime(c);
         var gone = c.Area.Monsters.Where(m => m.Value.Hostile && m.Value.OwnerId is null && !Dead(m.Value)
             && (m.Value.SummonerId is uint parent && dead.Contains(parent)
@@ -253,7 +396,7 @@ public static class DepravedTrinity
         { var p = soul.Walk.Position(AreaTime(c)); return c.Layout.Near((p.X - 18, p.Y - 12)); }
         if (t.SourceType == "Metadata/QuestObjects/Act9/HarvestFinalBossTransition")
         {
-            if (c.Area.Monsters.Values.Any(m => IsBoss(m.Variety) && Dead(m))) return Landing(c);
+            if (Died(c, Boss)) return Landing(c);
             if (c.LaterFormPoints.TryGetValue(Boss, out var heart)) return c.Layout.Near((heart.X, heart.Y - 28));
         }
         return null;
@@ -261,6 +404,8 @@ public static class DepravedTrinity
     public static async Task<bool> Use(Player c, InstanceTransfer.UseSkillOnObject use, double requestedAt)
     {
         if (c.Layout.Id != Area || c.Layout.AreaTransitions.FirstOrDefault(t => t.Id == use.TargetId).Transition is not { } gate) return false;
+        // This runs off the area frame: a death of a monster Tick already holds counts before the next tick.
+        if (Seen.TryGetValue(c.Instance, out var seen)) Record(c.Instance, seen);
         if (Destination(c, gate) is not { } destination) return false;
         if (!TransitionShown(c, use.TargetId, gate)) return true;
         if (!TryBeginObjectWalk(c, requestedAt, gate.GridX, gate.GridY, AreaTransitionObjectSize, out var walk)) return true;
@@ -312,7 +457,9 @@ public static class DepravedTrinity
             WithBehaviourVariation(c, e, MonsterProjectileSkillStats(c, e, Game.SkillsFor(c).MaxLevelAt(e, level), Attack(c, v, level, e))))).OfType<GrantedSkill>()];
     public static async Task Tick(Player c)
     {
-        if (c.Layout.Id != Area || !CurrentGameWork || !c.Connection.PlayerSent || c.Closed || c.LeavingArea || c.Paused) return;
+        if (c.Layout.Id != Area || !CurrentGameWork) return;
+        if (IsMonsterRunner(c)) Watch(c);
+        if (!c.Connection.PlayerSent || c.Closed || c.LeavingArea || c.Paused) return;
         // Flags and deaths may change the gates for another member of the same instance as well.
         await UpdateShownTransitions(c, "Rotting Core encounter");
         if (IsMonsterRunner(c))
@@ -327,14 +474,28 @@ public static class DepravedTrinity
                     await SendWorldRemoval(c, id, "[Rotting Core] encounter creature retired");
             }
         }
-        // Take the fight while its own boss is still in the area; otherwise search for the boss as before, and
-        // step nothing when the area has none.
-        if (!Fights.TryGetValue(c.Instance, out var f) || !f.BossIn(c.Area))
+        // Take the fight while its own boss is still in the area, or has died (the evacuation runs without the body);
+        // otherwise search for the boss as before, and step nothing when the area has none.
+        var slot = Fights.GetValue(c.Instance, static _ => new());
+        Fight f;
+        Fight? previous = null;
+        lock (slot.Gate)
         {
-            var p = c.Area.Monsters.FirstOrDefault(m => IsBoss(m.Value.Variety));
-            if (p.Value is null) return;
-            f = Fights.GetValue(c.Instance, _ => new(p.Key, p.Value, c));
+            if (slot.Current is { } existing && !Volatile.Read(ref existing.Stopped)
+                && (existing.BossIn(c.Area) || existing.BossDead))
+            {
+                f = existing;
+            }
+            else
+            {
+                var p = c.Area.Monsters.FirstOrDefault(m => IsBoss(m.Value.Variety));
+                if (p.Value is null) return;
+                previous = slot.Current;
+                f = new(p.Key, p.Value, c);
+                slot.Current = f;
+            }
         }
+        previous?.Stop();
         await f.Gate.WaitAsync();
         try { await f.Bind(c); if (IsMonsterRunner(c)) await f.Step(c, AreaTime(c)); }
         finally { f.Gate.Release(); }
@@ -344,7 +505,14 @@ public static class DepravedTrinity
     {
         public void Dispose()
         {
-            foreach (var f in Fights) f.Value.Stop();
+            // A death since the last tick goes on the instance before the stores are emptied.
+            foreach (var s in Seen) Record(s.Key, s.Value);
+            foreach (var f in Fights)
+            {
+                Fight? current;
+                lock (f.Value.Gate) { current = f.Value.Current; f.Value.Current = null; }
+                current?.Stop();
+            }
             foreach (var e in Exposures) _ = Leaving(e.Key);
             foreach (var s in Seeds)
                 if (s.Value.Id != 0 && s.Value.LastRunner is { Closed: false, LeavingArea: false } runner)
@@ -359,7 +527,9 @@ public static class DepravedTrinity
     {
         public readonly SemaphoreSlim Gate = new(1);
         public bool BossIn(GameArea a) => a.Monsters.TryGetValue(id, out var m) && ReferenceEquals(m, boss);
+        public bool BossDead => Dead(boss);
         public bool Stopped;
+        bool IsStopped => Volatile.Read(ref Stopped);
         readonly uint id; readonly SpawnedMonster boss;
         readonly GameArea area;
         readonly InstanceWorld world;
@@ -373,7 +543,7 @@ public static class DepravedTrinity
         readonly HashSet<int> released = [];
         readonly HashSet<uint> adds = [];
         double ready, hiddenUntil, hideAt, submergeDeadline, nextSpecial, nextBlood, nextSludge, deathAt = double.NaN, evacuationAt = double.NaN;
-        bool started, submerged, hideApplied, returned;
+        bool started, submerged, hideApplied, returned, retired;
         int rotation;
         public Fight(uint objectId, SpawnedMonster monster, Player c)
         {
@@ -404,19 +574,28 @@ public static class DepravedTrinity
         async Task AllRecord(uint targetId, byte[] bytes, bool actor = false)
         {
             if (Present.FirstOrDefault(p => !actor || Awake(p)) is { } p)
-                await SendWorldRecord(p, targetId, [.. bytes], null, still: () => !Stopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
+                await SendWorldRecord(p, targetId, [.. bytes], null,
+                    still: () => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
         }
         async Task AllRemove(uint targetId)
         {
-            if (Present.FirstOrDefault() is { } p)
-                await SendWorldRemoval(p, targetId, null, still: () => !Stopped && CurrentGameWork && !p.Closed && !p.LeavingArea);
+            if (Present.FirstOrDefault() is { } p
+                && await TrySendWorldRemoval(p, targetId, null,
+                    still: () => !IsStopped && CurrentGameWork && !p.Closed && !p.LeavingArea))
+                return;
+            if (!IsStopped && CurrentGameWork)
+                world.Frames.RunOrDefer(area, current =>
+                    current.Delta.RemoveSharedObject(targetId, InstanceProtocol.RemoveObject(targetId)));
         }
         public async Task Bind(Player c)
         {
+            if (IsStopped || !CurrentGameWork) return;
             players.RemoveAll(p => p.Closed || p.LeavingArea);
             if (!players.Contains(c)) players.Add(c);
             if (boss.Dead || !Awake(c) || !actors.Add(c)) return;
-            await SendWorldRecord(c, id, InstanceEntities.PlayerSkillsChange(id, SkillsFor(c, boss.Variety!, boss.Level)!, []), "[Rotting Core] Trinity native skills");
+            var skills = InstanceEntities.PlayerSkillsChange(id, SkillsFor(c, boss.Variety!, boss.Level)!, []);
+            await SendWorldRecord(c, id, skills, "[Rotting Core] Trinity native skills",
+                still: () => !IsStopped && CurrentGameWork && !c.Closed && !c.LeavingArea);
         }
         async Task Visibility(bool visible)
         {
@@ -430,29 +609,44 @@ public static class DepravedTrinity
         }
         public async Task Step(Player c, double now)
         {
-            if (Stopped || !CurrentGameWork) return;
-            foreach (var fx in effects.Where(f => f.Until <= now).ToArray()) { effects.Remove(fx); await AllRemove(fx.Id); }
+            if (IsStopped || !CurrentGameWork) return;
+            foreach (var fx in effects.Where(f => f.Until <= now).ToArray())
+            {
+                await AllRemove(fx.Id);
+                if (IsStopped || !CurrentGameWork) return;
+                effects.Remove(fx);
+            }
             pools.RemoveAll(p => p.Until <= now);
             foreach (var p in Present)
             {
                 var at = p.Walk.Position(now);
                 bool active = !boss.Dead && p.PlayerLife > 0 && !p.Paused && !InGracePeriod(p);
                 await ExposureUpdate(p, active && pools.Any(h => h.Colour == 0 && Distance(at, h.At) <= h.Radius),
-                    active && pools.Any(h => h.Colour == 1 && Distance(at, h.At) <= h.Radius), now, clear: boss.Dead || p.PlayerLife == 0);
+                    active && pools.Any(h => h.Colour == 1 && Distance(at, h.At) <= h.Radius), now,
+                    clear: boss.Dead || p.PlayerLife == 0);
+                if (IsStopped || !CurrentGameWork) return;
             }
             if (boss.Dead || boss.Life == 0)
             {
-                CampaignBossHelpers.SetInvulnerable(c, id, boss, false);
+                if (BossIn(c.Area)) CampaignBossHelpers.SetInvulnerable(c, id, boss, false);
                 hits.Clear(); pools.Clear();
                 if (double.IsNaN(deathAt)) { deathAt = now; Console.WriteLine("[Rotting Core] Trinity defeated; blood evacuation starts"); }
                 if (double.IsNaN(evacuationAt) && now >= deathAt + 3)
-                { await Fx(c, centre, Art + "blood_vortex/rig.ao", now + 8); evacuationAt = now + 2.5; }
+                {
+                    await Fx(c, centre, Art + "blood_vortex/rig.ao", now + 8);
+                    if (IsStopped || !CurrentGameWork) return;
+                    evacuationAt = now + 2.5;
+                }
                 if (!returned && now >= evacuationAt && Landing(c) is { } landing)
                 {
                     await CarryLoot(c, centre, landing);
+                    if (IsStopped || !CurrentGameWork) return;
                     returned = true;
                     foreach (var p in Present.Where(p => p.PlayerLife > 0 && Distance(p.Walk.Position(now), centre) < 160).ToArray())
+                    {
                         await BloodReturn(p, now);
+                        if (IsStopped || !CurrentGameWork) return;
+                    }
                 }
                 return;
             }
@@ -463,10 +657,16 @@ public static class DepravedTrinity
             {
                 if (submerged)
                 {
-                    if (!hideApplied && now >= hideAt) { hideApplied = true; await Visibility(false); }
+                    if (!hideApplied && now >= hideAt)
+                    {
+                        hideApplied = true;
+                        await Visibility(false);
+                        if (IsStopped || !CurrentGameWork) return;
+                    }
                     if (now >= submergeDeadline && adds.Count > 0)
                     {
                         await CampaignBossHelpers.RetireMonsters(c, adds);
+                        if (IsStopped || !CurrentGameWork) return;
                         adds.Clear();
                     }
                     if (now >= hiddenUntil && !adds.Any(a => c.Area.Monsters.TryGetValue(a, out var m) && !Dead(m))
@@ -477,6 +677,7 @@ public static class DepravedTrinity
                         boss.LifePhases.Finish();
                         CampaignBossHelpers.SetInvulnerable(c, id, boss, false);
                         await Visibility(true);
+                        if (IsStopped || !CurrentGameWork) return;
                         ready = now + 2;
                         Console.WriteLine("[Rotting Core] Trinity resurfaced after wipe");
                     }
@@ -485,16 +686,22 @@ public static class DepravedTrinity
             }
             boss.BossBarShown = true;
             foreach (var p in Present.Where(p => Awake(p) && BossBars(p).Add(id)))
-            { await ShowBossLifeBar(id, boss, p); }
+            {
+                await ShowBossLifeBar(id, boss, p);
+                if (IsStopped || !CurrentGameWork) return;
+            }
             if (!started)
             {
                 started = true; ready = now + 3;
                 CampaignBossHelpers.MarkStarted(c.Instance, PhaseKey);
-                await AllRecord(id, InstanceEntities.TransitionableUpdate(id, (byte)boss.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable"), 2), true);
+                await AllRecord(id, InstanceEntities.TransitionableUpdate(id,
+                    (byte)boss.Variety!.ComponentsOrBase.ToList().IndexOf("Transitionable"), 2), true);
+                if (IsStopped || !CurrentGameWork) return;
                 if (c.Instance.World.MonsterOrigins.TryGetValue(id, out var origin))
                     c.Instance.World.MonsterOrigins[id] = origin with { Object = origin.Object with { TransitionState = 2, StateMachine = boss.States } };
                 boss.EntranceGrace = false;
                 await Cast(target, 5606, now, target.Walk.Position(now));
+                if (IsStopped || !CurrentGameWork) return;
                 nextSpecial = ready; nextBlood = ready + 2; nextSludge = ready + 5;
                 Console.WriteLine("[Rotting Core] Trinity emerged");
             }
@@ -504,6 +711,7 @@ public static class DepravedTrinity
                 CampaignBossHelpers.SetInvulnerable(c, id, boss, true);
                 hideApplied = false; hideAt = now + Attack(c, boss.Variety!, boss.Level, 8546).Seconds;
                 await Cast(target, 8546, now, centre);
+                if (IsStopped || !CurrentGameWork) return;
                 var markers = c.Layout.Level?.RoomObjects.Where(o => o.Type == "Metadata/Monsters/SpiderPlated/SpiderPlatedUnholyEmergeSpawner").ToArray() ?? [];
                 var v = Monsters.Find("Metadata/Monsters/SpiderPlated/SpiderPlatedUnholyEmerge");
                 if (v is { Supported: true })
@@ -512,23 +720,33 @@ public static class DepravedTrinity
                         await SpawnMonster(c, v, boss.Level, MonsterRarity.Normal, point.X, point.Y,
                             instanceOwned: true,
                             owned: (add, m) => { m.SummonerId = id; m.NoRewards = true; m.Aggro = true; adds.Add(add); },
-                            ownedCurrent: () => !Stopped && !boss.Dead);
+                            ownedCurrent: () => !IsStopped && !boss.Dead);
+                        if (IsStopped || !CurrentGameWork) return;
                     }
                 Console.WriteLine($"[Rotting Core] scorpion phase {boss.LifePhases.Completed + 1}: {adds.Count} aberrations");
             }
             if (submerged)
             {
-                if (!hideApplied && now >= hideAt) { hideApplied = true; await Visibility(false); }
+                if (!hideApplied && now >= hideAt)
+                {
+                    hideApplied = true;
+                    await Visibility(false);
+                    if (IsStopped || !CurrentGameWork) return;
+                }
                 if (now < hiddenUntil || adds.Any(a => c.Area.Monsters.TryGetValue(a, out var m) && !Dead(m))) return;
                 adds.Clear(); submerged = false;
                 CampaignBossHelpers.MarkPhaseCompleted(c.Instance, PhaseKey, boss.LifePhases!.Completed);
                 boss.LifePhases.Finish();
                 CampaignBossHelpers.SetInvulnerable(c, id, boss, false);
                 await Visibility(true);
+                if (IsStopped || !CurrentGameWork) return;
                 var aim = target.Walk.Position(now); var floor = c.Layout.Near((aim.X + 12, aim.Y + 12));
                 boss.Walk.Teleport(floor.X, floor.Y, now);
                 await AllRecord(id, InstanceProtocol.Teleport(id, floor.X, floor.Y, worldZ: InstanceProtocol.FollowTerrainZ), true);
-                await Cast(target, 5606, now, aim); ready = now + 2;
+                if (IsStopped || !CurrentGameWork) return;
+                await Cast(target, 5606, now, aim);
+                if (IsStopped || !CurrentGameWork) return;
+                ready = now + 2;
                 Console.WriteLine("[Rotting Core] Trinity resurfaced"); return;
             }
             foreach (var release in releases.Where(r => r.At <= now).ToArray())
@@ -540,12 +758,20 @@ public static class DepravedTrinity
             foreach (var hit in hits.Where(h => h.At <= now && released.Contains(h.Generation)).ToArray())
             {
                 hits.Remove(hit);
-                if (hit.Model.Length > 0) await Fx(c, hit.Aim, hit.Model, now + Math.Max(hit.VisualSeconds, hit.Duration));
-                foreach (var p in Present) await Damage(p, hit, now);
+                if (hit.Model.Length > 0)
+                {
+                    await Fx(c, hit.Aim, hit.Model, now + Math.Max(hit.VisualSeconds, hit.Duration));
+                    if (IsStopped || !CurrentGameWork) return;
+                }
+                foreach (var p in Present)
+                {
+                    await Damage(p, hit, now);
+                    if (IsStopped || !CurrentGameWork) return;
+                }
                 if (hit.Duration > 0) pools.Add(new(hit.Aim, hit.Radius, now + hit.Duration, hit.Colour));
             }
             released.RemoveWhere(g => !hits.Any(h => h.Generation == g));
-            if (now < ready || now < boss.BusyUntil || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
+            if (now < ready || boss.Busy(now) || now < boss.FlinchUntil || MonsterActionFactor(boss, now) == 0) return;
             var to = target.Walk.Position(now); boss.Target = target; boss.Aggro = true;
             double distance = Distance(boss.Walk.Position(now), to);
             if (distance > 35 && now < nextSpecial && now < nextSludge && now < nextBlood)
@@ -559,6 +785,7 @@ public static class DepravedTrinity
                     boss.Walk.Order(to.X, to.Y, at);
                     return InstanceProtocol.ActionStarted(id, here.X, here.Y, to.X, to.Y, 0x2909, moveSeq, mover.MonsterOrderFlags);
                 }, "[Rotting Core] Trinity follows its target");
+                if (IsStopped || !CurrentGameWork) return;
                 ready = now + .7; return;
             }
             int effect = now >= nextSpecial ? (++rotation % 3 == 0 ? 8878 : rotation % 3 == 1 ? 8479 : 8480)
@@ -580,7 +807,7 @@ public static class DepravedTrinity
             await SendMonsterAction(actor, id, boss, generation,
                 () => [.. InstanceProtocol.ActionStarted(id, from.X, from.Y, aim.X, aim.Y, Skill(effect), castSeq, actor.MonsterOrderFlags), .. InstanceProtocol.ActionEnded(id)],
                 $"[Rotting Core] {Game.SkillsFor(actor).EffectId(effect)}");
-            if (effect == 8546) return;
+            if (IsStopped || !CurrentGameWork || effect == 8546) return;
             releases.Add((generation, now + attack.Seconds * .6));
             if (effect is 8479 or 8480)
             {
@@ -606,7 +833,8 @@ public static class DepravedTrinity
                         foreach (var p in Present.Where(Awake))
                         {
                             var s = ProjectilesFor(p); s.Advance();
-                            s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + attack.Seconds * .6), () => !Stopped && MonsterActionCurrent(p, id, boss, generation), () =>
+                            s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + attack.Seconds * .6),
+                                () => !IsStopped && MonsterActionCurrent(p, id, boss, generation), () =>
                             {
                                 var shot = MonsterProjectileUse(s, id, boss, attack with { Damage = DamagePacket.Empty }, projectile with { Count = 1, MinimumRange = 0 }, generation, orderedAim: at);
                                 return shot with { Profile = shot.Profile with { DirectDamage = false, EndArea = null } };
@@ -624,10 +852,13 @@ public static class DepravedTrinity
             else if (effect == 8878)
             {
                 var projectile = Game.SkillsFor(c).MonsterProjectile(effect) ?? new("Metadata/Projectiles/UnholyTrioBallLightning", 400, false, 2);
+                var party = new PartyShot();
                 foreach (var p in Present.Where(Awake))
                 { var s = ProjectilesFor(p); s.Advance();
-                    s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + 1.5), () => !Stopped && MonsterActionCurrent(p, id, boss, generation),
-                        () => MonsterProjectileUse(s, id, boss, attack with { Projectile = projectile }, projectile, generation, orderedAim: aim)); }
+                    s.Schedule(GameServer.Core.Projectiles.ProjectileRuntime.Time(now + 1.5),
+                        () => !IsStopped && MonsterActionCurrent(p, id, boss, generation),
+                        () => MonsterProjectileUse(s, id, boss, party.For(attack, p) with { Projectile = projectile },
+                            projectile, generation, orderedAim: aim)); }
             }
             else hits.Add(new(now + attack.Seconds * .6, effect, from, effect == 406 ? 12 : effect == 209 ? 25 : 30,
                 effect is 406 or 209 ? "" : Art + "Boss/slam_impact/slam_impact.ao", Generation: generation, Facing: effect == 209 ? aim : null));
@@ -637,7 +868,8 @@ public static class DepravedTrinity
             MonsterHitOutcome? outcome = null; var attack = Attack(p, boss.Variety!, boss.Level, hit.Effect);
             await SendWorldRecord(p, id, [], null, atGate: () =>
             {
-                if (Stopped || !CurrentGameWork || boss.Dead || submerged || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
+                if (IsStopped || !CurrentGameWork || boss.Dead || submerged
+                    || p.Closed || p.LeavingArea || p.Paused || InGracePeriod(p)) return null;
                 bool Inside((int X, int Y) at) => Distance(at, hit.Aim) <= hit.Radius && (hit.Facing is not { } facing
                     || (long)(at.X - hit.Aim.X) * (facing.X - hit.Aim.X) + (long)(at.Y - hit.Aim.Y) * (facing.Y - hit.Aim.Y) >= 0);
                 var minionAttack = attack with { Damage = attack.Damage.Scale(Math.Max(0, 1 + Stat(p, hit.Effect,
@@ -652,51 +884,81 @@ public static class DepravedTrinity
         }
         async Task Fx(Player c, (int X, int Y) at, string model, double until, uint animation = 0)
         {
+            if (IsStopped || !CurrentGameWork) return;
             uint fx = c.TakeObjectId();
-            var visual = new Visual(fx, at, model, until, animation); effects.Add(visual);
-            await CreateFx(c, visual);
+            var visual = new Visual(fx, at, model, until, animation);
+            if (!await CreateFx(c, visual)) return;
+            if (IsStopped || !CurrentGameWork)
+            {
+                world.Frames.RunOrDefer(area, current =>
+                    current.Delta.RemoveSharedObject(fx, InstanceProtocol.RemoveObject(fx)));
+                return;
+            }
+            effects.Add(visual);
         }
-        static async Task CreateFx(Player p, Visual fx)
+        async Task<bool> CreateFx(Player p, Visual fx)
         {
             var blob = new EffectObject(fx.At.X, fx.At.Y, fx.Model).Blob();
-            await SendWorldCreate(p, fx.Id, () => InstanceEntities.CreateObject(fx.Id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), blob),
-                null, still: () => !p.Closed && !p.LeavingArea && CurrentGameWork, wake: true, awaitBirth: false,
+            uint hash = InstanceEntities.ObjectTypeHash(EffectObject.TypePath);
+            return await SendWorldCreate(p, fx.Id, () => InstanceEntities.CreateObject(fx.Id, hash, blob),
+                null, still: () => !IsStopped && !p.Closed && !p.LeavingArea && CurrentGameWork,
+                wake: true, awaitBirth: false,
                 afterCreation: () => [InstanceProtocol.AnimationUpdate(fx.Id, 0, fx.Animation, 1)]);
         }
         public void Stop()
         {
-            Stopped = true;
+            Volatile.Write(ref Stopped, true);
+            if (Gate.Wait(0))
+            {
+                try { RetireLocked(); }
+                finally { Gate.Release(); }
+            }
+            else
+            {
+                _ = RetireAfterGateAsync();
+            }
+        }
+        async Task RetireAfterGateAsync()
+        {
+            await Gate.WaitAsync();
+            try { RetireLocked(); }
+            finally { Gate.Release(); }
+        }
+        void RetireLocked()
+        {
+            if (retired) return;
+            retired = true;
             bool preserveAdds = submerged;
+            hits.Clear(); pools.Clear(); releases.Clear(); released.Clear();
+            uint[] retiredAdds = !preserveAdds && adds.Count > 0 ? [.. adds] : [];
+            if (retiredAdds.Length > 0) adds.Clear();
+            uint[] retiredEffects = effects.Count > 0 ? [.. effects.Select(f => f.Id)] : [];
+            effects.Clear();
             void Retire(GameArea current)
             {
                 CampaignBossHelpers.ClearInvulnerableOnUnload(current, id, boss);
-                hits.Clear(); pools.Clear(); releases.Clear(); released.Clear();
-                if (!preserveAdds && adds.Count > 0)
-                {
-                    CampaignBossHelpers.RetireMonsters(current, world, adds);
-                    adds.Clear();
-                }
-                foreach (var fx in effects)
-                    current.Delta.RemoveSharedObject(fx.Id, InstanceProtocol.RemoveObject(fx.Id));
-                effects.Clear();
+                if (retiredAdds.Length > 0)
+                    CampaignBossHelpers.RetireMonsters(current, world, retiredAdds);
+                foreach (uint fxId in retiredEffects)
+                    current.Delta.RemoveSharedObject(fxId, InstanceProtocol.RemoveObject(fxId));
             }
-            if (area.Driven && !area.Owned) area.Defer(Retire);
-            else Retire(area);
+            world.Frames.RunOrDefer(area, Retire);
         }
         async Task BloodReturn(Player p, double now)
         {
             if (Landing(p) is not { } to) return;
             // The tick's evacuation deadline follows the covering vortex; never block the area tick on a timer.
-            if (Stopped || !CurrentGameWork || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
-            Interlocked.Increment(ref p.ActionCount);
+            if (IsStopped || !CurrentGameWork || p.Closed || p.LeavingArea || p.PlayerLife == 0) return;
+            BumpPlayerAction(p);
             await Fx(p, to, Art + "blood_vortex/rig.ao", AreaTime(p) + 4, 1);
+            if (IsStopped || !CurrentGameWork) return;
             var targetArea = p.Area;
             _ = AreaFrames.Start(async () =>
             {
                 try
                 {
                     await FadeTeleportPlayer(p, to, "Rotting Core blood evacuation",
-                        still: () => !Stopped && CurrentGameWork && ReferenceEquals(p.Area, targetArea));
+                        still: () => !IsStopped && CurrentGameWork && ReferenceEquals(p.Area, targetArea));
                 }
                 catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
             });

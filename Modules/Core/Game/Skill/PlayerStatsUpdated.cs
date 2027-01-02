@@ -1,13 +1,25 @@
 public static partial class Game
 {
+    static bool IsResonanceOnlyChange(IReadOnlyCollection<uint> changed)
+    {
+        if (changed.Count == 0) return false;
+        foreach (uint key in changed)
+            if (key is not (Stat.FireResonance or Stat.ColdResonance or Stat.LightningResonance or Stat.VirtualLowestResonance
+                or Stat.PhysicalUnholyResonance or Stat.ChaosUnholyResonance or Stat.LightningUnholyResonance or Stat.VirtualLowestUnholyResonance))
+                return false;
+        return true;
+    }
+
     /// <summary>
     /// The player's stats changed (or a life, mana or moving condition flipped), after the area's Stats phase: the systems
     /// that take their configuration from the stats read them here, once, instead of inside the steps that compute them.
     /// </summary>
-    static void PlayerStatsUpdated(Player player, IReadOnlyDictionary<uint, int> stats)
+    static void PlayerStatsUpdated(Player player, IReadOnlyDictionary<uint, int> stats, IReadOnlyCollection<uint>? changed = null)
     {
-        int Get(uint key) => stats.GetValueOrDefault(key);
         PresentStats(player);
+        // Pure Trinity/Unholy Trinity resonance counter ticks affect none of the reconcilers below.
+        if (changed is not null && IsResonanceOnlyChange(changed)) return;
+        int Get(uint key) => stats.GetValueOrDefault(key);
         RecoveryRatesChanged(player);
         ReconcileInsanityEffects(player, stats);
         double now = AreaTime(player);
@@ -22,7 +34,7 @@ public static partial class Game
         player.IncomingAilments.SetExpiryRate(now, Get);
         player.EnergyShield.SetRechargeProtection(Get(Stat.KeystoneWickedWard) != 0 ? RecentlySeconds : 0);
         // A periodic charge gain's stat may have come (ChargeSession.Observe): the charges ticker runs while it has work.
-        ChargesOf(player).Observe(Get);
+        ChargesOf(player).Observe(stats, PlayerStatVersion(player, stats));
         WakeCharges(player);
         WakeFootsteps(player);
         ReconcileArcaneWakeSource(player);
@@ -67,7 +79,9 @@ public static partial class Game
         }
     }
 
-    sealed record SkillChanceStatsCache(PlayerInventories Items, long Changes, HashSet<uint> Watched, HashSet<uint> Stats);
+    sealed record SkillChanceStatsCache(PlayerInventories Items, long Changes, long GemContent,
+        GemEligibility Eligibility, GemRequirementInputs Requirements, int Ascendancy, int Descendancy,
+        IReadOnlySet<uint>? Inactive, long HooksRevision, EnergyBladeState? Blade, HashSet<uint> Watched, HashSet<uint> Stats);
     static readonly RuleTable<Player, SkillChanceStatsCache> SkillChanceStatsByPlayer = new();
 
     internal static Func<uint, bool>? SkillHasChanceStatFor(Player player)
@@ -75,9 +89,19 @@ public static partial class Game
         var watched = EffectRules.SkillChanceStatsFor(player);
         if (watched.Count == 0) return null;
         var items = ItemsOf(player);
-        long changes = items.Changes;
+        long changes = items.Changes, gemContent = items.GemContent, hooks = GameHooks.SkillHooksRevision;
+        var inactive = InactiveItems.GetValueOrDefault(CharacterName(player));
+        var eligibility = GemEligibility.Of(player);
+        var requirements = GemRequirementInputs.Of(player);
+        int ascendancy = player.Character.MainAscendancy.Allocated.Count, descendancy = player.Character.DescendancyNodes.Count;
+        var blade = CurrentEnergyBlade(player); // Hides the skills its weapon grants.
         if (SkillChanceStatsByPlayer.TryGetValue(player, out var cached)
-            && ReferenceEquals(cached.Items, items) && cached.Changes == changes && ReferenceEquals(cached.Watched, watched))
+            && ReferenceEquals(cached.Items, items) && cached.Changes == changes
+            && cached.GemContent == gemContent && cached.Eligibility == eligibility
+            && cached.Requirements == requirements
+            && cached.Ascendancy == ascendancy && cached.Descendancy == descendancy
+            && cached.HooksRevision == hooks && SameInactiveItems(cached.Inactive, inactive)
+            && ReferenceEquals(cached.Blade, blade) && ReferenceEquals(cached.Watched, watched))
             return cached.Stats.Count == 0 ? null : cached.Stats.Contains;
         HashSet<uint>? found = null;
         foreach (var source in PlayerSkillSourcesNow(player))
@@ -89,7 +113,8 @@ public static partial class Game
                     (found ??= []).Add(key);
         }
         var stats = found ?? [];
-        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, watched, stats));
+        SkillChanceStatsByPlayer.AddOrUpdate(player, new(items, changes, gemContent, eligibility, requirements, ascendancy,
+            descendancy, inactive, hooks, blade, watched, stats));
         return stats.Count == 0 ? null : stats.Contains;
     }
 }

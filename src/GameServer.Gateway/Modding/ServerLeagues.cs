@@ -73,12 +73,16 @@ public static class ServerLeagues
     /// <summary>The module that gives the framework its <see cref="IGameLogic"/>.</summary>
     public const string GameModule = "Game";
 
+    static System.Runtime.CompilerServices.ConditionalWeakTable<League, LeagueRuntime>? runtimes;
+
     /// <summary>A character's league, by name; a form's first league for a connection made without one. A league that is not
     /// loaded cannot be entered, so this is only for what still reaches the Gateway.</summary>
     public static LeagueRuntime Resolve(string? form, string? name, LeagueCatalog leagues)
     {
         var league = leagues.FindLoaded(name ?? (form is null ? LeagueCatalog.Standard : null))
             ?? (form is null ? null : leagues.Loaded.FirstOrDefault(l => l.Form == form && !l.Hardcore && !l.Ssf));
-        return league is null ? LeagueRuntime.Standard : new(league, ModulesOf(league));
+        if (league is null) return LeagueRuntime.Standard;
+        var cache = runtimes ?? Interlocked.CompareExchange(ref runtimes, new(), null) ?? runtimes!;
+        return cache.GetValue(league, static l => new LeagueRuntime(l, ModulesOf(l)));
     }
 }

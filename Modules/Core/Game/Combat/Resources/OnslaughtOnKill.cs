@@ -1,5 +1,6 @@
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -304,19 +305,21 @@ public static partial class Game
     // skills it changes. A running Silver Flask or Mageblood's shows its own Onslaught buff, so this one hides meanwhile.
     public static byte[]? KillOnslaughtPresentation(Player player)
     {
-        if (player.Closed || player.LeavingArea || player.RageRetired) return null;
+        if (!player.CanPublishToArea || player.RageRetired) return null;
         var o = KillOnslaughtOf(player);
         var onslaught = ItemsFor(player).Onslaught;
         bool hidden = onslaught is null || player.UtilityFlaskEffects.ShowsOnslaught
             || player.MagebloodBuffs.Values.Any(b => b.Extra is not null);
+        if (o.Buff != 0 && !hidden && !player.Area.Buffs.Has(player.Id, onslaught!.BuffRow, player.Id))
+            o.Buff = 0;
         if (o.Present(AreaTime(player), player.PlayerLife > 0, hidden) is not var (removed, seconds, stats))
             return null;
         var bytes = new List<byte>();
-        if (removed != 0 && onslaught is not null) player.Area.Buffs.Clear(player.Id, onslaught.BuffRow, player.Id);
+        if (removed != 0 && onslaught is not null) player.Area.Buffs.ClearForPlayer(player, onslaught.BuffRow, player.Id);
         if (seconds is double left)
         {
             o.Buff = 1;
-            player.Area.Buffs.Set(player.Id, new(onslaught!.BuffRow, player.Id, U68: Buff.Seconds(left),
+            player.Area.Buffs.SetForPlayer(player, new(onslaught!.BuffRow, player.Id, U68: Buff.Seconds(left),
                 Visual: BuffArtVisual(player, "onslaught_buff", Stat.VirtualOnslaughtArtVariation)));
         }
         if (stats)
@@ -325,7 +328,8 @@ public static partial class Game
             RecomputePoolsAndSpeed(player);
             bytes.AddRange(PlayerStatsOffFrames(player));
             bytes.AddRange(PlayerSkillsIfChanged(player, PlayerSkills(player)));
-            Console.WriteLine($"[gateway] Onslaught {(o.Applied ? "started" : "ended")}");
+            if (ServerTrace.Combat)
+                ServerLog.EnqueueDiagnostic($"[gateway] Onslaught {(o.Applied ? "started" : "ended")} (t={AreaTime(player):0.000})");
         }
         return [.. bytes];
     }

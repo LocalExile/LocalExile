@@ -48,7 +48,7 @@ public static partial class Game
         foreach (var plan in player.RampageWorld.Actors.Values.Where(a => a.Weapon is not null).ToArray())
         {
             if (!RampageEffectCurrent(player, plan.Epoch) || plan.NextActionAt > now
-                || !player.Area.Monsters.TryGetValue(plan.Id, out var actor) || actor.Dead || now < actor.BusyUntil) continue;
+                || !player.Area.Monsters.TryGetValue(plan.Id, out var actor) || actor.Dead || actor.Busy(now)) continue;
             var from = actor.Walk.Position(now);
             var target = player.Area.Monsters.Where(p => p.Value.Hostile && !p.Value.Dead && p.Value.OwnerId is null
                     && (plan.Weapon == RampageCatalog.WeaponKind.Bow || MonsterFlight.IsMeleeReachable(p.Value)))
@@ -103,12 +103,16 @@ public static partial class Game
                     () => RampageEffectCurrent(player, swing.Plan.Epoch) && !swing.Actor.Dead
                         && ProjectileWorldTime(player) < swing.Plan.ExpiresAt
                         && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(swing.Id), swing.Actor), () =>
-                    new ProjectileUse(profile, new(player.Id, player.ProjectileEpoch), emitter, 1,
+                {
+                    var caster = CharacterPlayerStats(player);
+                    return new ProjectileUse(profile, new(player.Id, player.ProjectileEpoch), emitter, 1,
                         new(from.X, from.Y), new(to.X, to.Y))
                     { Payload = new ProjectileOffense(packet, false, accuracy, 500, 150, "Rampage bow")
                         { RampageEpoch = swing.Plan.Epoch,
                             RampageAddedEffectiveness = multiplier,
-                            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(CharacterPlayerStats(player)) } });
+                            TargetCritical = TargetCriticalBonuses.From(caster, null),
+                            NoExtraCriticalDamage = CriticalHitsDealNoExtraDamage(caster) } };
+                });
             }
             else
             {

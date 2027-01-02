@@ -22,6 +22,8 @@ public sealed class HeistCacheModule : IModule
         GameEvents.MapRewardRequirement.Add(id, (player, stat) =>
             stat == Stat.MapReliquaryMustOpenHeistCaches && _encounter.AllOpened(player));
         GameEvents.ObjectUse.Add(id, (player, use, at) => _encounter.OnUse(player, use, at));
+        GameEvents.AreaContentPresent.Add(id, (player, content) =>
+            content == HeistCacheTables.ContentKey && _encounter.Present(player));
     }
 
     sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }

@@ -277,7 +277,7 @@ public static class DynamicScalingStats
         {
             Span<ulong> activeRows = stackalloc ulong[mask.Length];
             activeRows.Clear();
-            areaBuffs.CopyActiveRowBits(player.Id, activeRows);
+            areaBuffs.CopyActiveRowBits(player, activeRows);
             for (int i = 0; i < mask.Length; i++)
                 count += BitOperations.PopCount(activeRows[i] & mask[i] & ~seenRows[i]);
         }

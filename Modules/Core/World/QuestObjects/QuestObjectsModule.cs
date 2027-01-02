@@ -100,6 +100,8 @@ public sealed class QuestObjectsModule : IModule
     public void Load(IModuleContext module)
     {
         QuestobjectsRules.LoadDivineFontData();
+        RegisterExtraOverlays(module);
+        QuestobjectsRules.RegisterCampaignHazards(module);
         GameEvents.LethalTrinket.Add(module.Manifest.Id, QuestobjectsRules.LethalTrinket);
         QuestobjectsRules.RegisterCorruptionAltar(module.Manifest.Id);
         GameEvents.NpcUsesLeagueFlags.Add(module.Manifest.Id, (_, npc) => npc.Id is
@@ -118,7 +120,6 @@ public sealed class QuestObjectsModule : IModule
         module.Lifetime.Own(Act11Objects.RegisterCaerBlaiddGate(module.Manifest.Id, Act11Objects.CaerBlaiddColdGate));
         module.Lifetime.Own(Act11Objects.RegisterCaerBlaiddGate(module.Manifest.Id, Act11Objects.CaerBlaiddLightningGate));
         var acts = Acts();
-        RegisterExtraOverlays(module);
         // The tables run for the leagues that list this module (Quests.For): they are registered under its id.
         module.Lifetime.Own(Quests.Register(module.Manifest.Id, acts));
         GameEvents.Packet(InstanceNpcs.VoteAnswerId).Add(module.Manifest.Id, async (conn, bytes) =>
@@ -147,9 +148,12 @@ public sealed class QuestObjectsModule : IModule
         });
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, (conn, why) =>
         {
+            QuestobjectsRules.OnCampaignHazardsLeaving(conn);
             ClearTrickChests(conn);
             return BanditChoices.OnPlayerLeaving(conn, why);
         });
+        GameEvents.TransferFailed.Add(module.Manifest.Id, QuestobjectsRules.OnCampaignHazardsTransferFailedAsync);
+        GameEvents.TransferResolved.Add(module.Manifest.Id, QuestobjectsRules.OnCampaignHazardsTransferResolvedAsync);
         // Izaro's Treasure chests and Argus belong to the instance, not to one player's quest view: placed once as the
         // area is generated, so every party member sees (and is replayed) the same objects.
         GameEvents.AreaGenerated.Add(module.Manifest.Id, QuestobjectsRules.SpawnIzaroChests);
@@ -169,6 +173,8 @@ public sealed class QuestObjectsModule : IModule
                 await SpawnOpeningTutorial(player);
                 await SpawnGlyphQuest(player);
                 await SpawnTrialObjects(player);
+                await QuestobjectsRules.SpawnCampaignSecretDoorsAsync(player);
+                await QuestobjectsRules.SpawnCausewayDartTrapsAsync(player);
                 // Existing saves that spoke to HelenaTown before she was gated have HelenaIntroduced without a2q6-HelenaInTown,
                 // leaving Greust's reward unavailable after a2q9-PoisonedTree blocked Baleful Gem drops.
                 if (player.Layout.Id == Act2Areas.ForestEncampment && ClientHasQuestFlag(player, "HelenaIntroduced")
@@ -201,6 +207,9 @@ public sealed class QuestObjectsModule : IModule
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(TutorialObjects.Strand, SyncTutorialWalls));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(TutorialObjects.Strand, SyncStrandGate));
         GameEvents.AreaTick.Add(module.Manifest.Id, GameEvents.InArea(Act4Areas.SlavePens, OnSlavePensTick));
+        GameEvents.AreaTick.Add(module.Manifest.Id, player =>
+            player.Layout.Id is QuestobjectsRules.Act8ToxicConduitsAreaId or Act8Areas.DoedresCesspool
+                ? QuestobjectsRules.TickPusBubblesAsync : null);
         // The quests after a kill's flags: quest drops (Hailrake's Medicine Chest), second forms (Merveil), NPCs that appear
         // or are freed, a fight of several bosses, a cleared area (a1q8).
         GameEvents.Kill.Add(module.Manifest.Id, kill =>
@@ -230,11 +239,14 @@ public sealed class QuestObjectsModule : IModule
                 or "Metadata/Monsters/Doedre/Doedre"
                 or "Metadata/Monsters/GladiatorBosses/GladiatorBossSupport"
                 or "Metadata/Monsters/GladiatorBosses/GladiatorBossLeader"
-                or "Metadata/Monsters/GladiatorBosses/GladiatorBossElite";
+                or "Metadata/Monsters/GladiatorBosses/GladiatorBossElite"
+                || kill.Monster.Rarity == MonsterRarity.Unique;
             if (kill.CommittedOutput is not null)
             {
                 CommitAcceptedQuestKill(kill);
-                if (defeatedBoss) kill.Later(() => SetQuestFlags(kill.Player, ["DefeatedBoss"]));
+                // DefeatedBoss (QF 2674) is a permanent milestone flag (matches Act1 Hillock & VaalSideAreas).
+                if (defeatedBoss && !ClientHasQuestFlag(kill.Player, "DefeatedBoss"))
+                    kill.Later(() => SetQuestFlags(kill.Player, ["DefeatedBoss"]));
                 return;
             }
             kill.Later(async () =>
@@ -360,6 +372,7 @@ public sealed class QuestObjectsModule : IModule
             // A Labyrinth room's stash: the one clicked is the stash the game opens (it knows one per area).
             if (QuestobjectsRules.PickLabyrinthStash(player, use.TargetId)) return false;
             if (await UseTrickChest(player, use, requestedAt)) return true;
+            if (await QuestobjectsRules.UseCampaignSecretDoorAsync(player, use, requestedAt)) return true;
             return await UseTrialObject(player, use);
         });
     }

@@ -20,6 +20,39 @@ public static class Flasks
         flask.Charges < f.ChargesPerUse ? null
         : consumeCharges ? flask with { Charges = flask.Charges - f.ChargesPerUse } : flask;
 
+    /// <summary>Returns a fresh snapshot of the flask bar ordered by ascending slot (<see cref="InventoryItem.X"/>),
+    /// avoiding LINQ allocations.</summary>
+    public static IReadOnlyList<InventoryItem> OrderedBar(PlayerInventories items)
+    {
+        var flasks = items.Items(PlayerInventories.Flask);
+        int count = flasks.Count;
+        if (count <= 1) return flasks;
+        bool sorted = true;
+        for (int i = 1; i < count; i++)
+            if (flasks[i - 1].X > flasks[i].X) { sorted = false; break; }
+        if (sorted) return flasks;
+        if (flasks is IList<InventoryItem> mutable && !mutable.IsReadOnly)
+        {
+            InsertionSortBySlot(mutable);
+            return flasks;
+        }
+        var copy = new InventoryItem[count];
+        for (int i = 0; i < count; i++) copy[i] = flasks[i];
+        InsertionSortBySlot(copy);
+        return copy;
+    }
+
+    static void InsertionSortBySlot(IList<InventoryItem> flasks)
+    {
+        for (int i = 1; i < flasks.Count; i++)
+        {
+            var key = flasks[i];
+            int j = i - 1;
+            while (j >= 0 && flasks[j].X > key.X) { flasks[j + 1] = flasks[j]; j--; }
+            flasks[j + 1] = key;
+        }
+    }
+
     /// <summary>Gives each flask in the flask bar (life, mana and utility: <see cref="ItemCatalog.FlaskChargesOf"/>) up to
     /// <paramref name="charges"/> charges, up to its maximum with its mods (<see cref="FlaskCharges.Of"/>), saved now or, with <paramref name="saveNow"/> false, with the next save
     /// (PlayerInventories.ChangeUnsaved): the flasks that changed.</summary>
@@ -27,11 +60,21 @@ public static class Flasks
         Func<InventoryItem, bool>? canGain = null)
     {
         List<InventoryItem> changed = [];
-        foreach (var flask in items.Items(PlayerInventories.Flask))
-            if (canGain?.Invoke(flask) != false && catalog.ByHash(flask.Item.TypeHash) is { } type && catalog.FlaskChargesOf(type) is { } baseUse
-                && FlaskCharges.Of(baseUse, ItemModStats.Local(flask.Item, catalog.Mods)) is var use && flask.Item.Charges < use.MaxCharges &&
-                (saveNow ? items.Change(PlayerInventories.Flask, flask.Id, i => Gain(i, use, charges)) : items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, i => Gain(i, use, charges))) is { } done)
-                changed.Add(done);
+        var flasks = OrderedBar(items);
+        for (int i = 0; i < flasks.Count; i++)
+        {
+            var flask = flasks[i];
+            if (canGain?.Invoke(flask) != false && catalog.ByHash(flask.Item.TypeHash) is { } type
+                && catalog.FlaskChargesOf(type) is { } baseUse
+                && FlaskCharges.Of(baseUse, ItemModStats.Local(flask.Item, catalog.Mods)) is var use
+                && flask.Item.Charges < use.MaxCharges)
+            {
+                var done = saveNow
+                    ? items.Change(PlayerInventories.Flask, flask.Id, item => Gain(item, use, charges))
+                    : items.ChangeUnsaved(PlayerInventories.Flask, flask.Id, item => Gain(item, use, charges));
+                if (done is not null) changed.Add(done);
+            }
+        }
         return changed;
     }
 

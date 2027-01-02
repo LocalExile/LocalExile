@@ -134,7 +134,7 @@ public static partial class Game
         int radius = bino || regenerates ? PoisonSpreadRadius : DuringFlaskSpreadRadius;
         foreach (var (mid, m) in player.Area.MonstersNear(at, radius, now))
         {
-            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || !m.Hostile) continue;
+            if (ReferenceEquals(m, dead) || m.Dead || m.Life == 0 || m.NonTargetable || !m.Hostile) continue;
             int reach = Math.Max(bino ? PoisonSpreadRadius : 0, masterToxicist ? DuringFlaskSpreadReach(m) : 0);
             if (Dist(m.Walk.Position(now), at) > reach) continue;
             if (CannotBePoisoned(m.Effects)) continue;
@@ -146,7 +146,7 @@ public static partial class Game
             {
                 player.Area.ActivePoisonMonsters.Add(mid);
                 if (playerInflicted) InflictedLocked(player, m, AilmentType.Poison, now + lasts / m.RecipientDebuffRate,
-                    countAsInflicted: true, playerStats: sources);
+                    countAsInflicted: true, playerStats: sources, appliedAt: now);
                 if (stats(Stat.NonChilledEnemiesYouPoisonAreChilled) != 0)
                 {
                     var chillStats = chillPlayerStats ??= PlayerStatValues(player);

@@ -16,7 +16,7 @@ public sealed partial class UltimatumModule
             count *= tier.Multiplier;
         live.Party.AddRuin(CharacterName(p), count);
         ShowRuin(p, live);
-        Keep(p, live);
+        Keep(p, live, defer: true);
     }
 
     static void ShowRuin(Player p, Live live)
@@ -30,7 +30,15 @@ public sealed partial class UltimatumModule
         bool changed = false;
         foreach (var member in live.Party.Active.Where(member => member.Ruin >= 7).ToArray())
         {
-            if (!live.Party.Fail(member.Name)) continue;
+            bool failed;
+            lock (live.Checkpoint)
+            {
+                failed = live.Party.Fail(member.Name);
+                if (failed) live.Outside.Remove(member.Name);
+            }
+            if (!failed) continue;
+            if (Clients(p).FirstOrDefault(peer => CharacterName(peer) == member.Name) is { } ruined)
+                await ClearRingTimer(ruined);
             changed = true;
             await TrialResult(p, member.Name, won: false);
         }

@@ -477,9 +477,17 @@ def quest_flag(name):
     return dashed
 
 
+_COMMENT = re.compile(r'("[^"]*"|\'[^\']*\')|//[^\n]*|/\*.*?(?:\*/|\Z)', re.S)
+
+
+def strip_comments(text):
+    """The text without // and /* */ comments; quoted strings stay as they are."""
+    return _COMMENT.sub(lambda m: m.group(1) or " ", text)
+
+
 def parse(text):
     """-> {extends: [...], abstract, sections: [names], client: [names], server: [names]}"""
-    toks = TOKEN.findall(re.sub(r"//[^\n]*", "", text))
+    toks = TOKEN.findall(strip_comments(text))
     r = {"extends": [], "abstract": False, "sections": [], "client": [], "server": [], "version": None,
          "shared_states": [], "shared_timers": [], "state_meta_raw": scan_state_meta(text),
          "transitionable": {}, "tags": [], "basic_actions": [],
@@ -527,7 +535,13 @@ def parse(text):
                     # Unknown literals must not become true through Python's truthiness.
                     r["life"].update({k: {"true": True, "false": False}.get(v.lower()) for k, v in keys.items()})
                 elif t == "Positioned":
-                    top_level_keys(toks[i + 2:j - 1], r["positioned"], ("object_size", "blocking", "static", "block_league_flag"))
+                    top_level_keys(toks[i + 2:j - 1], r["positioned"],
+                                   ("object_size", "blocking", "static",
+                                    "block_league_flag", "unblock_league_flag",
+                                    "block_quest_flag", "unblock_quest_flag"))
+                    for qk in ("block_quest_flag", "unblock_quest_flag"):
+                        if qk in r["positioned"]:
+                            r["positioned"][qk] = quest_flag(r["positioned"][qk])
                 elif t == "Stats":
                     top_level_keys(toks[i + 2:j - 1], r["stats"], ("set_phase_through_objects",))
                 elif t == "Pathfinding":

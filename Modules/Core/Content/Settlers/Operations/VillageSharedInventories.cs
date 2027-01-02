@@ -381,6 +381,8 @@ public static class VillageSharedInventories
                 ? [PlayerInventories.MainInventory, PlayerInventories.ExpandedInventory]
                 : [PlayerInventories.MainInventory];
             IReadOnlyDictionary<byte, PlayerInventories.Stacking>? stacked = null;
+            var prefetched = host.GetSharedInventoryItems(account, league, row, catalog).FirstOrDefault(i => i.Id == itemId);
+            (int Limit, int FullLimit)? prefetchLimits = prefetched is null ? null : PlayerInventories.ResolveStackLimits(prefetched.Item, ShapeOf);
 
             ChangeSharedRow(player, row, host, disenchanting, () =>
             {
@@ -389,10 +391,14 @@ public static class VillageSharedInventories
                     int idx = items.FindIndex(i => i.Id == itemId);
                     if (idx < 0) return (false, null);
                     var target = items[idx];
+                    if (prefetched is null || prefetchLimits is not { } targetLimits
+                        || target.Item.TypeHash != prefetched.Item.TypeHash
+                        || target.Item.Components.Contains("Stack") != prefetched.Item.Components.Contains("Stack"))
+                        return (false, null);
                     if (row == MappingRow && mapping.IsSlotLocked(player, target.Y, target.X)) return (false, null);
-                    if (inv.StackAcross(targets, target.Item, ShapeOf, preview: true).Values.Min(s => s.Left) > 0) return (false, null);
+                    if (inv.StackAcross(targets, target.Item, ShapeOf, targetLimits, preview: true).Values.Min(s => s.Left) > 0) return (false, null);
                     items.RemoveAt(idx);
-                    return (true, inv.StackAcross(targets, target.Item, ShapeOf));
+                    return (true, inv.StackAcross(targets, target.Item, ShapeOf, targetLimits));
                 }, persistNow: true);
 
                 if (stacked is not null && Saves.IsOpen)

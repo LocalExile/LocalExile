@@ -42,6 +42,7 @@ public static class MonsterRegeneration
                     Game.StepMonsterAegisLocked(a, id, m, now);
                 }
                 Game.StepMonsterChargesLocked(a, living, now, frames.Rng);
+                Game.StepMonsterBerserkingLocked(a, frames, living);
 
                 int NearbyPct(SpawnedMonster monster)
                 {
@@ -60,6 +61,7 @@ public static class MonsterRegeneration
             Game.StepMercenaryFrostShieldsLocked(a, now, players);
             Game.StepMonsterAurasForPlayersLocked(a, players, living, seconds, now);
             Game.StepMonsterGroundTrailsLocked(a, living, now);
+            Game.StepMonsterSoulEatersLocked(a, living, now, players);
             Game.StepMonsterRulesLocked(a, living, now, players);
         }, every: EveryFrames, source: source);
     }

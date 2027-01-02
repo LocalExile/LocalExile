@@ -1,4 +1,5 @@
 using GameServer.Core;
+using GameServer.Core.Diagnostics;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.World;
 
@@ -118,6 +119,12 @@ public static class DeliriumVolatiles
         public int TotalAmbientSpawned { get; set; }
         public int TotalVanishesSpawned { get; set; }
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning { get; set; }
+        [System.Text.Json.Serialization.JsonIgnore] internal bool Ticking;
+        [System.Text.Json.Serialization.JsonIgnore] internal readonly List<PodEntry> PodsScratch = [];
+        [System.Text.Json.Serialization.JsonIgnore] internal readonly List<VanishEntry> VanishesScratch = [];
+        [System.Text.Json.Serialization.JsonIgnore] internal readonly List<CoreEntry> CoresScratch = [];
+        [System.Text.Json.Serialization.JsonIgnore] internal readonly List<(Player Player, (int X, int Y) Pos)> AliveScratch = [];
+        [System.Text.Json.Serialization.JsonIgnore] internal readonly List<(int X, int Y)> AnchorsScratch = [];
     }
 
     internal static VolatileState Snapshot(VolatileState source) => new()
@@ -134,6 +141,9 @@ public static class DeliriumVolatiles
     };
 
     static bool Current(Player player) => player.Connection.PlayerSent && !player.LeavingArea && !player.Closed;
+
+    static bool Here(Player player, GameArea area, InstanceState instance) =>
+        Current(player) && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
 
     static IEnumerable<Player> AliveClients(Player player) =>
         InGame.Keys.Where(c => c.HasClient && ReferenceEquals(c.Instance, player.Instance)
@@ -298,6 +308,8 @@ public static class DeliriumVolatiles
     static Task<uint> SpawnDoodadMonster(Player player, DeliriumMirrorEncounter.MirrorState state, string path,
         int x, int y, byte level, GrantedSkill[]? ownedSkills, Action<uint, SpawnedMonster> onSpawn)
     {
+        var area = player.Area;
+        var instance = player.Instance;
         // Established placement bypasses the monster placement solver. Near returns the
         // probe unchanged when no floor exists around it, even outside the map.
         if (!Current(player) || !player.Layout.WalkableFor(x, y, 1) || player.Barrier.Contains((x, y))
@@ -306,7 +318,7 @@ public static class DeliriumVolatiles
         // friendly: true + instanceOwned: true marks scenery Hostile=false (excluded from /remaining)
         // while keeping IsMinion=false and recording origins on Instance.World.MonsterOrigins for re-entry replay.
         return SpawnMonster(player, variety, level, MonsterRarity.Normal, x, y,
-            friendly: true, unrisen: false, scripted: true, nonBlocking: true, instanceOwned: true, log: false,
+            friendly: true, unrisen: false, scripted: true, nonBlocking: true, instanceOwned: true, bulk: true, log: false,
             extraStats: InvulnerableClientStats(), ownedSkills: ownedSkills,
             placement: MonsterPlacement.Established,
             // The Faridun OT reads both numbers before its visible state. Keep the terrain height and
@@ -318,7 +330,8 @@ public static class DeliriumVolatiles
                     ? [EntityVariable.Int("RandomHeightOffset", 0), EntityVariable.Int("RandomNumber", o.AnimationSeed % 8)]
                     : o.Variables,
             },
-            ownedCurrent: () => Current(player) && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
+            ownedCurrent: () => Here(player, area, instance)
+                && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
             owned: (id, m) =>
             {
                 m.NoRewards = true;
@@ -406,7 +419,9 @@ public static class DeliriumVolatiles
         IReadOnlyList<(int X, int Y)> anchors, byte level, double now, int clusterCount, int podsPerCluster, int ambientPerCluster,
         int extraFaridunPods)
     {
-        if (anchors.Count == 0 || !Current(player)) return;
+        var area = player.Area;
+        var instance = player.Instance;
+        if (anchors.Count == 0 || !Here(player, area, instance)) return;
         var rng = AreaRng(player);
         for (int c = 0; c < clusterCount; c++)
         {
@@ -441,6 +456,8 @@ public static class DeliriumVolatiles
                 var at = player.Layout.Near((center.X + (int)Math.Round(Math.Cos(pa) * pr),
                     center.Y + (int)Math.Round(Math.Sin(pa) * pr)));
                 if (!state.IsCellInFog(at.X, at.Y)) continue;
+                // A transfer during the previous spawn's await must not place pods in the new area.
+                if (!Here(player, area, instance)) return;
                 // Reserved before the spawn so the next check sees it; a spawn that fails gives the room back.
                 if (extra) lock (state) state.Volatiles.FaridunPods++;
                 uint pod = await SpawnPodAt(player, state, extra ? PickFaridunPodPath(rng) : PickPodPath(rng), at.X, at.Y, level, now);
@@ -469,6 +486,7 @@ public static class DeliriumVolatiles
                     center.Y + (int)Math.Round(Math.Sin(aa) * ar)));
                 if (state.IsCellInFog(at.X, at.Y))
                 {
+                    if (!Here(player, area, instance)) return;
                     if (spawnVanish)
                         await SpawnVanishDoodadAt(player, state, VanishDoodadPaths[rng.Next(VanishDoodadPaths.Length)], at.X, at.Y, level);
                     else
@@ -485,6 +503,8 @@ public static class DeliriumVolatiles
     internal static async Task<uint> SpawnVolatileCoreAt(Player player, DeliriumMirrorEncounter.MirrorState state,
         int x, int y, byte level, double now, uint summoner)
     {
+        var area = player.Area;
+        var instance = player.Instance;
         if (!Current(player) || !player.Layout.WalkableFor(x, y, 0)
             || Monsters.Find(VolatilePath) is not { Supported: true } rawVariety) return 0;
         var states = rawVariety.StateMachine;
@@ -492,11 +512,12 @@ public static class DeliriumVolatiles
         var variety = rawVariety with { StateMachine = states, AggroRange = Math.Max(135, rawVariety.AggroRange) };
         double speed = variety.MovementSpeed > 0 ? variety.MovementSpeed : 24.0;
         uint spawnedId = await SpawnMonster(player, variety, level, MonsterRarity.Normal, x, y,
-            unrisen: false, scripted: true, nonBlocking: true, log: false,
+            unrisen: false, scripted: true, nonBlocking: true, bulk: true, log: false,
             extraStats: InvulnerableClientStats(),
             placement: MonsterPlacement.Established,
             shape: o => o with { Blocking = false },
-            ownedCurrent: () => Current(player) && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
+            ownedCurrent: () => Here(player, area, instance)
+                && state.Stage == DeliriumMirrorEncounter.MirrorStage.Active,
             owned: (id, m) =>
             {
                 m.NoRewards = true;
@@ -520,17 +541,58 @@ public static class DeliriumVolatiles
         bool activeLifetime, Func<int, int, string, Task>? spawnPackAt = null)
     {
         if (!activeLifetime || !Current(player)) return;
-        var alive = AliveClients(player).Select(p => (Player: p, Pos: p.Walk.Position(now))).ToArray();
-        if (alive.Length == 0 && state.Volatiles.Cores.Count == 0 && state.Volatiles.Pods.Count == 0 && state.Volatiles.AmbientIds.Count == 0 && state.Volatiles.Vanishes.Count == 0) return;
+        lock (state)
+        {
+            if (state.Volatiles.Ticking || state.Stage != DeliriumMirrorEncounter.MirrorStage.Active) return;
+            state.Volatiles.Ticking = true;
+        }
+        try
+        {
+            await TickCore(player, state, now, step, spawnPackAt);
+        }
+        finally
+        {
+            var vs = state.Volatiles;
+            vs.AliveScratch.Clear();
+            vs.PodsScratch.Clear();
+            vs.VanishesScratch.Clear();
+            vs.CoresScratch.Clear();
+            vs.AnchorsScratch.Clear();
+            lock (state) vs.Ticking = false;
+        }
+    }
+
+    static async Task TickCore(Player player, DeliriumMirrorEncounter.MirrorState state, double now, float step,
+        Func<int, int, string, Task>? spawnPackAt)
+    {
+        var area = player.Area;
+        var instance = player.Instance;
+        var alive = state.Volatiles.AliveScratch;
+        alive.Clear();
+        if (player.Instance is { } inst)
+        {
+            var snap = inst.Presence.PlayersSnapshot;
+            for (int i = 0; i < snap.Length; i++)
+            {
+                var c = snap[i];
+                if (c.HasClient && ReferenceEquals(c.Instance, inst) && Current(c) && c.PlayerLife > 0 && !InGracePeriod(c))
+                    alive.Add((c, c.Walk.Position(now)));
+            }
+        }
+        else
+        {
+            foreach (var c in AliveClients(player)) alive.Add((c, c.Walk.Position(now)));
+        }
+        if (alive.Count == 0 && state.Volatiles.Cores.Count == 0 && state.Volatiles.Pods.Count == 0 && state.Volatiles.AmbientIds.Count == 0 && state.Volatiles.Vanishes.Count == 0) return;
 
         bool fogPaused;
         byte level;
         bool shouldSpawnCluster = false;
         bool initialCluster = false;
         bool deliriousMap = false;
-        PodEntry[] podsSnapshot;
-        VanishEntry[] vanishesSnapshot;
-        CoreEntry[] coresSnapshot;
+        var podsSnapshot = state.Volatiles.PodsScratch;
+        var vanishesSnapshot = state.Volatiles.VanishesScratch;
+        var coresSnapshot = state.Volatiles.CoresScratch;
         lock (state)
         {
             if (state.Stage != DeliriumMirrorEncounter.MirrorStage.Active) return;
@@ -538,13 +600,18 @@ public static class DeliriumVolatiles
             deliriousMap = state.IsDeliriousMap;
             level = state.Level > 0 ? state.Level : (byte)Math.Clamp(ServerLevels.AreaLevel(player.Layout.Id), 68, 84);
             var vs = state.Volatiles;
-            int activePods = vs.Pods.Count(p => !p.Popped);
+            int activePods = 0;
+            for (int i = 0; i < vs.Pods.Count; i++) if (!vs.Pods[i].Popped) activePods++;
+            int activeVanishes = 0;
+            for (int i = 0; i < vs.Vanishes.Count; i++) if (!vs.Vanishes[i].Vanished) activeVanishes++;
             bool hasPodRoom = activePods < MaxActivePods + vs.FaridunPods && vs.TotalPodsSpawned < MaxTotalPods + vs.FaridunPods;
             bool hasAmbientRoom = vs.AmbientIds.Count < MaxActiveAmbient && vs.TotalAmbientSpawned < MaxTotalAmbient;
-            bool hasVanishRoom = vs.Vanishes.Count(v => !v.Vanished) < MaxActiveVanishes && vs.TotalVanishesSpawned < MaxTotalVanishes;
+            bool hasVanishRoom = activeVanishes < MaxActiveVanishes && vs.TotalVanishesSpawned < MaxTotalVanishes;
             if (!fogPaused && !vs.Spawning && now >= vs.NextPodSpawnAt && (hasPodRoom || hasAmbientRoom || hasVanishRoom))
             {
-                bool anyInFog = alive.Any(a => state.IsCellInFog(a.Pos.X, a.Pos.Y));
+                bool anyInFog = false;
+                for (int i = 0; i < alive.Count; i++)
+                    if (state.IsCellInFog(alive[i].Pos.X, alive[i].Pos.Y)) { anyInFog = true; break; }
                 if (anyInFog)
                 {
                     initialCluster = vs.TotalPodsSpawned == 0 && vs.TotalAmbientSpawned == 0;
@@ -553,17 +620,23 @@ public static class DeliriumVolatiles
                     shouldSpawnCluster = true;
                 }
             }
-            podsSnapshot = [.. vs.Pods];
-            vanishesSnapshot = [.. vs.Vanishes];
-            coresSnapshot = [.. vs.Cores];
+            podsSnapshot.Clear();
+            for (int i = 0; i < vs.Pods.Count; i++) podsSnapshot.Add(vs.Pods[i]);
+            vanishesSnapshot.Clear();
+            for (int i = 0; i < vs.Vanishes.Count; i++) vanishesSnapshot.Add(vs.Vanishes[i]);
+            coresSnapshot.Clear();
+            for (int i = 0; i < vs.Cores.Count; i++) coresSnapshot.Add(vs.Cores[i]);
         }
 
         if (shouldSpawnCluster)
         {
             try
             {
-                var anchors = alive.Where(a => state.IsCellInFog(a.Pos.X, a.Pos.Y)).Select(a => a.Pos).ToArray();
-                if (anchors.Length > 0)
+                var anchors = state.Volatiles.AnchorsScratch;
+                anchors.Clear();
+                for (int i = 0; i < alive.Count; i++)
+                    if (state.IsCellInFog(alive[i].Pos.X, alive[i].Pos.Y)) anchors.Add(alive[i].Pos);
+                if (anchors.Count > 0)
                 {
                     int clusters = initialCluster ? 3 : (deliriousMap ? 2 : 1);
                     int podsPerCluster = initialCluster ? 3 : 2;
@@ -581,8 +654,10 @@ public static class DeliriumVolatiles
         }
 
         // 1. Check pod proximity triggers & popped pod removals.
-        foreach (var pod in podsSnapshot)
+        for (int pi = 0; pi < podsSnapshot.Count; pi++)
         {
+            if (!Here(player, area, instance)) return;
+            var pod = podsSnapshot[pi];
             if (!pod.Popped)
             {
                 if (!player.Area.Monsters.TryGetValue(pod.Id, out var pm) || pm.Dead || pm.Life == 0)
@@ -591,7 +666,9 @@ public static class DeliriumVolatiles
                     continue;
                 }
                 if (fogPaused) continue;
-                bool triggered = alive.Any(a => Distance(a.Pos, (pod.X, pod.Y)) <= PodTriggerRadius);
+                bool triggered = false;
+                for (int ai = 0; ai < alive.Count; ai++)
+                    if (Distance(alive[ai].Pos, (pod.X, pod.Y)) <= PodTriggerRadius) { triggered = true; break; }
                 if (triggered)
                     await TriggerPod(player, state, pod, pm, level, now, spawnPackAt);
             }
@@ -604,8 +681,10 @@ public static class DeliriumVolatiles
         }
 
         // 1b. Check proximity-vanishing hallucination doodads.
-        foreach (var vanish in vanishesSnapshot)
+        for (int vi = 0; vi < vanishesSnapshot.Count; vi++)
         {
+            if (!Here(player, area, instance)) return;
+            var vanish = vanishesSnapshot[vi];
             if (!vanish.Vanished)
             {
                 if (!player.Area.Monsters.TryGetValue(vanish.Id, out var vm) || vm.Dead || vm.Life == 0)
@@ -614,7 +693,10 @@ public static class DeliriumVolatiles
                     continue;
                 }
                 if (fogPaused) continue;
-                if (alive.Any(a => Distance(a.Pos, (vanish.X, vanish.Y)) <= VanishTriggerRadius))
+                bool near = false;
+                for (int ai = 0; ai < alive.Count; ai++)
+                    if (Distance(alive[ai].Pos, (vanish.X, vanish.Y)) <= VanishTriggerRadius) { near = true; break; }
+                if (near)
                 {
                     byte[]? hidePacket = null;
                     bool triggered = false;
@@ -647,8 +729,10 @@ public static class DeliriumVolatiles
         }
 
         // 2. Drive chasing AfflictionVolatile cores & detonate on contact or fuse timeout.
-        foreach (var core in coresSnapshot)
+        for (int ci = 0; ci < coresSnapshot.Count; ci++)
         {
+            if (!Here(player, area, instance)) return;
+            var core = coresSnapshot[ci];
             if (!player.Area.Monsters.TryGetValue(core.Id, out var cm) || cm.Dead || cm.Life == 0)
             {
                 lock (state) state.Volatiles.Cores.Remove(core);
@@ -668,8 +752,9 @@ public static class DeliriumVolatiles
             (int X, int Y) targetPos = default;
             double bestDist = double.MaxValue;
             double maxRange = Math.Max(135, cm.AggroRange);
-            foreach (var (p, pos) in alive)
+            for (int ai = 0; ai < alive.Count; ai++)
             {
+                var (p, pos) = alive[ai];
                 double d = Distance(from, pos);
                 if (d <= maxRange && d < bestDist)
                 {
@@ -701,6 +786,8 @@ public static class DeliriumVolatiles
     static async Task TriggerPod(Player player, DeliriumMirrorEncounter.MirrorState state, PodEntry pod,
         SpawnedMonster pm, byte level, double now, Func<int, int, string, Task>? spawnPackAt)
     {
+        var area = player.Area;
+        var instance = player.Instance;
         byte[]? hidePacket = null;
         lock (state)
         {
@@ -724,6 +811,9 @@ public static class DeliriumVolatiles
         if (hidePacket is not null)
             await SendWorldRecord(player, pod.Id, hidePacket, null);
 
+        // A runner that is leaving or gone cannot spawn the pack or cores.
+        if (!Here(player, area, instance)) return;
+
         if (pod.IsPack)
         {
             if (spawnPackAt is not null) await spawnPackAt(pod.X, pod.Y, pod.Path);
@@ -735,6 +825,7 @@ public static class DeliriumVolatiles
             spawnCount = Math.Min(pod.CoreCount, Math.Max(0, MaxActiveVolatiles - state.Volatiles.Cores.Count));
         for (int i = 0; i < spawnCount; i++)
         {
+            if (!Here(player, area, instance)) return;
             int ox = spawnCount == 1 ? 0 : (i == 0 ? -2 : 2);
             (int X, int Y) raw = (pod.X + ox, pod.Y);
             var spot = player.Layout.WalkableFor(raw.X, raw.Y, 0) ? raw : player.Layout.Near(raw);
@@ -752,28 +843,99 @@ public static class DeliriumVolatiles
         cm.Aggro = false;
         cm.ActionGeneration++;
         cm.Walk.Teleport(at.X, at.Y, now);
+        using (ProjectileMutation(player, advance: false)) MonsterSoulEaterDeathLocked(player.Area, core.Id, cm, now);
 
-        await SendWorldRecords(player, core.Id,
-            () => [
-                InstanceProtocol.ActionEnded(core.Id),
-                InstanceEntities.StatsUpdate(core.Id, [(Stat.HideMiniLifeBar, 1)]),
-                InstanceProtocol.LifeUpdate(core.Id, 0),
-            ],
-            $"0x01b1 AfflictionVolatile 0x{core.Id:x} detonates");
+        // The runner can leave during either await: the blast and the cleanup belong to where the core stood.
+        var area = player.Area;
+        var instance = player.Instance;
 
-        // Only the fuse and movement clocks cross a reload. Resolve the attack from the surviving actor.
-        if (cm.Variety is { } variety)
+        try
         {
-            var instance = player.Instance;
-            var (attack, radius) = BuildVolatileAttack(player, variety, cm.Level);
-            foreach (var member in AliveClients(player).ToArray())
-                await MonsterDetachedAreaHit(member, core.Id, cm, attack, at, radius, cm.NextSequence(),
-                    () => CurrentGameWork && ReferenceEquals(member.Instance, instance) && !member.Closed && !member.LeavingArea);
-        }
+            // Built before any await: the runner may be somewhere else afterwards.
+            (MonsterAttack Attack, double Radius)? blast = cm.Variety is { } variety
+                ? BuildVolatileAttack(player, variety, cm.Level) : null;
 
-        RemoveEntity(player, core.Id);
-        RemoveAfterDelay(player, core.Id, 0.75, $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation");
-        lock (state) state.Volatiles.Cores.Remove(core);
+            // The announcement is its own: a failure here must not skip the blast on every member.
+            try
+            {
+                await SendWorldRecords(player, core.Id,
+                    () => [
+                        InstanceProtocol.ActionEnded(core.Id),
+                        InstanceEntities.StatsUpdate(core.Id, [(Stat.HideMiniLifeBar, 1)]),
+                        InstanceProtocol.LifeUpdate(core.Id, 0),
+                    ],
+                    $"0x01b1 AfflictionVolatile 0x{core.Id:x} detonates");
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                Console.WriteLine($"[delirium] volatile 0x{core.Id:x} detonation announcement failed: "
+                    + ServerLog.Describe(ex));
+            }
+
+            // Only the fuse and movement clocks cross a reload. The blast stays with the area the core stood in.
+            if (blast is { } b)
+            {
+                var members = InGame.Keys.Where(c => c.HasClient
+                    && ReferenceEquals(c.Area, area) && ReferenceEquals(c.Instance, instance)
+                    && Current(c) && c.PlayerLife > 0 && !InGracePeriod(c)).ToArray();
+                foreach (var member in members)
+                {
+                    try
+                    {
+                        await MonsterDetachedAreaHit(member, core.Id, cm, b.Attack, at, b.Radius, cm.NextSequence(),
+                            () => CurrentGameWork && ReferenceEquals(member.Area, area)
+                                && ReferenceEquals(member.Instance, instance)
+                                && !member.Closed && !member.LeavingArea);
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.WriteLine($"[delirium] volatile 0x{core.Id:x} blast on "
+                            + $"{Program.CharacterName(member)} failed: {ServerLog.Describe(ex)}");
+                    }
+                }
+            }
+        }
+        finally
+        {
+            try
+            {
+                // The server's records go whether or not the runner stayed; the clients need one player who did.
+                if (area.Monsters.TryGetValue(core.Id, out var held) && ReferenceEquals(held, cm))
+                {
+                    if (Here(player, area, instance)) RemoveEntity(player, core.Id);
+                    else
+                    {
+                        area.Monsters.Remove(core.Id, out _);
+                        instance.World.MonsterOrigins.TryRemove(core.Id, out _);
+                    }
+                }
+                // Booked on a player still in the area: the delay runs on the clock of the area that player is in.
+                var booker = Here(player, area, instance) ? player
+                    : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c, area, instance));
+                if (booker is not null)
+                    StagedAttack.After(booker, 0.75, async () =>
+                    {
+                        var viewer = Here(booker, area, instance) ? booker
+                            : InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c, area, instance));
+                        if (viewer is null) return;
+                        try
+                        {
+                            await SendWorldRemoval(viewer, core.Id,
+                                $"0x02bd AfflictionVolatile 0x{core.Id:x} removed after detonation",
+                                still: () => CurrentGameWork && Here(viewer, area, instance));
+                        }
+                        catch (Exception ex) when (ex is not OperationCanceledException)
+                        {
+                            Console.WriteLine($"[delirium] volatile 0x{core.Id:x} removal send failed: "
+                                + ServerLog.Describe(ex));
+                        }
+                    });
+            }
+            finally
+            {
+                lock (state) state.Volatiles.Cores.Remove(core);
+            }
+        }
     }
 
     /// <summary>Removes all remaining pods, ambient doodads, and volatile cores when the Delirium Mirror encounter ends.</summary>
@@ -788,8 +950,39 @@ public static class DeliriumVolatiles
             state.Volatiles.Cores.Clear();
             state.Volatiles.AmbientIds.Clear();
         }
+        // The server records go from the area captured at entry whether or not the runner stayed; the removal
+        // packets go to a player still in that area and instance, picked per id the way DetonateCore's cleanup
+        // picks its viewer. Nobody there: nothing is sent.
+        var area = player.Area;
+        var instance = player.Instance;
         foreach (uint id in ids)
         {
+            if (!Here(player, area, instance))
+            {
+                if (area.Monsters.Remove(id, out var monster))
+                {
+                    monster.Dead = true;
+                    monster.Life = 0;
+                    monster.NoRewards = true;
+                    monster.ActionGeneration++;
+                }
+                instance.World.MonsterOrigins.TryRemove(id, out _);
+                var viewer = InGame.Keys.FirstOrDefault(c => c.HasClient && Here(c, area, instance));
+                if (viewer is not null)
+                {
+                    try
+                    {
+                        await SendWorldRemoval(viewer, id, $"0x02bd Delirium volatile/pod 0x{id:x} cleared",
+                            still: () => CurrentGameWork && Here(viewer, area, instance));
+                    }
+                    catch (Exception ex) when (ex is not OperationCanceledException)
+                    {
+                        Console.WriteLine($"[delirium] volatile/pod 0x{id:x} cleared removal send failed: "
+                            + ServerLog.Describe(ex));
+                    }
+                }
+                continue;
+            }
             RemoveEntity(player, id);
             await SendWorldRemoval(player, id, $"0x02bd Delirium volatile/pod 0x{id:x} cleared");
         }

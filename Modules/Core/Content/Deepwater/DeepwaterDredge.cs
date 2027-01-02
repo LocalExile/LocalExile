@@ -64,8 +64,19 @@ internal static class DeepwaterDredge
         }
         if (!live) return;
         foreach (var (row, list) in changed)
-            await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), [.. list.Select(i => i.Id)], list),
-                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} items no longer Dredge (header flags 0x{DredgeFlags:x4})");
+        {
+            try
+            {
+                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
+                    items.NextRevision(row), [.. list.Select(i => i.Id)], list),
+                    $"0x00bf inventory {PlayerInventories.InventoryId(row)}: "
+                    + $"{list.Count} items no longer Dredge (header flags 0x{DredgeFlags:x4})");
+            }
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player))
+            {
+                break;
+            }
+        }
     }
 
     /// <summary>A Bathysphere end: what the player carries is theirs, and unmarked.</summary>
@@ -120,8 +131,18 @@ internal static class DeepwaterDredge
             + (removed.Count > 0 ? $" from rows {string.Join(", ", removed.Keys)}" : ""));
         if (!live) return;
         foreach (var (row, list) in removed)
-            await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row), items.NextRevision(row), list, []),
-                $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} Dredge items lost");
+        {
+            try
+            {
+                await PlayerOf(player).Send(InstanceItems.InventoryChange(PlayerInventories.InventoryId(row),
+                    items.NextRevision(row), list, []),
+                    $"0x00bf inventory {PlayerInventories.InventoryId(row)}: {list.Count} Dredge items lost");
+            }
+            catch (Exception ex) when (DeepwaterExtraction.IsDisconnect(ex, player))
+            {
+                break;
+            }
+        }
     }
 
     static HashSet<uint> HeldIds(Player player)

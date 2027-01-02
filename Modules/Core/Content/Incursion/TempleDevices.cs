@@ -43,7 +43,7 @@ static class TempleDevices
 
     internal static bool ActiveOwner(Player player) =>
         !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.PendingTransfer is null
-        && TempleRun.IsTemple(player) && string.Equals(MapRunOf(player)?.Owner, CharacterName(player), StringComparison.OrdinalIgnoreCase);
+        && TempleRun.IsTemple(player) && Saves.SaveNames.Equals(MapRunOf(player)?.Owner, CharacterName(player));
 
     public static IEnumerable<(PlacedTileObject At, QuestObjectTypes.Info Info, string Currency)> Plan(ServerLevels.Level level)
     {

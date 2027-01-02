@@ -83,7 +83,7 @@ public static partial class Game
             progress.Track(id, m);
             if (m.Binding is not null && progress.Version + 1 == area.MonstersVersion)
                 progress.Version++;
-            else if (m.Binding is null && progress.DormantVersion + 1 == area.DormantMonsters.Version)
+            else if (m.Binding is null && progress.DormantVersion + 1 == area.DormantRoster.Version)
                 progress.DormantVersion++;
         }
     }
@@ -166,7 +166,7 @@ public static partial class Game
         // Pantheon, Upgrading). Otherwise the vessel, used up when the map opened, stays empty.
         if (run.PantheonSoul is { } soul)
         {
-            if (present.Any(c => string.Equals(CharacterName(c), run.Owner, StringComparison.OrdinalIgnoreCase)))
+            if (present.Any(c => Saves.SaveNames.Equals(CharacterName(c), run.Owner)))
                 await DeliverCapturedSouls(player, run.Owner, soul.VesselItemId);
             else
                 Console.WriteLine($"[gateway] {run.Owner} was not in {run.Area.Id}: the Divine Vessel captured no soul");
@@ -196,14 +196,14 @@ public static partial class Game
         if (progress.Bosses.Count == 0) return false;
         var area = player.Area;
         double now = AreaTime(player);
-        if (area.MonstersVersion != progress.Version || area.DormantMonsters.Version != progress.DormantVersion
+        if (area.MonstersVersion != progress.Version || area.DormantRoster.Version != progress.DormantVersion
             || now >= progress.ReconcileAt)
         {
             progress.Tracked.Clear();
             foreach (var (id, m) in area.Monsters) progress.Track(id, m);
-            foreach (var (id, m) in area.DormantMonsters) progress.Track(id, m);
+            foreach (var (id, m) in area.DormantRoster) progress.Track(id, m);
             progress.Version = area.MonstersVersion;
-            progress.DormantVersion = area.DormantMonsters.Version;
+            progress.DormantVersion = area.DormantRoster.Version;
             progress.ReconcileAt = now + 2;
         }
         bool alive = false;
@@ -227,10 +227,33 @@ public static partial class Game
     public static async Task DeliverCapturedSouls(Player context, string ownerName, string? captured = null)
     {
         var owner = Program.InGame.Keys.FirstOrDefault(p => !p.Closed
-            && string.Equals(CharacterName(p), ownerName, StringComparison.OrdinalIgnoreCase));
+            && Saves.SaveNames.Equals(CharacterName(p), ownerName));
         var catalog = ItemsFor(owner ?? context);
         var items = PlayerInventories.For(ownerName, catalog);
         List<(byte Row, PlayerInventories.Stacking Change)> placed = [];
+        // Resolve stack-limit subscribers for every known pending type before the transaction; a concurrently added id
+        // stays pending for the next delivery.
+        string priorBefore = CharacterSaves.ModuleData(ownerName, PendingSoulsKey) ?? "";
+        if (captured is null && priorBefore.Length == 0) return;
+        Dictionary<uint, (int Limit, int FullLimit)>? limitsBefore = null;
+        if (GameEvents.ItemStackLimit.Any)
+        {
+            limitsBefore = new Dictionary<uint, (int Limit, int FullLimit)>();
+            var pendingBefore = priorBefore.Split('|', StringSplitOptions.RemoveEmptyEntries);
+            foreach (string id in pendingBefore)
+            {
+                if (catalog.Find(id) is not { Supported: true } type) continue;
+                var soulItem = ItemCatalog.Create(type);
+                if (!limitsBefore.ContainsKey(soulItem.TypeHash))
+                    limitsBefore[soulItem.TypeHash] = PlayerInventories.ResolveStackLimits(soulItem, ShapeOf);
+            }
+            if (captured is not null && catalog.Find(captured) is { Supported: true } capturedType)
+            {
+                var soulItem = ItemCatalog.Create(capturedType);
+                if (!limitsBefore.ContainsKey(soulItem.TypeHash))
+                    limitsBefore[soulItem.TypeHash] = PlayerInventories.ResolveStackLimits(soulItem, ShapeOf);
+            }
+        }
         Saves.Atomically(() =>
         {
             string prior = CharacterSaves.ModuleData(ownerName, PendingSoulsKey) ?? "";
@@ -241,8 +264,19 @@ public static partial class Game
             foreach (string id in pending)
             {
                 if (catalog.Find(id) is not { Supported: true } type) { remaining.Add(id); continue; }
-                var changes = items.StackAcross([PlayerInventories.MapDevice, PlayerInventories.MainInventory],
-                    ItemCatalog.Create(type), ShapeOf);
+                var soulItem = ItemCatalog.Create(type);
+                IReadOnlyDictionary<byte, PlayerInventories.Stacking> changes;
+                if (limitsBefore is not null)
+                {
+                    if (!limitsBefore.TryGetValue(soulItem.TypeHash, out var soulLimits)) { remaining.Add(id); continue; }
+                    changes = items.StackAcross([PlayerInventories.MapDevice, PlayerInventories.MainInventory],
+                        soulItem, ShapeOf, soulLimits);
+                }
+                else
+                {
+                    changes = items.StackAcross([PlayerInventories.MapDevice, PlayerInventories.MainInventory],
+                        soulItem, ShapeOf, (0, 0));
+                }
                 if (changes.Values.All(c => !c.Any)) remaining.Add(id);
                 foreach (var (row, change) in changes)
                     if (change.Any) placed.Add((row, change));
@@ -360,7 +394,7 @@ public static partial class Game
                 if (other.Closed || other.LeavingArea || !other.Connection.PlayerSent) continue;
                 bool hasSelfPortal;
                 lock (other.PeerPortals)
-                    hasSelfPortal = other.PeerPortals.Values.Any(p => string.Equals(p.Owner, self, StringComparison.OrdinalIgnoreCase));
+                    hasSelfPortal = other.PeerPortals.Values.Any(p => Saves.SaveNames.Equals(p.Owner, self));
                 if (!hasSelfPortal) continue;
                 try { single |= await SendSinglePortals(other, "owner portal cosmetic changed"); }
                 catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
@@ -423,7 +457,7 @@ public static partial class Game
 
     public static ushort PortalVariationForOwner(Player viewer, string? owner, uint portal)
     {
-        if (owner is null || string.Equals(owner, CharacterName(viewer), StringComparison.OrdinalIgnoreCase))
+        if (owner is null || Saves.SaveNames.Equals(owner, CharacterName(viewer)))
             return PortalVariation(viewer, portal);
         byte mode = CharacterSaves.Cosmetics(owner).GetValueOrDefault(InstanceMicrotransactions.PortalSlot) is
             { Record: 0, Option: 1 or 2 } choice ? choice.Option : (byte)0;

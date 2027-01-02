@@ -44,7 +44,7 @@ public static partial class Game
                 && ReferenceEquals(player.Area, area) && player.Companion?.EntityId == sourceId
                 && !source.Dead && ReferenceEquals(area.Monsters.GetValueOrDefault(sourceId), source);
             await EnsureMonsterTypeSent(player, variety, level, Valid);
-            await SendWorldBatch(player, [], admission =>
+            await SendPlacedWorldBatch(player, [], bytes =>
             {
                 if (!Valid()) return null;
                 uint id = player.TakeObjectId();
@@ -61,7 +61,6 @@ public static partial class Game
                 var blob = new MonsterObject(cell.X, cell.Y, life, variety.ComponentsOrBase, StateMachine: variety.StateMachine,
                     TransitionState: variety.TransitionStates, Team: 0, Skills: [grant])
                     { LifeData = variety.LifeData, Chain = variety.Chain, IsMinion = true };
-                var bytes = new WorldRecordBuilder(player, admission);
                 bytes.Create(id, InstanceEntities.CreateObject(id,
                     InstanceEntities.ObjectTypeHash(MonsterObject.TypePath(variety.Id, level)), blob.Blob()));
                 bytes.Presentation(id, InstanceProtocol.EnterWakeZone(id));
@@ -276,15 +275,26 @@ public static partial class Game
             return;
         }
         if (totem.EncounterDecoy) return;
-        await SendMonsterAction(player, id, attacker, action, () =>
+        MeleeSplashStrike? splash = null;
+        try
         {
-            double now = AreaTime(player);
-            var from = attacker.Walk.Position(now);
-            if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
-                || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
-            return InstanceProtocol.ActionHit(id, sequence, totem.Id, flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
-                code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
-        });
+            await SendMonsterAction(player, id, attacker, action, () =>
+            {
+                double now = AreaTime(player);
+                var from = attacker.Walk.Position(now);
+                var pending = MonsterSplashStrike(player, id, attacker, attack, totem.At, totem.Id, sequence);
+                if (Dist(from, totem.At) > attack.Range + totem.BodySize + 2
+                    || !TotemTakeHitLocked(player, totem, id, attacker, attack, now, 1, sequence)) return null;
+                splash = pending;
+                return InstanceProtocol.ActionHit(id, sequence, totem.Id,
+                    flags: MonsterHitFlags(blocked: false, critical: false), kind: 0x03,
+                    code: HitCode(attack.Damage), angle: HitAngle(totem.At.X - from.X, totem.At.Y - from.Y));
+            });
+        }
+        finally
+        {
+            await MonsterMeleeSplash(player, splash);
+        }
     }
 
     public static bool DecoyTakeHitLocked(Player player, TotemState.Totem totem, SpawnedMonster attacker,
@@ -506,11 +516,18 @@ public static partial class Game
     }
 
     static bool TotemTakeHitLocked(Player player, TotemState.Totem totem, uint attackerId, SpawnedMonster attacker,
-        MonsterAttack attack, double now, double multiplier, ushort sequence = MonsterActionSequence)
+        MonsterAttack attack, double now, double multiplier, ushort sequence = MonsterActionSequence) =>
+        TotemTakeHitLocked(player, totem, attackerId, attacker, attack, now, multiplier, sequence, out _);
+
+    // hitRolled: the totem passed every refusal that comes before the hit's rolls.
+    static bool TotemTakeHitLocked(Player player, TotemState.Totem totem, uint attackerId, SpawnedMonster attacker,
+        MonsterAttack attack, double now, double multiplier, ushort sequence, out bool hitRolled)
     {
+        hitRolled = false;
         double clock = AreaTime(player);
         if (!totem.Alive(clock) || FriendlyCastShieldBlocksLocked(player, attacker, totem.At, now)) return false;
         if (MercenaryChainHookContact(player, attackerId, attacker, attack, totem.At, now)) return false;
+        hitRolled = true;
         var random = player.IncomingHitRandom;
         bool decoy = totem.DecoyRadius > 0;
         var snapshot = player.Instance?.PlayersSnapshot;
@@ -549,7 +566,8 @@ public static partial class Game
         {
             var conversions = new Dictionary<uint, int>();
             AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
-            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+            rolled = MonsterModEffects.ConvertHit(rolled,
+                DamageStats.Conversion(conversions, Stats, attack: true));
         }
         rolled = LimitMonsterHitTypes(rolled, attack, attacker.Effects);
         // Totems/Totem.ot (the variety's base type) has -80% inherent damage taken. Its elemental and chaos resistances
@@ -622,7 +640,7 @@ public static partial class Game
             totem.Ailments.ChillFromHit(resisted.Scale(.2 * channelFactor), critical, totem.MaxLife, clock,
                 key => MonsterHitAilmentStat(attacker.Effects, key), _ => 0, area: 1, coldTakenFromChill: false);
         if (totem.Life > 0 && damage > 0 && attacker.Hostile && !attack.Secondary
-            && attacker.Effects[Stat.CannotStun] == 0
+            && !attack.CannotStun && attacker.Effects[Stat.CannotStun] == 0
             && !(critical && resisted[DamageType.Cold].Min > 0 && !defences.ElementalAilmentImmune))
             StunTotemLocked(player, totem, attacker, attack, damage, resisted, hadEnergyShield, clock, random);
         if (totem.MercenaryOwner is null) RecoupTotemHitLocked(player, (uint)Math.Min(uint.MaxValue, damage), clock);
@@ -686,11 +704,14 @@ public static partial class Game
             chance = Math.Max(100, chance);
         if (chance <= 0) return;
 
+        bool spellHit = !attackHit && attack.Spell && !attack.Secondary;
         double increased = (double)Get(Stat.DamageOverTimePlusPct) + Get(Stat.BaseAilmentDamagePlusPct)
-            + (attackHit ? Get(Stat.AttackAilmentDamagePlusPct) : 0)
+            + (attackHit ? Get(Stat.AttackAilmentDamagePlusPct)
+                : spellHit ? Get(Stat.DamageOverTimePlusPctWithSpells) : 0)
             + Get(Stat.ChaosDamageOverTimePlusPct) + Get(Stat.BasePoisonDamagePlusPct);
         long multiplier = (long)Get(Stat.DotMultiplierPlus) + Get(Stat.AilmentDotMultiplierPlus)
-            + (attackHit ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks) : 0);
+            + (attackHit ? Get(Stat.DamageOverTimeMultiplierPlusWithAttacks)
+                : spellHit ? Get(Stat.DamageOverTimeMultiplierPlusWithSpells) : 0);
         double DotFactor(uint typed, uint ailment, uint crit) =>
             Math.Max(0, 1 + (multiplier + Get(typed) + Get(ailment)
                 + (critical ? 30L + Get(Stat.CriticalAilmentDotMultiplierPlus) + Get(crit) : 0)) / 100d);
@@ -727,6 +748,8 @@ public static partial class Game
         double seconds = .35 * Math.Max(0, 1 + stun.DurationPct / 100d) * (stun.Melee ? 1.5 : 1);
         if (seconds <= 0) return;
         totem.StunnedUntil = Math.Max(totem.StunnedUntil, now + seconds);
+        if (ConduitTotemActions.TryGetValue(totem, out var watched) && watched.Action == totem.CastInterruption)
+            watched.Until = now;
         totem.CastInterruption++;
         if (totem.TauntAt is null) return;
         totem.TauntAt = null;

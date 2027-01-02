@@ -1,3 +1,8 @@
+using System.Data;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.Loader;
+using GameServer.Core.Accounts;
 using GameServer.Core.Diagnostics;
 using Microsoft.Data.Sqlite;
 
@@ -27,9 +32,19 @@ public sealed class SaveDatabase : IDisposable
     int _txStartChanges;
     SqliteTransaction? _tx;
     List<Action>? _undo;
+    List<Action>? _commit;
     long _ended;
     SqliteCommand? _dataVersion;
     SqliteCommand? _preparedRead;
+    static readonly ConditionalWeakTable<Type, object> StatelessConfiguratorTargets = new();
+    static readonly object BoxedTrue = new();
+    static readonly object BoxedFalse = new();
+    const string ProbeSize1 = "a";
+    const string ProbeSize2 = "ab";
+    static readonly object BoxedZero = 0;
+    readonly Dictionary<(string Sql, MethodInfo? Configurator), (SqliteCommand Command, ConfiguredParameter[] Configured)> _preparedCommands = new();
+    readonly Dictionary<SqliteCommand, PreparedCheckoutState> _checkedOutPrepared = new(ReferenceEqualityComparer.Instance);
+    bool _disposed;
 
     /// <summary>Called under the connection lock before commit, with whether SQLite has already changed rows.</summary>
     public Action<SaveDatabase, bool>? BeforeCommit { get; set; }
@@ -98,11 +113,13 @@ public sealed class SaveDatabase : IDisposable
         {
             if (_inAtomic) return work();
             _inAtomic = true;
+            bool committed = false;
             try
             {
                 T result = work();
                 BeforeCommit?.Invoke(this, HasTransactionWrites);
                 if (_tx is not null) _tx.Commit();
+                committed = true;
                 return result;
             }
             catch
@@ -118,9 +135,16 @@ public sealed class SaveDatabase : IDisposable
                 // Reuse the small rollback list on normal saves without retaining a bulk transaction's buffer.
                 if (_undo is { Capacity: > 64 }) _undo = null;
                 else _undo?.Clear();
+                Action[]? commits = committed && _commit is { Count: > 0 } ? [.. _commit] : null;
+                if (_commit is { Capacity: > 64 }) _commit = null;
+                else _commit?.Clear();
                 _inAtomic = false;
-                AfterAtomic?.Invoke(this);
                 if (hadTx) _ended++;
+                AfterAtomic?.Invoke(this);
+                if (commits is not null)
+                    for (int i = 0; i < commits.Length; i++)
+                        try { commits[i](); }
+                        catch (Exception e) { Console.WriteLine($"[saves] post-commit hook failed: {ServerLog.Describe(e)}"); }
             }
         }
     }
@@ -174,6 +198,17 @@ public sealed class SaveDatabase : IDisposable
         {
             if (!_inAtomic) throw new InvalidOperationException("OnRollback outside a transaction");
             (_undo ??= []).Add(undo);
+        }
+    }
+
+    /// <summary>Within a transaction: <paramref name="work"/> runs once the transaction commits, while the
+    /// database lock is still held (never when it rolls back).</summary>
+    public void OnCommit(Action work)
+    {
+        lock (_gate)
+        {
+            if (!_inAtomic) throw new InvalidOperationException("OnCommit outside a transaction");
+            (_commit ??= []).Add(work);
         }
     }
 
@@ -240,7 +275,7 @@ public sealed class SaveDatabase : IDisposable
         {
             return Atomically(() =>
             {
-                bool sameName = oldName.Equals(newName, StringComparison.OrdinalIgnoreCase);
+                bool sameName = SaveNameComparer.Instance.Equals(oldName, newName);
                 if (!sameName)
                 {
                     using var conflict = Command("SELECT 1 FROM character_saves WHERE name = $new AND deleted_utc IS NULL LIMIT 1",
@@ -372,6 +407,267 @@ public sealed class SaveDatabase : IDisposable
         }
     }
 
+    internal readonly record struct ConfiguredParameter(
+        SqliteParameter Parameter,
+        string Name,
+        bool HasExplicitType,
+        SqliteType Type,
+        bool HasExplicitSize,
+        int Size,
+        ParameterDirection Direction,
+        bool IsNullable,
+        bool InitialDbNull,
+        DbType DbType);
+
+    internal sealed class PreparedCheckoutState(string sql, MethodInfo? configurator, bool poolable, SqliteCommand command, ConfiguredParameter[] configured)
+    {
+        public readonly string Sql = sql;
+        public readonly MethodInfo? Configurator = configurator;
+        public readonly bool Poolable = poolable;
+        public readonly SqliteCommand Command = command;
+        public readonly ConfiguredParameter[] Configured = configured;
+        public volatile bool Returned;
+        public volatile bool Discarded;
+    }
+
+    /// <summary>A checked-out prepared command that returns to its connection's cache on dispose.</summary>
+    public readonly struct PreparedCommandHandle : IDisposable
+    {
+        readonly SaveDatabase? _owner;
+        readonly PreparedCheckoutState? _state;
+
+        internal PreparedCommandHandle(SaveDatabase owner, PreparedCheckoutState state)
+        {
+            _owner = owner;
+            _state = state;
+        }
+
+        public SqliteCommand Command =>
+            _state is { Returned: false } state ? state.Command : throw new ObjectDisposedException(nameof(PreparedCommandHandle));
+
+        /// <summary>Marks the checked-out command to be disposed instead of returned to the cache.</summary>
+        public void Discard()
+        {
+            if (_state is { } state) state.Discarded = true;
+        }
+
+        public void Dispose()
+        {
+            if (_owner is null || _state is null || _state.Returned) return;
+            _owner.ReturnPrepared(_state);
+        }
+    }
+
+    static bool IsDefaultLoadContextType(Type? type)
+    {
+        if (type is null) return true;
+        if (AssemblyLoadContext.GetLoadContext(type.Assembly) != AssemblyLoadContext.Default) return false;
+        if (type.HasElementType && !IsDefaultLoadContextType(type.GetElementType())) return false;
+        if (type.IsGenericType)
+        {
+            foreach (var arg in type.GetGenericArguments())
+                if (!IsDefaultLoadContextType(arg)) return false;
+        }
+        return true;
+    }
+
+    static bool IsDefaultLoadContextMethod(MethodInfo method)
+    {
+        if (method is System.Reflection.Emit.DynamicMethod) return false;
+        if (AssemblyLoadContext.GetLoadContext(method.Module.Assembly) != AssemblyLoadContext.Default) return false;
+        if (!IsDefaultLoadContextType(method.DeclaringType)) return false;
+        if (method.IsGenericMethod)
+        {
+            foreach (var arg in method.GetGenericArguments())
+                if (!IsDefaultLoadContextType(arg)) return false;
+        }
+        return true;
+    }
+
+    static bool IsStatelessConfigurator(Action<SqliteCommand>? configureParameters)
+    {
+        if (configureParameters is null) return true;
+        if (!configureParameters.HasSingleTarget) return false;
+        if (!IsDefaultLoadContextMethod(configureParameters.Method)) return false;
+        if (configureParameters.Target is null) return true;
+        var type = configureParameters.Target.GetType();
+        if (!IsDefaultLoadContextType(type)) return false;
+        return ReferenceEquals(
+            StatelessConfiguratorTargets.GetValue(type, static t => IsStatelessClosureType(t) ? BoxedTrue : BoxedFalse),
+            BoxedTrue);
+    }
+
+    static bool IsStatelessClosureType(Type t) =>
+        t.IsSealed
+        && t.BaseType == typeof(object)
+        && Attribute.IsDefined(t, typeof(CompilerGeneratedAttribute), inherit: false)
+        && t.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Length == 0;
+
+    static void ProbeParameter(
+        SqliteParameter parameter,
+        out bool hasExplicitSize,
+        out int explicitSize,
+        out bool hasExplicitType,
+        out SqliteType explicitType)
+    {
+        parameter.Value = ProbeSize1;
+        int s1 = parameter.Size;
+        SqliteType tStr = parameter.SqliteType;
+        parameter.Value = ProbeSize2;
+        int s2 = parameter.Size;
+        parameter.Value = BoxedZero;
+        SqliteType tInt = parameter.SqliteType;
+        hasExplicitSize = s1 == s2;
+        explicitSize = hasExplicitSize ? s1 : 0;
+        hasExplicitType = tStr == tInt;
+        explicitType = hasExplicitType ? tStr : default;
+    }
+
+    /// <summary>Checks out a prepared <see cref="SqliteCommand"/> for <paramref name="sql"/>, preparing it once per
+    /// connection and caching it on dispose. Must be called under <see cref="Read{T}"/> or <see cref="Atomically{T}"/>.</summary>
+    public PreparedCommandHandle PreparedCommand(string sql, Action<SqliteCommand>? configureParameters = null)
+    {
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            EnsureTransaction();
+            bool poolable = IsStatelessConfigurator(configureParameters);
+            var configurator = poolable ? configureParameters?.Method : null;
+            var key = (sql, configurator);
+            SqliteCommand command;
+            ConfiguredParameter[] configured;
+            if (poolable && _preparedCommands.Remove(key, out var cached))
+            {
+                command = cached.Command;
+                configured = cached.Configured;
+            }
+            else
+            {
+                command = _db.CreateCommand();
+                configured = [];
+                try
+                {
+                    command.CommandText = sql;
+                    command.Transaction = _tx;
+                    configureParameters?.Invoke(command);
+                    if (poolable)
+                    {
+                        if (!ReferenceEquals(command.Connection, _db)
+                            || !string.Equals(command.CommandText, sql, StringComparison.Ordinal)
+                            || command.CommandType != CommandType.Text
+                            || command.CommandTimeout != _db.DefaultTimeout)
+                        {
+                            poolable = false;
+                        }
+                        else
+                        {
+                            try { command.Connection = _db; }
+                            catch (InvalidOperationException) { poolable = false; }
+                        }
+                    }
+                    if (poolable)
+                    {
+                        var parameters = command.Parameters;
+                        int count = parameters.Count;
+                        if (count > 0)
+                        {
+                            var snapshot = new ConfiguredParameter[count];
+                            for (int i = 0; i < count; i++)
+                            {
+                                var p = parameters[i];
+                                if (p.Value is not null and not DBNull)
+                                {
+                                    poolable = false;
+                                    break;
+                                }
+                                bool initialDbNull = p.Value is DBNull;
+                                ProbeParameter(p, out bool hasSize, out int size, out bool hasType, out SqliteType type);
+                                p.Value = initialDbNull ? DBNull.Value : null;
+                                snapshot[i] = new ConfiguredParameter(
+                                    p, p.ParameterName, hasType, type, hasSize, size, p.Direction, p.IsNullable, initialDbNull, p.DbType);
+                            }
+                            if (poolable) configured = snapshot;
+                        }
+                    }
+                    command.Prepare();
+                }
+                catch
+                {
+                    command.Dispose();
+                    throw;
+                }
+            }
+            command.Transaction = _tx;
+            var state = new PreparedCheckoutState(sql, configurator, poolable, command, configured);
+            _checkedOutPrepared[command] = state;
+            return new(this, state);
+        }
+    }
+
+    void ReturnPrepared(PreparedCheckoutState state)
+    {
+        lock (_gate)
+        {
+            if (state.Returned || !_checkedOutPrepared.TryGetValue(state.Command, out var active) || !ReferenceEquals(active, state))
+                return;
+            state.Returned = true;
+            _checkedOutPrepared.Remove(state.Command);
+            var command = state.Command;
+            command.Transaction = null;
+            var parameters = command.Parameters;
+            var configured = state.Configured;
+            bool broken = !state.Poolable
+                || state.Discarded
+                || _disposed
+                || !ReferenceEquals(command.Connection, _db)
+                || command.CommandType != CommandType.Text
+                || !string.Equals(command.CommandText, state.Sql, StringComparison.Ordinal)
+                || parameters.Count < configured.Length;
+            if (!broken)
+            {
+                try { command.Connection = _db; }
+                catch (InvalidOperationException) { broken = true; }
+            }
+            if (!broken)
+            {
+                for (int i = 0; i < configured.Length; i++)
+                {
+                    var actual = parameters[i];
+                    var expected = configured[i];
+                    if (!ReferenceEquals(actual, expected.Parameter))
+                    {
+                        broken = true;
+                        break;
+                    }
+                    ProbeParameter(actual, out bool hasSize, out int size, out bool hasType, out SqliteType type);
+                    actual.Value = expected.InitialDbNull ? DBNull.Value : null;
+                    if (hasSize != expected.HasExplicitSize
+                        || (hasSize && size != expected.Size)
+                        || hasType != expected.HasExplicitType
+                        || (hasType && type != expected.Type)
+                        || !string.Equals(actual.ParameterName, expected.Name, StringComparison.Ordinal)
+                        || actual.Direction != expected.Direction
+                        || actual.IsNullable != expected.IsNullable
+                        || actual.DbType != expected.DbType)
+                    {
+                        broken = true;
+                        break;
+                    }
+                }
+            }
+            if (!broken)
+            {
+                if (command.CommandTimeout != _db.DefaultTimeout)
+                    command.CommandTimeout = _db.DefaultTimeout;
+                while (parameters.Count > configured.Length)
+                    parameters.RemoveAt(parameters.Count - 1);
+            }
+            if (broken || _preparedCommands.Count >= 64
+                || !_preparedCommands.TryAdd((state.Sql, state.Configurator), (command, configured)))
+                command.Dispose();
+        }
+    }
+
     /// <summary>A command on the connection, in the current transaction. Use it under <see cref="Read{T}"/> or
     /// <see cref="Atomically{T}"/>, which hold the connection's lock.</summary>
     public SqliteCommand Command(string sql, params (string Name, object Value)[] parameters)
@@ -402,6 +698,15 @@ public sealed class SaveDatabase : IDisposable
     {
         lock (_gate)
         {
+            _disposed = true;
+            foreach (var entry in _preparedCommands.Values) entry.Command.Dispose();
+            _preparedCommands.Clear();
+            foreach (var state in _checkedOutPrepared.Values)
+            {
+                state.Returned = true;
+                state.Command.Dispose();
+            }
+            _checkedOutPrepared.Clear();
             _dataVersion?.Dispose();
             _preparedRead?.Dispose();
             _db.Dispose();

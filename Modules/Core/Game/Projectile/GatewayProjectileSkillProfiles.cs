@@ -395,8 +395,47 @@ public static class GatewayProjectileSkillProfiles
                 : TornadoShotChildren(p, get, effect == "TornadoShot");
         // The endpoint cluster uses the same already-resolved quantity as each contact cluster.
         if (p.ContactArea is { RequiresEnemyHit: false } contact && !IsIceShot(effect)) p = p with { EndArea = contact };
-        return ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
+        p = ScaleAreas(p, effect, get, spell: !attack, isVariantOf);
+        if (ResolvedHook is not { } hook) return p;
+        string error = "it returned null";
+        try
+        {
+            if (hook(effect, p, get) is { } changed)
+            {
+                if (ReferenceEquals(changed, p) || ProjectileLimits.Allows(changed, p)) return changed;
+                error = $"it returned a profile outside ProjectileLimits (count {changed.Count}, speed {changed.Speed}, range {changed.Range})";
+            }
+        }
+        catch (Exception ex) { error = ex.Message; }
+        GameServer.Core.Diagnostics.HookFailures.Report("GatewayProjectileSkillProfiles.ResolvedHook", effect, error);
+        return p;
     }
+
+    /// <summary>Changes a skill's finished projectile profile (<see cref="Resolve"/>): receives the GrantedEffects Id,
+    /// the profile and the skill's stats, and returns the profile to fire (its count, hit rules, what its areas do...). A
+    /// player's release then scales the radii and placement of its areas from the skill's stats, and Kinetic Blast's and
+    /// Caustic Arrow's end area is their contact area, so those are not changed here. A profile that cannot be fired or
+    /// is outside <see cref="ProjectileLimits"/> gives way to the game's. Only profiles made by
+    /// <see cref="Resolve"/> ask: mercenaries and monsters that use the skill do too (some take just part of the answer), while
+    /// a skill with a launch of its own does not (rains of arrows, Kinetic Rain and Fusillade, Scourge Arrow, Winter Orb, Eye of
+    /// Winter, Spectral Shield Throw, the ballistas, the concoctions, Wild Strike, Windburst, Somatic Shell...). Null is the
+    /// game's.</summary>
+    public static Func<string, ProjectileProfile, Func<uint, int>, ProjectileProfile>? ResolvedHook
+    {
+        get => Volatile.Read(ref s_resolvedHook);
+        set
+        {
+            if (ReferenceEquals(Interlocked.Exchange(ref s_resolvedHook, value), value)) return;
+            Interlocked.Increment(ref s_resolvedHookRevision);
+            SourceRevisionClock.Bump();
+        }
+    }
+
+    static Func<string, ProjectileProfile, Func<uint, int>, ProjectileProfile>? s_resolvedHook;
+    static long s_resolvedHookRevision;
+
+    // For the skill panels, whose projectile numbers come from the profile.
+    internal static long ResolvedHookRevision => Volatile.Read(ref s_resolvedHookRevision);
 
     static ProjectileProfile SoulrendSpiral(ProjectileProfile profile, Func<uint, int> get)
     {

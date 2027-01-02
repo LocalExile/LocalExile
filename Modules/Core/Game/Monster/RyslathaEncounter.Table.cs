@@ -7,4 +7,9 @@ public sealed partial class RyslathaEncounter
     public const string Nest = "Metadata/Monsters/ParasiteNest/ParasiteNestRyslatha";         // MV 4939
     public const string Boss = "Metadata/Monsters/InsectSpawner/InsectSpawnerParasiteBoss";   // MV 1610
     public const string Egg = "Metadata/Monsters/SpiderlingEgg/RyslathaEgg";                  // MV 6083
+    public const string PlatedParasite = "Metadata/Monsters/Parasite/ParasitePlatedRyslatha";     // MV 5103
+    public const string SpittingParasite = "Metadata/Monsters/Parasite/ParasiteSpittingRyslatha"; // MV 5108
+    public const string ViscousParasite = "Metadata/Monsters/Parasite/ParasiteViscousRyslatha";   // MV 5111
+    public const string CausticDaemon = "Metadata/Monsters/Daemon/RyslathaCausticGroundDaemon";   // MV 3113
+    public const string LayEggsDaemon = "Metadata/Monsters/Daemon/RyslathaLayEggsDaemon";         // MV 3114
 }

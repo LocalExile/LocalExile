@@ -39,7 +39,9 @@ public static partial class Game
             if (runner) StepWalkers(player, now);
             var sample = player.Area.Driven && player.Instance is { } instance
                 && AreaWalks.TryGetValue(instance.World, out var walks) && walks.Sample.Frame == player.Area.Frame
-                && walks.Sample.Version == player.Area.MonstersVersion ? walks.Sample : null;
+                && walks.Sample.Version == player.Area.MonstersVersion
+                && walks.Sample.MotionRevision == player.Area.MonsterMotionRevision
+                && walks.Sample.DeadRevision == player.Area.DeadMonstersRevision ? walks.Sample : null;
             using var blockers = player.BeginPlanningBlockers(now, sample?.Revision, sample?.Changing);
             if (player.Connection.LockstepClient && player.Connection.LockstepFrame is { } sending) plan.FrameStart = Math.Min(now, sending.Start);
             var (px, py) = player.Walk.Position(now);
@@ -101,7 +103,7 @@ public static partial class Game
                         }
                     }
                     else if (banditHeld && banditLeaderAnchor is { } campCenter
-                        && Dist(m.SpawnAnchor, campCenter) <= BanditChoices.CampHoldRadius)
+                        && IsBanditCampGuard(bandit, m, campCenter))
                     {
                         m.EntranceGrace = true;
                         MonsterBrains.SetAggro(m, false);
@@ -202,7 +204,7 @@ public static partial class Game
                 }
                 if (rival is null) return false;
                 var aim = rival.Walk.Position(now);
-                m.BusyUntil = now + Math.Max(.1, attack.Seconds);
+                m.BusyUntil = now + Math.Max(.1, MonsterBuffedSkillSeconds(m, attack, attack.Seconds));
                 player.Minions.OutputQueue.Add(new(GameServer.Core.Protocol.Instance.InstanceProtocol.ActionStarted(
                     id, at.X, at.Y, aim.X, aim.Y, attack.SkillId, m.NextSequence(), player.MonsterOrderFlags,
                     targetObjectId: target), null, id, m, WorldId: id));
@@ -212,6 +214,7 @@ public static partial class Game
 
             public void PlanOne(uint id, SpawnedMonster m)
             {
+                EndExpiredTricksterFlight(m, now);
                 if (!MonsterPlanEligible(new(player, id, m, plan, cadence, now, (0, 0), playerAt), protectedEntry)) return;
                 var (mx, my) = m.Walk.Position(now);
                 if ((m.Target is null ? runner : ReferenceEquals(m.Target, player))
@@ -252,7 +255,8 @@ public static partial class Game
                     { plan.MinionSwings.Add(pendingMinion); return; }
                     player.Minions.Attacks.Remove(id);
                 }
-                if (!m.Aggro || !MonsterAiCadence.Due(now, m.BusyUntil) || cadence.SwingPending(m)) return;
+                if (!m.Aggro || (!MonsterAiCadence.Due(now, m.BusyUntil) || m.HasUnshownSwing)
+                    || cadence.SwingPending(m)) return;
                 if (m.Variety?.Row == 4760 && d <= m.AggroRange && MapVaultMechanism.HideDue(player, id, now)) return;
                 // Totems, statues, vines and the like (MovementSpeed 0) never walk: the estimate's minimum speed must not
                 // move them, so they get no chase. Neither does a type the client never walks (Pathfinding immobile),

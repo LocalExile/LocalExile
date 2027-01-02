@@ -147,6 +147,9 @@ public static partial class Game
     static double InspirationElementalDamageFactor(Player player, IReadOnlyDictionary<uint, int>? skill)
     {
         int perCharge = skill?.GetValueOrDefault(InspirationElementalMore) ?? 0;
-        return perCharge > 0 ? 1 + (double)perCharge * player.SupportGems.InspirationCharges / 100d : 1;
+        if (perCharge <= 0) return 1;
+        int charges = player.SupportGems.InspirationCharges;
+        SkillDynamic.RecordInt(SkillDynamicKey.InspirationCharges, charges);
+        return 1 + (double)perCharge * charges / 100d;
     }
 }

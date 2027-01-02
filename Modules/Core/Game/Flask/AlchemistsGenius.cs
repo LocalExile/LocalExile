@@ -1,3 +1,4 @@
+using GameServer.Core.Diagnostics;
 using GameServer.Core;
 
 /// <summary>
@@ -55,14 +56,15 @@ public static partial class Game
         if (AreaRng(player).Next(100) >= chance) return;
         if (AlchemistsGeniusRow is not ushort row)
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 Alchemist's Genius: no BuffDefinitions row '{AlchemistsGeniusBuffId}', not granted");
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 Alchemist's Genius: no BuffDefinitions row '{AlchemistsGeniusBuffId}', not granted");
             return;
         }
         double now = AreaTime(player);
         var genius = player.AlchemistsGenius;
         genius.Start(row, now, AlchemistsGeniusSeconds);
         player.Area.Buffs.Set(player.Id, BuffRows.Spec(row, player.Id, null, AlchemistsGeniusSeconds));
-        Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0070 Alchemist's Genius granted: row {row} for {AlchemistsGeniusSeconds:0.#} s");
+        if (ServerTrace.Combat)
+            ServerLog.EnqueueDiagnostic($"[gateway] {player.Connection.Remote} <= 0x0070 Alchemist's Genius granted: row {row} for {AlchemistsGeniusSeconds:0.#} s");
         BuffChanged(player);
     }
 
@@ -103,13 +105,21 @@ public static partial class Game
         var bar = ItemsOf(player).Items(PlayerInventories.Flask);
         var items = ItemsFor(player);
         int level = player.Pools.Level;
+        bool vaalSoulCostChanged = false;
         foreach (var effect in effects)
         {
             if (bar.FirstOrDefault(i => i.Id == effect.ItemId) is not { } flask) continue;
             if (items.ByHash(flask.Item.TypeHash) is not { } type || items.UtilityFlaskOf(type) is not { } utility) continue;
-            var use = UtilityFlaskUseFor(player, effect.Slot, flask.Item, utility,
-                ItemModStats.Local(flask.Item, items.Mods), Get, level);
+            var local = ItemModStats.Local(flask.Item, items.Mods);
+            var use = UtilityFlaskUseFor(player, effect.Slot, flask.Item, utility, local, Get, level);
             player.UtilityFlaskEffects.Retune(effect, use.Stats, use.SelfChaosRate, use.FlatSelfChaosRate, use.EffectPower);
+            if (local.GetValueOrDefault(Stat.LocalUniqueFlaskVaalSkillSoulCostPlusPctDuringFlaskEffect) != 0)
+                vaalSoulCostChanged = true;
+        }
+        if (vaalSoulCostChanged)
+        {
+            RefreshVaalSouls(player, onlyWhenChanged: false, freshStats: true);
+            UniqueFlaskResourcesFor(player).PendingVaalSoulsPublish = true;
         }
     }
 }

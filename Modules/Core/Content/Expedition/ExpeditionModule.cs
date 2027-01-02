@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Modding;
 
@@ -15,6 +16,17 @@ namespace GameServer.Modules.Expedition;
 public sealed class ExpeditionModule : IModule
 {
     const string NpcPrefix = "Metadata/NPC/League/Expedition/";
+    const string TownDoodadGwennenType = NpcPrefix + "TownDoodadGwennen";
+    const string TownDoodadHagglerType = NpcPrefix + "TownDoodadHaggler";
+    const string TownDoodadDealerType = NpcPrefix + "TownDoodadDealer";
+    const string TownDoodadSagaType = NpcPrefix + "TownDoodadSaga";
+    const string TownDoodadNoHagglerType = NpcPrefix + "TownDoodadNoHaggler";
+    const string TownDoodadNoDealerType = NpcPrefix + "TownDoodadNoDealer";
+    const string TownDoodadNoSagaType = NpcPrefix + "TownDoodadNoSaga";
+    const string TownStashStateKeyPrefix = "Expedition.TownStash.";
+    // TownStash.ot inherits interaction_distance_override = 25 (object_size = 4 -> tolerance 3).
+    const int TownStashInteractionRange = 25;
+    static StateMachineData? TownStashStates;
     static readonly TownNpcs.Town LioneyesAct6 = TownWith(0xb0fb,
         new(NpcPrefix + "Haggler", 189, 294, 2.55464f),
         new(NpcPrefix + "Gambler", 184, 301, 2.08847f),
@@ -70,12 +82,36 @@ public sealed class ExpeditionModule : IModule
             0xb4e7 => KaruiShores,
             _ => null,
         };
-        return town is null ? [] : town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        if (town is null) return [];
+        var placements = town.Placements(player.Seed, rooms: player.Layout.Level?.Rooms);
+        // Gate campaign town Expedition NPCs on their HideoutNPCs.dat met/unlock LQF (1092..1095) so un-met leaders do not
+        // appear prematurely before encountering them in the field. Keep Karui Shores populated for endgame convenience.
+        if (player.Layout.Hash == 0xb4e7) return placements;
+        var lqfs = player.Character.LeagueQuestFlagsSnapshot();
+        return [.. placements.Where(p => HideoutUnlockCatalog.HideoutNpcByRegularId(p.Id)?.LeagueFlag is not int req || lqfs.Contains(req))];
     }
 
     sealed class HideoutState { public uint Locker; }
-    sealed class VendorCleanup : IDisposable { public void Dispose() => ExpeditionVendor.ClearAll(); }
+    sealed class TownPropState
+    {
+        public WeakReference<GameArea>? Area;
+        public uint StashId;
+        public (int X, int Y) StashAt;
+        public int StashSize;
+    }
+    sealed class Cleanup(Action clean) : IDisposable { public void Dispose() => clean(); }
     readonly ConditionalWeakTable<GameArea, HideoutState> _hideouts = new();
+    readonly ConditionalWeakTable<Player, TownPropState> _townProps = new();
+
+    static bool IsExpeditionTown(ushort hash) =>
+        hash is 0xb0fb or 0x2a6d or 0x0334 or 0x23f3 or 0x95b0 or 0xf580 or 0xb4e7;
+
+    static bool LeaderMet(string npcId, int fallbackLqf, bool karui, IReadOnlySet<int>? lqfs)
+    {
+        if (karui) return true;
+        int req = HideoutUnlockCatalog.HideoutNpcByRegularId(npcId)?.LeagueFlag ?? fallbackLqf;
+        return lqfs is not null && lqfs.Contains(req);
+    }
 
     /// <summary>This module's game data, built when it loads.</summary>
     public static void LoadData()
@@ -88,6 +124,154 @@ public sealed class ExpeditionModule : IModule
         ExpeditionSubareas.LoadData();
         ExpeditionLore.LoadData();
         ExpeditionBosses.LoadData();
+        TownStashStates = ClientTables.TableOrNull("object_types") is { Count: > 0 } types
+            && types.First("type", ExpeditionLocker.TownLockerType) is { } row
+            ? ObjectTypes.StateMachine(row, ObjectTypes.SharedStates())
+            : null;
+    }
+
+    TownPropState? ResolveTownProp(Player player)
+    {
+        if (_townProps.TryGetValue(player, out var existing)
+            && existing.Area is { } areaRef && areaRef.TryGetTarget(out var area) && ReferenceEquals(area, player.Area))
+            return existing;
+        if (!IsExpeditionTown(player.Layout.Hash) || player.Instance is not { } instance) return null;
+        if (!instance.ContentState.TryGetValue(TownStashStateKeyPrefix + player.Id, out var saved)) return null;
+        var f = saved.Split(',');
+        if (f.Length != 4 || !uint.TryParse(f[0], out uint id) || !int.TryParse(f[1], out int x)
+            || !int.TryParse(f[2], out int y) || !int.TryParse(f[3], out int size))
+            return null;
+        if (!ReferenceEquals(player.Area.Delta.ViewerOf(id, player), player)) return null;
+        var restored = new TownPropState
+        {
+            Area = new WeakReference<GameArea>(player.Area),
+            StashId = id,
+            StashAt = (x, y),
+            StashSize = size,
+        };
+        _townProps.AddOrUpdate(player, restored);
+        return restored;
+    }
+
+    static async Task<bool> WalkUpToTownStashAsync(Player player, (int X, int Y) at, int tolerance, double requestedAt)
+    {
+        if (!TryBeginObjectWalk(player, requestedAt, at.X, at.Y, TownStashInteractionRange, out var walk,
+                centreRange: true, tolerance: tolerance))
+            return false;
+        var startArea = player.Area;
+        if (walk.Arrive > walk.Now) await AreaDelay(player, walk.Arrive - walk.Now);
+        if (player.Closed || player.LeavingArea || player.PlayerLife == 0
+            || !ReferenceEquals(player.Area, startArea)
+            || !PlayerActionCurrent(player, walk.Action))
+            return false;
+        var pos = player.Walk.Position(AreaTime(player));
+        double dist = double.Hypot(pos.X - at.X, pos.Y - at.Y);
+        return Math.Max(dist - tolerance, 0) <= TownStashInteractionRange;
+    }
+
+    async Task SpawnTownPropsAsync(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+            || !IsExpeditionTown(player.Layout.Hash))
+            return;
+        var startArea = player.Area;
+        // PlayerEntered fires once per fresh client area load (private objects are not replayed when returning to the
+        // same town GameArea), so create fresh private TownStash and TownDoodad* objects for this visit.
+        var state = new TownPropState { Area = new WeakReference<GameArea>(startArea) };
+        _townProps.AddOrUpdate(player, state);
+        player.Instance?.ContentState.TryRemove(TownStashStateKeyPrefix + player.Id, out _);
+
+        var roomObjects = player.Layout.Level?.RoomObjects;
+        if (roomObjects is null || roomObjects.Count == 0) return;
+
+        bool karui = player.Layout.Hash == 0xb4e7;
+        var lqfs = karui ? null : player.Character.LeagueQuestFlagsSnapshot();
+        bool metGwennen = LeaderMet(NpcPrefix + "Gambler", 1093, karui, lqfs);
+        bool metHaggler = LeaderMet(NpcPrefix + "Haggler", 1094, karui, lqfs);
+        bool metDealer = LeaderMet(NpcPrefix + "Dealer", 1095, karui, lqfs);
+        bool metSaga = LeaderMet(NpcPrefix + "Saga", 1092, karui, lqfs);
+
+        foreach (var o in roomObjects)
+        {
+            if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent
+                || !ReferenceEquals(player.Area, startArea))
+                return;
+
+            if (o.Type == ExpeditionLocker.TownLockerType)
+            {
+                if (TownStashStates is null
+                    || QuestObjectTypes.Find(o.Type) is not { } stashInfo
+                    || !QuestObject.CanSerialize(stashInfo.Components, true))
+                    continue;
+
+                uint id = player.TakeObjectId();
+                string? model = string.IsNullOrEmpty(o.Model) || o.Model == stashInfo.AnimatedModel ? null : o.Model;
+                var blob = new QuestObject(o.X, o.Y, stashInfo.Components, o.Rotation,
+                    !float.IsFinite(o.Z) ? null : o.Z, model)
+                {
+                    StateMachine = TownStashStates.Set("interactable", 0),
+                    InteractionFlags = 1,
+                    Scale = float.IsFinite(o.Scale) && o.Scale > 0f ? o.Scale : 1f,
+                    Flipped = o.Mirrored,
+                }.Blob();
+                bool sent;
+                var prevView = Program.ViewOf.Value;
+                Program.ViewOf.Value = player;
+                try
+                {
+                    sent = await SendWorldCreate(player, id,
+                        () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(o.Type), blob),
+                        $"0x02bb Expedition TownStash 0x{id:x} at ({o.X}, {o.Y})",
+                        wake: true, awaitBirth: false);
+                }
+                finally { Program.ViewOf.Value = prevView; }
+                if (player.Closed || player.LeavingArea || !ReferenceEquals(player.Area, startArea)) return;
+                if (sent)
+                {
+                    int size = Math.Max(0, stashInfo.Size);
+                    state.StashId = id;
+                    state.StashAt = (o.X, o.Y);
+                    state.StashSize = size;
+                    if (player.Instance is { } inst)
+                        inst.ContentState[TownStashStateKeyPrefix + player.Id] = $"{id},{o.X},{o.Y},{size}";
+                }
+                continue;
+            }
+
+            bool? show = o.Type switch
+            {
+                TownDoodadGwennenType => metGwennen,
+                TownDoodadHagglerType => metHaggler,
+                TownDoodadDealerType => metDealer,
+                TownDoodadSagaType => metSaga,
+                TownDoodadNoHagglerType => !metHaggler,
+                TownDoodadNoDealerType => !metDealer,
+                TownDoodadNoSagaType => !metSaga,
+                _ => null,
+            };
+            if (show != true || QuestObjectTypes.Find(o.Type) is not { } info
+                || !QuestObject.CanSerialize(info.Components, false))
+                continue;
+
+            uint doodadId = player.TakeObjectId();
+            string? doodadModel = string.IsNullOrEmpty(o.Model) || o.Model == info.AnimatedModel ? null : o.Model;
+            var doodadBlob = new QuestObject(o.X, o.Y, info.Components, o.Rotation,
+                !float.IsFinite(o.Z) ? null : o.Z, doodadModel)
+            {
+                Scale = float.IsFinite(o.Scale) && o.Scale > 0f ? o.Scale : 1f,
+                Flipped = o.Mirrored,
+            }.Blob();
+            var prev = Program.ViewOf.Value;
+            Program.ViewOf.Value = player;
+            try
+            {
+                await SendWorldCreate(player, doodadId,
+                    () => InstanceEntities.CreateObject(doodadId, InstanceEntities.ObjectTypeHash(o.Type), doodadBlob),
+                    $"0x02bb {o.Type.Split('/')[^1]} 0x{doodadId:x} at ({o.X}, {o.Y})",
+                    wake: true, awaitBirth: false);
+            }
+            finally { Program.ViewOf.Value = prev; }
+        }
     }
 
     uint? HideoutLockerOf(Player player)
@@ -151,6 +335,7 @@ public sealed class ExpeditionModule : IModule
         GameEvents.AreaGenerated.Add(id, player => encounter.OnAreaGenerated(module.Log, player));
         GameEvents.PlayerEntered.Add(id, async player =>
         {
+            await SpawnTownPropsAsync(player);
             await ExpeditionVendor.OnPlayerEnteredAsync(player);
             await encounter.OnPlayerEntered(module.Log, player);
         });
@@ -178,14 +363,28 @@ public sealed class ExpeditionModule : IModule
 
         GameEvents.ObjectUse.Add(id, async (player, use, at) =>
         {
+            if (ResolveTownProp(player) is { StashId: not 0 } townProp && use.TargetId == townProp.StashId)
+            {
+                if (await WalkUpToTownStashAsync(player, townProp.StashAt, townProp.StashSize, at))
+                {
+                    var request = NpcDialogue.ForOption(player) with { Action = player.ActionCount };
+                    await ExpeditionLocker.SyncBalancesAsync(player);
+                    await ModuleWorld.OpenWindow(player, ExpeditionLocker.LockerWindow,
+                        InstanceWaypoints.OpenUi(InstanceWaypoints.ExpeditionLockerUi),
+                        "0x007b open native Expedition Locker (0x3c)", request);
+                }
+                return true;
+            }
             if ((HideoutLockerOf(player) is uint locker && use.TargetId == locker) || IsExpeditionLockerDoodad(player, use.TargetId))
             {
                 var world = WorldOf(player);
                 if (await world.WalkUpToStation(use.TargetId, at))
                 {
+                    var request = NpcDialogue.ForOption(player) with { Action = player.ActionCount };
                     await ExpeditionLocker.SyncBalancesAsync(player);
-                    await world.OpenWindow(ExpeditionLocker.LockerWindow, InstanceWaypoints.ExpeditionLockerUi,
-                        "0x007b open native Expedition Locker (0x3c)");
+                    await ModuleWorld.OpenWindow(player, ExpeditionLocker.LockerWindow,
+                        InstanceWaypoints.OpenUi(InstanceWaypoints.ExpeditionLockerUi),
+                        "0x007b open native Expedition Locker (0x3c)", request);
                 }
                 return true;
             }
@@ -204,7 +403,12 @@ public sealed class ExpeditionModule : IModule
         GameEvents.LockerAffinityStore.Add(id, ExpeditionLocker.StoreFromAffinityAsync);
         GameEvents.Packet(InstanceItems.ExpeditionLockerMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleLockerMoveAsync(module, player, bytes));
         GameEvents.Packet(InstanceItems.ExpeditionMapMoveId).Add(id, (player, bytes) => ExpeditionLocker.HandleMapMoveAsync(module, player, bytes));
-        module.Lifetime.Own(new VendorCleanup());
+        module.Lifetime.Own(new Cleanup(() =>
+        {
+            ExpeditionVendor.ClearAll();
+            _hideouts.Clear();
+            _townProps.Clear();
+        }));
 
         // Expedition NPC services (Tujen, Gwennen, Rog, Dannig).
         GameEvents.NpcOption.Add(id, async talk =>
@@ -226,9 +430,22 @@ public sealed class ExpeditionModule : IModule
                 case "BuyExpeditionItems":
                 {
                     SpawnedNpc? npc;
-                    lock (talk.Player.Npcs) npc = talk.Player.Npcs.GetValueOrDefault(talk.Player.TalkingTo);
+                    var dialogue = NpcDialogue.ForOption(talk.Player);
+                    ExpeditionVendor.ActiveVendorShop? previous;
+                    lock (talk.Player.Npcs)
+                    {
+                        if (!dialogue.Current()) return true;
+                        npc = talk.Player.Npcs.GetValueOrDefault(dialogue.Id);
+                        previous = ExpeditionVendor.GetActiveShop(talk.Player);
+                    }
                     if (npc is null || ExpeditionVendor.KindOf(npc.Npc.Id) is not { } kind) return false;
-                    await ExpeditionVendor.OpenAsync(talk.Player, talk.Player.TalkingTo, npc, kind);
+                    // Duplicate NPCTalk#2635 lacks the LeagueFlagsSet=[1096] column that #2636 has; ensure gambling after
+                    // ExpeditionTutorialCongrats (2411) completes expedition_tutorial (LQF 1096).
+                    if (kind == ExpeditionVendor.VendorKind.Gwennen
+                        && talk.Player.Character.HasQuestFlag("ExpeditionTutorialCongrats")
+                        && !talk.Player.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf))
+                        await SetLeagueQuestFlags(talk.Player, [ExpeditionTutorialCompleteLqf]);
+                    await ExpeditionVendor.OpenAsync(dialogue, npc, kind, previous);
                     return true;
                 }
                 default:
@@ -238,8 +455,23 @@ public sealed class ExpeditionModule : IModule
 
         GameEvents.PlayerLeaving.Add(id, async (player, why) =>
         {
+            if (player.Closed)
+            {
+                _townProps.Remove(player);
+                player.Instance?.ContentState.TryRemove(TownStashStateKeyPrefix + player.Id, out _);
+            }
             await ExpeditionVendor.OnPlayerLeavingAsync(player);
             await encounter.OnPlayerLeaving(module.Log, player, why);
+        });
+        GameEvents.TransferResolved.Add(id, (player, transfer, result) =>
+        {
+            _ = transfer;
+            if (result.Ok || player.Closed)
+            {
+                _townProps.Remove(player);
+                player.Instance?.ContentState.TryRemove(TownStashStateKeyPrefix + player.Id, out _);
+            }
+            return Task.CompletedTask;
         });
 
         GameEvents.NpcDialogueClosing.Add(id, player =>
@@ -269,16 +501,26 @@ public sealed class ExpeditionModule : IModule
             && ExpeditionTables.PluginId is not null && ExpeditionTables.RulesetRow is not null && ExpeditionLogbooks.Ready) request.HandledContent.Add("Expedition");
     }
 
-    static bool NeedsExpeditionIntro(string? character)
+    internal const int ExpeditionTutorialCompleteLqf = 1096;
+
+    static bool NeedsExpeditionIntro(AreaStatsRequest request)
     {
-        if (string.IsNullOrEmpty(character)) return false;
+        if (string.IsNullOrEmpty(request.Character)) return false;
         try
         {
-            var save = Saves.LoadCharacter(character);
-            if (save?.QuestFlags is not { } flags) return true;
-            return !flags.Contains("ExpeditionEncounterComplete");
+            var online = InGame.Keys.FirstOrDefault(p => !p.Closed
+                && Saves.SaveNames.Equals(CharacterName(p), request.Character));
+            if (online is not null)
+                return !online.Character.HasLeagueQuestFlag(ExpeditionTutorialCompleteLqf);
+            if (CharacterSaves.AccountOf(request.Character) is { } account)
+                return !AccountStash.For(AccountStash.Key(account, request.League), request.HardMode ? HardModeItems : Items)
+                    .LeagueQuestFlags.Contains(ExpeditionTutorialCompleteLqf);
+            return false;
         }
-        catch { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Text.Json.JsonException or InvalidOperationException)
+        {
+            return false;
+        }
     }
 
     public static IReadOnlyList<(ushort Plugin, byte[] State)>? PlanTerrain(AreaStatsRequest request)
@@ -293,7 +535,7 @@ public sealed class ExpeditionModule : IModule
         if (ExpeditionTables.AreaId(request.Area) is not { } area
             || !AllowsRandomLeagueEncounters(request.Area, area, request.Map))
             return null;
-        int? introFaction = request.Map is null && area is "2_6_2" or "2_6_4" && NeedsExpeditionIntro(request.Character)
+        int? introFaction = request.Map is null && area == "2_6_2" && NeedsExpeditionIntro(request)
             ? 0 : null;
         // The plugin state is part of the level cache key, so the roll must repeat for one area seed: derive it from the
         // area's population seed (as Delirium and Incursion do) instead of Random.Shared.

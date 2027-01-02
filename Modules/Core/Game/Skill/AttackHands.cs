@@ -143,7 +143,9 @@ public static partial class Game
         {
             var main = WeaponIn(player, ActiveMainHand(player));
             var off = EquippedOffhandWeaponFor(player);
-            if (main is null) return off is not null ? AttackHand.Off : AttackHand.Main;
+            if (main is null)
+                return off is null ? AttackHand.Main
+                    : WeaponAttributeDamage.Armed(off) ? AttackHand.Off : AttackHands.Alternate(at);
             if (off is null) return AttackHand.Main;
             return main.WieldingWand == off.WieldingWand ? AttackHands.Alternate(at) : AttackHand.Main;
         });
@@ -196,7 +198,10 @@ public static partial class Game
             if (soloOff?.Type is { } soloOffType && SkillsFor(player).WeaponBase(soloOffType.Row) is not null)
                 return (false, Fits(soloOffType.Class, soloOffType.ClassRow,
                     WeaponIdentity.AllOneHandMelee(soloOff.Value.Item, mods)));
-            return (SupportsAllow(UnarmedClassRow, false), false);
+            bool mainFitsUnarmed = SupportsAllow(UnarmedClassRow, false);
+            bool offFitsUnarmed = mainFitsUnarmed && IsHollowPalmUnencumbered(player)
+                && AttackHands.Fits("", UnarmedClassRow, allowed, Own, false);
+            return (mainFitsUnarmed, offFitsUnarmed);
         }
         var off = OffHandForAttack(main, ActiveOffHand(player), ItemsFor(player));
         bool mainFits = Fits(mainType.Class, mainType.ClassRow,
@@ -242,8 +247,11 @@ public static partial class Game
 
     static int HandWeaponCritical(Player player, AttackHand hand, IReadOnlyDictionary<uint, int>? playerStats)
     {
-        if (hand != AttackHand.Off || EquippedOffhandWeaponFor(player) is not { } off
-            || (OffHandForAttack(player) ?? ActiveOffHand(player))?.Type is not { } type)
+        if (hand != AttackHand.Off || EquippedOffhandWeaponFor(player) is not { } off)
+            return WeaponProfileFor(player, activeSet: true).Critical;
+        if (!WeaponAttributeDamage.Armed(off))
+            return OffHandWeaponCriticalBase(0, null, playerStats ?? CharacterPlayerStats(player));
+        if ((OffHandForAttack(player) ?? ActiveOffHand(player))?.Type is not { } type)
             return WeaponProfileFor(player, activeSet: true).Critical;
         // The off-hand weapon's sources are already its qualified local stats (WeaponIn), as HandLocalStats gives them.
         var local = off.LocalSources;
@@ -313,7 +321,10 @@ public static partial class Game
                 - AttackBaseCriticalStrike.IncreasedSum(equipped, key => RawCritical(key));
         var off = hand == AttackHand.Off ? EquippedOffhandWeaponFor(player) : null;
         int weaponBase = off is not null ? HandWeaponCritical(player, hand, playerStats) : weapon.Critical;
-        int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical) + extraBaseCrit);
+        int unarmedOffBonus = off is not null && !WeaponAttributeDamage.Armed(off) ? weaponBase : 0;
+        int basis = ActorScale.Saturate(
+            (long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, RawCritical)
+            + unarmedOffBonus + extraBaseCrit);
         long increased = HandAttackCriticalIncrease(player, hand, playerStats) + familyIncrease + extraIncreasedCrit
             + JewelRound5AttackCriticalChanceBonusPct(playerStats, hand);
         int chance = AttackBaseCriticalStrike.ChanceOfBase(basis, increased, RawCritical,
@@ -351,11 +362,38 @@ public static partial class Game
         + (weapons.Dagger ? get(Stat.DaggerAttackSpeedPlusPct) : 0)
         + (weapons.Wand ? get(Stat.WandAttackSpeedPlusPct) : 0);
 
-    public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
-        (long)get(Stat.CriticalStrikeChancePlusPct) + get(Stat.SpellCriticalStrikeChancePlusPct)
+    public static long GlobalCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
+        (long)get(Stat.CriticalStrikeChancePlusPct)
         + (weapons.Shield ? get(Stat.CriticalStrikeChanceWhileWieldingShieldPlusPct) : 0)
         + (weapons.Bow ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingBow) : 0)
         + (weapons.Staff ? get(Stat.GlobalCriticalStrikeChancePlusPctWhileHoldingStaff) : 0);
+
+    static long ClampLong(Int128 value) => (long)Int128.Clamp(value, long.MinValue, long.MaxValue);
+
+    public static int SecondaryCriticalChance(int? basePerMyriad, WeaponProfile weapons,
+        Func<uint, int> player, Func<uint, int>? skill = null, bool herald = false, long extraIncrease = 0,
+        int extraBaseCrit = 0) =>
+        SecondaryCriticalChance(basePerMyriad, weapons, player, skill, herald, (Int128)extraIncrease, extraBaseCrit);
+
+    static int SecondaryCriticalChance(int? basePerMyriad, WeaponProfile weapons,
+        Func<uint, int> player, Func<uint, int>? skill, bool herald, Int128 extraIncrease, int extraBaseCrit)
+    {
+        int Own(uint name) => skill?.Invoke(name) ?? 0;
+        if (basePerMyriad is null or < 0
+            || player(Stat.GlobalCannotCrit) != 0 || Own(Stat.GlobalCannotCrit) != 0
+            || player(Stat.VirtualGlobalCannotCrit) != 0 || Own(Stat.VirtualGlobalCannotCrit) != 0)
+            return 0;
+        long basis = (long)basePerMyriad.Value + extraBaseCrit
+            + player(AddedBaseCriticalStrike.Generic) + Own(AddedBaseCriticalStrike.Generic)
+            + (herald ? player(Stat.AdditionalCriticalStrikeChancePermyriadWithHeraldSkills) : 0);
+        if (basis <= 0) return 0;
+        Int128 increased = (Int128)GlobalCriticalIncrease(weapons, player)
+            + Own(Stat.CriticalStrikeChancePlusPct) + extraIncrease;
+        return CriticalChanceFinal.Project(basis, ClampLong(increased), player, skill);
+    }
+
+    public static long SpellCriticalIncrease(WeaponProfile weapons, Func<uint, int> get) =>
+        GlobalCriticalIncrease(weapons, get) + get(Stat.SpellCriticalStrikeChancePlusPct);
 
     public static long AttackCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
         (long)get(Stat.BaseCriticalStrikeMultiplierPlus) + get(Stat.AttackCriticalStrikeMultiplierPlus)
@@ -368,11 +406,15 @@ public static partial class Game
         + (weapons.Staff ? (long)get(Stat.StaffCriticalStrikeMultiplierPlus) + get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0)
         + (get(Stat.TinctureApplied) != 0 ? get(Stat.CriticalStrikeMultiplierPlusWithTincturedWeapons) : 0);
 
-    public static long SpellCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+    public static long GlobalCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
         (long)get(Stat.BaseCriticalStrikeMultiplierPlus)
-        + get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + get(Stat.SpellCriticalStrikeMultiplierPlus)
+        + Slayer.CritMultiplierFromNearby(get)
         + (weapons.Bow ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingBow) : 0)
         + (weapons.Staff ? get(Stat.GlobalCriticalStrikeMultiplierPlusWhileHoldingStaff) : 0);
+
+    public static long SpellCriticalMultiplierBonus(WeaponProfile weapons, Func<uint, int> get) =>
+        GlobalCriticalMultiplierBonus(weapons, get)
+        + get(Stat.BaseSpellCriticalStrikeMultiplierPlus) + get(Stat.SpellCriticalStrikeMultiplierPlus);
 
     static long AttackFamilyCriticalMultiplier(WeaponProfile weapons, Func<uint, int> get) =>
         (weapons.Axe ? (long)get(Stat.AxeCriticalStrikeMultiplierPlus) : 0)
@@ -405,26 +447,44 @@ public static partial class Game
     }
 
     static int DefaultOffHandAttackSpeedPct(CharacterStats.Pools pools, WeaponProfile weapons, SkillCatalog.Unarmed off,
-        IReadOnlyDictionary<uint, int> stats, int speed, int accuracyDelta)
+        IReadOnlyDictionary<uint, int> stats, int speed, int accuracyDelta, bool includeUnarmedMelee = true)
     {
         var selected = AttackWeaponProfile(weapons, off);
+        bool unarmedMelee = includeUnarmedMelee && off is { ItemClass: null, Melee: true };
+        Func<uint, int>? get = selected != weapons || unarmedMelee ? stats.GetValueOrDefault : null;
         long family = selected == weapons ? 0
-            : AttackFamilySpeed(selected, stats.GetValueOrDefault) - AttackFamilySpeed(weapons, stats.GetValueOrDefault);
-        return DefaultOffHandAttackSpeedPct(pools, weapons, stats, speed, ActorScale.Saturate(family + accuracyDelta));
+            : AttackFamilySpeed(selected, get!) - AttackFamilySpeed(weapons, get!);
+        long unarmedClaw = unarmedMelee ? UnarmedClawAttackSpeed(get!) : 0;
+        double extraMore = unarmedMelee ? UnarmedMeleeAttackSpeedMultiplier(get!) : 1.0;
+        return DefaultOffHandAttackSpeedPctCore(pools, weapons, stats, get, speed,
+            ActorScale.Saturate(family + accuracyDelta + unarmedClaw), extraMore);
     }
 
     /// <summary>The off hand's final attack speed percentage for the default attack: the shared main-hand bucket plus
     /// off-hand-only increased attack speed scaled by the inherent dual-wield more multiplier. Neither hand strips
     /// <c>local_attack_speed_+%</c>, because <c>main_hand_attack_speed_+%</c> does not carry it.</summary>
     internal static int DefaultOffHandAttackSpeedPct(CharacterStats.Pools pools, WeaponProfile weapons,
-        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct, int accuracySpeedDelta = 0)
+        IReadOnlyDictionary<uint, int> stats, int mainHandSpeedPct, int accuracySpeedDelta = 0) =>
+        DefaultOffHandAttackSpeedPctCore(pools, weapons, stats, null, mainHandSpeedPct, accuracySpeedDelta, 1.0);
+
+    static int DefaultOffHandAttackSpeedPctCore(CharacterStats.Pools pools, WeaponProfile weapons,
+        IReadOnlyDictionary<uint, int> stats, Func<uint, int>? get, int mainHandSpeedPct, int accuracySpeedDelta,
+        double extraMore)
     {
         // accuracySpeedDelta: Undeniable's increase from the off hand's own accuracy (AccuracyAttackSpeedDelta).
-        int bonus = ActorScale.Saturate((long)OffHandAttackSpeedBonus(weapons, stats.GetValueOrDefault) + accuracySpeedDelta);
+        int bonus = ActorScale.Saturate(
+            (long)OffHandAttackSpeedBonus(weapons, get ?? stats.GetValueOrDefault) + accuracySpeedDelta);
         int speed = AttackSpeedWithDelta(pools, weapons, stats, mainHandSpeedPct, bonus);
-        double selfUsed = SkillAttackTiming.SelfUsedAttackFactor(weapons.Melee, stats);
-        return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
+        if (stats.GetValueOrDefault(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) is int coveredMore and not 0)
+            speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + coveredMore / 100d));
+        double factor = extraMore * SkillAttackTiming.SelfUsedAttackFactor(weapons.Melee, stats)
+            * EchoingShrineAttackSpeedMultiplier(stats);
+        return factor == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, factor);
     }
+
+    static double EchoingShrineAttackSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
+        stats.GetValueOrDefault(Stat.EchoingShrineAttackSpeedPlusPctFinal) is int more and not 0
+            ? Math.Max(.01, 1 + more / 100d) : 1;
 
     static double OffHandRunegraftSpeedMultiplier(IReadOnlyDictionary<uint, int> stats) =>
         Math.Max(.01, 1 + stats.GetValueOrDefault(Stat.RunegraftOffhandAttackSpeedPlusPctFinal) / 100d);
@@ -470,21 +530,27 @@ public static partial class Game
             : (long)pools.AttackSpeedWithIncrease((long)claw + skillSpeed) - pools.AttackSpeedPct;
     }
 
-    // Keep the snapshot's timed speed. Claw increases join the pool before the inherent more multiplier, and a
-    // separate final multiplier scales the resulting unarmed melee speed.
+    // Keep the snapshot's timed speed. Claw increases join the pool first, so every final multiplier scales them
+    // too, and the unarmed melee ones scale the resulting speed.
     internal static int DefaultMainHandAttackSpeed(CharacterStats.Pools pools, SkillCatalog.Unarmed weapon,
         IReadOnlyDictionary<uint, int> stats, int speed)
     {
+        bool unarmed = weapon is { ItemClass: null, Melee: true };
+        if (unarmed)
+            speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         int handMore = stats.GetValueOrDefault(Stat.MainHandAttackSpeedPlusPctFinal);
         if (handMore != 0) speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + handMore / 100d));
-        if (weapon is not { ItemClass: null, Melee: true })
+        if (stats.GetValueOrDefault(Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal) is int coveredMore and not 0)
+            speed = SkillAttackTiming.FinalSpeedPercent(speed, Math.Max(.01, 1 + coveredMore / 100d));
+        if (!unarmed)
         {
-            double selfUsed = SkillAttackTiming.SelfUsedAttackFactor(weapon.Melee, stats);
-            return selfUsed == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, selfUsed);
+            double factor = SkillAttackTiming.SelfUsedAttackFactor(weapon.Melee, stats)
+                * EchoingShrineAttackSpeedMultiplier(stats);
+            return factor == 1 ? speed : SkillAttackTiming.FinalSpeedPercent(speed, factor);
         }
-        speed = ActorScale.Saturate(speed + ResolvedUnarmedAttackSpeedIncrease(pools, stats.GetValueOrDefault));
         double mult = UnarmedMeleeAttackSpeedMultiplier(stats.GetValueOrDefault)
-            * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats);
+            * SkillAttackTiming.SelfUsedAttackFactor(melee: true, stats)
+            * EchoingShrineAttackSpeedMultiplier(stats);
         if (mult == 1.0) return speed;
         return SkillAttackTiming.FinalSpeedPercent(speed, mult);
     }
@@ -509,22 +575,25 @@ public static partial class Game
     public static double SupportedAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
         AttackSecondsForHand(player, skillId, hand, startingPair: false);
 
-    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand) =>
-        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false);
+    // With a source, the storm keeps the gem and supports it was made with (they may have left their sockets since),
+    // while the weapon and the character's stats are the current ones.
+    static double WeaponStormAttackSeconds(Player player, ushort skillId, AttackHand hand, SupportedGem? source = null) =>
+        AttackSecondsForHand(player, skillId, hand, startingPair: false, includeActionSpeed: false, source: source);
 
     static double StartingAttackSeconds(Player player, ushort skillId, ushort sequence) =>
         AttackSecondsForHand(player, skillId, AttackHandFor(player, skillId, sequence), startingPair: true);
 
     static double AttackSecondsForHand(Player player, ushort skillId, AttackHand hand, bool startingPair,
-        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true)
+        int? doubleStrikeStages = null, bool selfUsed = true, bool includeActionSpeed = true, SupportedGem? source = null)
     {
         double Seconds(SkillCatalog.Unarmed? weapon) =>
             SupportedAttackTiming(player, skillId, weapon, clampToTick: true, proxy: false,
-                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed).Seconds;
+                doubleStrikeStages: doubleStrikeStages, startingPair: startingPair, selfUsed: selfUsed, includeActionSpeed: includeActionSpeed,
+                source: source).Seconds;
         if (hand == AttackHand.Main || EquippedOffhandWeaponFor(player) is not { } off) return Seconds(null);
         double offSeconds = Seconds(off);
         if (hand == AttackHand.Off) return offSeconds;
-        int Own(string name) => Stats.Key(name) is uint key ? SupportedSkill(player, skillId).Stats.GetValueOrDefault(key) : 0;
+        int Own(string name) => Stats.Key(name) is uint key ? (source ?? SupportedSkill(player, skillId)).Stats.GetValueOrDefault(key) : 0;
         double seconds = Own("dual_strike_off_hand_weapon_determines_attack_time") != 0 ? offSeconds
             : (Seconds(null) + offSeconds) / 2;
         return Math.Max(TickSeconds, seconds / Math.Max(.01, 1 + Own("viper_strike_dual_wield_attack_speed_+%_final") / 100.0));

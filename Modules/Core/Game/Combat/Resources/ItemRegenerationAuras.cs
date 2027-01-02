@@ -8,8 +8,11 @@ public static partial class Game
         int seedLife = 0, seedMana = 0, soulwrestLife = 0, matuaLife = 0;
         Apply(player, self: playerReceiver);
         if (playerReceiver && !player.Pools.ImmuneToAllyBuffAuras) ApplyCompanion(player);
-        foreach (var peer in player.Instance.PlayersExcept(player.Id))
+        var peers = player.Instance.PlayersSnapshot;
+        for (int i = 0; i < peers.Length; i++)
         {
+            var peer = peers[i];
+            if (peer.Id == player.Id || !InstancePresence.IsInGame(peer)) continue;
             Apply(peer, self: false);
             if (playerReceiver && !player.Pools.ImmuneToAllyBuffAuras) ApplyCompanion(peer);
         }
@@ -32,14 +35,19 @@ public static partial class Game
                 || !self && (caster.Pools.BuffAurasDoNotReachAllies
                     || playerReceiver && player.Pools.ImmuneToAllyBuffAuras)) return;
             if (!self && Dist(at, caster.Walk.Position(now)) > AuraCatalog.BaseRadius) return;
-            int life = self ? 0 : SourceStat(caster, Stat.ShapersSeedUniqueAuraLifeRegenerationRatePerMinutePct);
-            int mana = self ? 0 : SourceStat(caster, Stat.ShapersSeedUniqueAuraManaRegenerationRatePlusPct);
-            int corpse = SourceStat(caster, Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfCorpseConsumedRecently);
-
-            seedLife = Math.Max(seedLife, life);
-            seedMana = Math.Max(seedMana, mana);
-            if (corpse > 0 && caster.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
-                soulwrestLife = Math.Max(soulwrestLife, corpse);
+            if (!self)
+            {
+                seedLife = Math.Max(seedLife,
+                    SourceStat(caster, Stat.ShapersSeedUniqueAuraLifeRegenerationRatePerMinutePct));
+                seedMana = Math.Max(seedMana,
+                    SourceStat(caster, Stat.ShapersSeedUniqueAuraManaRegenerationRatePlusPct));
+            }
+            if (caster.RecentEvents.Happened(StatConditions.ConsumedCorpse, now))
+            {
+                int corpse = SourceStat(caster,
+                    Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfCorpseConsumedRecently);
+                if (corpse > 0) soulwrestLife = Math.Max(soulwrestLife, corpse);
+            }
             if (!self && caster.RecentEvents.Happened(StatConditions.Blocked, now))
                 matuaLife = Math.Max(matuaLife,
                     SourceStat(caster, Stat.YouAndNearbyAlliesLifeRegenerationRatePerMinutePctIfHaveBlockedRecently));

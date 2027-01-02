@@ -43,8 +43,9 @@ public sealed partial class UltimatumModule
             var previous = await SawBlades.Sweep(p, state.Id, body, config.Variety, live.Level, 66, state.Started, here, now,
                 Challengers(p, live), () => !stopped && live.Run.Current == UltimatumRun.Stage.Fighting && !body.Dead, ModifierDamageFactor(p));
             if (config.Rank == 4)
-                await SawBlades.Trail(p, body, live.Level, live.BladeBlood, previous, here, now, "Ultimatum blade blood ground");
-            live.Daemons[index] = state with { Started = true, Next = now + .5 };
+                await SawBlades.Trail(p, body, live.Level, live.BladeBlood, previous, here, now, "Ultimatum blade blood ground",
+                    null, null, live.Checkpoint);
+            lock (live.Checkpoint) live.Daemons[index] = state with { Started = true, Next = now + .5 };
             return;
         }
         if (config.Kind == UltimatumTables.DaemonKind.Frost && state.Started) return;
@@ -65,9 +66,12 @@ public sealed partial class UltimatumModule
         else _ = MonsterSwing(target, state.Id, body, generation, use: native);
         double delay = config.Kind == UltimatumTables.DaemonKind.Frost ? config.Rank == 1 ? .5 : .25
             : config.Rank == 4 ? .5 : 1;
-        live.DaemonCasts.Add(new(state.Id, state.Hash, generation, now + delay, here.X, here.Y, aim.X, aim.Y));
-        live.Daemons[index] = state with { Started = true, Next = body.BusyUntil + .5,
-            Until = config.Kind == UltimatumTables.DaemonKind.Frost ? now + delay + .2 : state.Until };
+        lock (live.Checkpoint)
+        {
+            live.DaemonCasts.Add(new(state.Id, state.Hash, generation, now + delay, here.X, here.Y, aim.X, aim.Y));
+            live.Daemons[index] = state with { Started = true, Next = body.BusyUntil + .5,
+                Until = config.Kind == UltimatumTables.DaemonKind.Frost ? now + delay + .2 : state.Until };
+        }
     }
 
     static MonsterAttack DaemonAttack(Player p, UltimatumTables.DaemonConfig config, byte level, ushort skill)
@@ -79,7 +83,7 @@ public sealed partial class UltimatumModule
     {
         foreach (var cast in live.DaemonCasts.Where(c => c.At <= now).ToArray())
         {
-            live.DaemonCasts.Remove(cast);
+            lock (live.Checkpoint) live.DaemonCasts.Remove(cast);
             if (!p.Area.Monsters.TryGetValue(cast.Source, out var body) || body.Dead || body.ActionGeneration != cast.Generation
                 || UltimatumTables.Daemon(cast.Hash) is not { } config) continue;
             // FrostInfectionDaemon.act plays explode_01 with an immediate contact.

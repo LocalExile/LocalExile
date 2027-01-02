@@ -25,10 +25,15 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Item mods: rarities, mod lists, magic and rare rolls, identification and their stats on the character.
   Battle royale mods (Id containing `Royale`) never roll.
   Docs: [13](../docs/protocol/13-items.md) §2a-§2c, [item crafter](../docs/dev/item-crafter.md).
+- Empty magic and rare Assembled Eyes from old saves load as ordinary Abyss jewels of the same level and rarity.
 - Item states: influences, split, synthesised, corrupted, mirrored, fractured, crafted and enchanted mods.
   The item crafter catalog also lists mods from the 3.29 crafting systems by source (Essence, Beastcrafting, Temple,
   Veiled, Delve, Synthesis, elevated influence, enchantments, map fragments …) and keeps unreferenced legacy rows
   flagged; it lists selectable uniques with modifiers, ranges, random pools and `/item_give` creates named uniques.
+  A unique that draws more random rows from a higher item level (Watcher's Eye: three aura modifiers from item level 86)
+  stays one entry, the item level decides; its roll pool exports `baseCount` and `highLevel`/`highLevelCount` so
+  Waypoint can show the rule, and a custom definition whose roll groups cannot be drawn or total over 1000 rows at some
+  item level is rejected.
   Docs: [13](../docs/protocol/13-items.md) §2f; [item crafter](../docs/dev/item-crafter.md).
 - Game content in world.db (#734), republished on `/reload`.
   Docs: [editable game data](../docs/dev/editable-game-data.md),
@@ -38,13 +43,19 @@ Part of [Status](../Status.md); what to build next in this area is in
   [20](../docs/protocol/20-damage.md), "Player energy shield".
 - Gold: per account and league, level/rarity-scaled monster drops picked up automatically in one saved transaction.
   Docs: [04](../docs/protocol/04-player-entity.md) §6.
-- Loot: retail currency weights (34 enabled core orbs), gems, flasks, equipment, uniques, campaign and map divination
-  cards by area tag, scarabs, stacked drops, and class/ilvl-bounded socket counts and one-socket implicits.
+- Loot: stock retail currency weights (33 enabled core orbs; Armourer's Scrap 220 and Blacksmith's Whetstone 180),
+  gems, flasks, equipment, uniques, campaign and map divination cards by area tag, scarabs, stacked drops, and
+  class/ilvl-bounded socket counts and one-socket implicits; owner-directed legacy drop policies (legacy boss/shipping
+  assignments, Delve/Mirage substitutes, Rotting Legion on Blighted chests, half-weight quality currency) live in the
+  opt-in LocalExile-Mods `legacydrops` mod, not world.db.
+  Ordinary Cartographer's Chisels are retired from drops and rewards. Existing stacks still work on maps.
   The 15 scarabs no longer obtainable in 3.29 (poewiki; e.g. the Harbinger scarabs, Scarab of Hunted Traitors) are out
   of the 3.29 scarab pool, and Cameria's Cut, More is Never Enough and The Deal no longer give them.
   Drop-pool placement marks 19 drop-restricted uniques encounter-only and adds 14 card sources + Ziggurat Catarina's
   Nook's Crown pool row; Delirium mirror/Simulacrum rewards roll weighted from drop tables/pools (retired orbs off);
-  Breach Hive/Fortress/Colony drop legacy breachstones; Deepwater Captainsbane and Filthscrabble roll their uniques.
+  Deepwater Captainsbane and Filthscrabble roll their uniques. No drop, reward or card pool gives items 3.29 retired
+  (Breach and Harbinger currency, old Talismans, Quivers and Wands, Necropolis embers; checked live for Xoph and the
+  King in the Mists only).
   Docs: [15](../docs/protocol/15-progression.md) §3, [drop data](../docs/dev/drop-data-schema.md).
 - Stacked Decks: right-click draws one card to the cursor; Ctrl + right-click draws one into the inventory and names it
   in chat, and Shift + right-click or Ctrl + Shift + right-click drops one on the ground outside no-drop areas and
@@ -53,10 +64,14 @@ Part of [Status](../Status.md); what to build next in this area is in
   holds, flashing the remaining stack via `0x0174`. The card is drawn from the character's league drops (`DropsFor`),
   as monster drops are.
 - Volatile Vaal Orb: unique equipment is destroyed or corrupted with its explicits rolled past their ranges.
+  Drops only from Forbidden Sanctum deferred rewards (third floor on) or Beyond bosses spawned in a Mirage.
   Docs: [13](../docs/protocol/13-items.md), "Vaal Orb and corruption".
 
 ## Partly working
 
+- A monster variety's own positive flask charge bonus applies on its kill (Hyrri's Ambusher, `KaomArcherEmerge`:
+  +200% in the client's `MonsterFlaskRecoveryIncreaseKaomSummon`; the Elder guardians' minions +100% and +150%); not
+  checked with the client.
 - Monster drops check pickup sight and seek floor around blocked kills such as Doedre's cauldron.
 - Filled Coffins serialize the [NecropolisCorpse component](../docs/protocol/13-items.md#2-the-item-data).
 - Retail 3.29 loot parity, checked live (maps, strongboxes, chests, party, Valdo, T17): separate player, area, party
@@ -85,7 +100,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Vessel of Vinktar self-shock & nearby shock aura, Witchfire Brew / flask curse auras, Wine of the Prophet
   divination buffs (incl. The Life Thief, Boon of Justice, Loyalty, 60 s The Doctor), degrading-speed flasks,
   Replica Rumi's Petrified, Starlight Chalice Exposure on use, unique flasks' own buff icons, and crit-taken /
-  unusable-flask charge rules); Oriath explosion parity remains open.
+  unusable-flask charge rules); Oriath's End and equipment kill explosions run secondary crits, ailments, ignite
+  proliferation, exposure, and stun/cull while preserving Inpulsa and Foulborn Berek's prohibitions.
   Docs: [13](../docs/protocol/13-items.md) §8a.
 - The Druggery: the share of the stat of a flask's life recovery goes to the allies within 7.5 metres (other players,
   and the golems, summons and raised minions of both) instead of its user, over time, instant, as energy shield, and
@@ -133,6 +149,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Eldritch unique-enemy-presence implicits on player equipment gate on a living hostile unique enemy within 80 cells;
   combat flask affixes cover shock/burning cleanse, low-life/low-mana instant recovery, life recovery on mana flask
   use, kill-charge multipliers, and Life Flask Onslaught (live client verification pending).
+- Mods change area quantity and rarity, tiered drop picks, unique roll weights and Foulborn pairs (not checked live).
+  Docs: [modding](../docs/dev/modding.md#hooks).
 - Utility-flask orbs replace enchantments. Instilling supports automatic use on Bleed, Poison or full charges.
   Docs: [13](../docs/protocol/13-items.md), "Enkindling Orb and Instilling Orb".
 - Tinctures (#564): flask-belt placement, drops, toggle activation/deactivation, Mana Burn / Weeping Wounds drain,
@@ -169,6 +187,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   "Client weapon-type stats".
 - **Jeweller's Orb** (verified live). Docs: [13](../docs/protocol/13-items.md), "Jeweller's Orb".
 - **Socket colours** (3.29; verified live). Docs: [13](../docs/protocol/13-items.md), "Socket colours (3.29)".
+- **Alt-click currency swap**: holding Alt (or the `swap_cursor_currency` hotkey) while applying a currency asks the
+  client's `CurrencyApplyModeAlternativeCurrency` alternate (Alchemy/Chance→Scouring, Alteration→Augmentation,
+  Chaos→Exalted) as a `0x72` with sentinel source cell `(0xffff, 0xffff)`; the server resolves the alternate stack by
+  type in the named source inventory (then accessible stacks) and applies it through the ordinary `0x71` path.
+  (Verified live 2026-12-19.)
 - **Orb of Alchemy.**
   Docs: [13](../docs/protocol/13-items.md), "Orb of Alchemy", [evidence](../docs/re/alchemy-coe.md).
 - **Chaos Orb** (an Originator-influenced map rolls the tier-17 affixes, verified live). Docs:
@@ -360,6 +383,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   flags (`0x04`/`0x08`/`0x20`/`0x40`) + `0x00bf` Map Device blocked-rect, Unique `FlavourText` HASH16, `SkillGem`
   `+0x40`, `WorldItem` `InteractionAction = 1`, and Mageblood `0x0263` `0x04b3`.
 - Harvest `0x0276`, `0x0072` source cell, Tainted full sockets, Runegraft refund. [13](../docs/protocol/13-items.md)
+- A spent Shift-used currency cell rolls over: backpack, or a usable stash tab. [13](../docs/protocol/13-items.md)
 
 ## Not working yet
 

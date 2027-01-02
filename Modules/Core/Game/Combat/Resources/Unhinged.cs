@@ -1,4 +1,3 @@
-using System.Net.Sockets;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Core.Protocol.Login;
 using GameServer.Core.World;
@@ -112,19 +111,18 @@ public static partial class Game
         && (MapModsOf(player)?.Get(Stat.MapCorpseCannotBeDestroyed) ?? 0) == 0;
 
     static bool HitKillDestroysCorpseLocked(Player player, SpawnedMonster m, bool directPlayerHit,
-        IReadOnlyDictionary<uint, int>? playerStats)
+        IReadOnlyDictionary<uint, int>? playerStats, out bool ifIgnited)
     {
+        ifIgnited = false;
         if (!CanDestroyCorpse(player, m)) return false;
         var stats = playerStats ?? PlayerStatValues(player);
         if (stats.GetValueOrDefault(Stat.EnemiesExplodeOnKill) != 0) return true;
         if (directPlayerHit && UnhingedCorpseDestruction(player)) return true;
-        if (m.Ignites.IgnitedAt(ProjectileWorldTime(player)) || m.Ignites.DiedBurning)
-        {
-            if (stats.GetValueOrDefault(Stat.IgnitedEnemiesExplodeOnKill) != 0) return true;
-            if (stats.GetValueOrDefault(Stat.BaseChanceToDestroyCorpseOnKillPctVsIgnited) is > 0 and var ignitedChance
-                && RandomRolls.Chance(ignitedChance, 100, AreaRng(player)))
-                return true;
-        }
+        // Decided here for the killing hit's own ignite too, which comes after this (TakeUnhingedHitKillLocked).
+        ifIgnited = stats.GetValueOrDefault(Stat.IgnitedEnemiesExplodeOnKill) != 0
+            || stats.GetValueOrDefault(Stat.BaseChanceToDestroyCorpseOnKillPctVsIgnited) is > 0 and var ignitedChance
+                && RandomRolls.Chance(ignitedChance, 100, AreaRng(player));
+        if (ifIgnited && (m.Ignites.IgnitedAt(ProjectileWorldTime(player)) || m.Ignites.DiedBurning)) return true;
         if (stats.GetValueOrDefault(Stat.DestroyCorpsesOnKillPctChance) is > 0 and var destroyChance
             && RandomRolls.Chance(destroyChance, 100, AreaRng(player)))
             return true;
@@ -141,7 +139,10 @@ public static partial class Game
         IReadOnlyDictionary<uint, int>? playerStats)
     {
         if (m.Life == 0)
-            m.UnhingedHitKill = new(player, HitKillDestroysCorpseLocked(player, m, directPlayerHit, playerStats));
+            m.UnhingedHitKill = new(player, HitKillDestroysCorpseLocked(player, m, directPlayerHit, playerStats, out bool ifIgnited))
+            {
+                DestroyIfIgnited = ifIgnited,
+            };
     }
 
     /// <summary>Consume the decision for this exact monster and owner. No current-state fallback is allowed.</summary>
@@ -150,7 +151,8 @@ public static partial class Game
         var receipt = m.UnhingedHitKill;
         if (receipt is null || !ReferenceEquals(receipt.Owner, player)) return false;
         m.UnhingedHitKill = null;
-        return receipt.DestroyCorpse;
+        return receipt.DestroyCorpse || receipt.DestroyIfIgnited
+            && (m.Ignites.IgnitedAt(ProjectileWorldTime(player)) || m.Ignites.DiedBurning);
     }
 
     /// <summary>Marks a hit-killed monster's corpse destroyed immediately in the kill commit so death skills (such as
@@ -170,24 +172,97 @@ public static partial class Game
     }
 
     /// <summary>The gore burst a corpse destroyed on hit kill leaves where it was, for as long as Deathrattle's corpse
-    /// explosion shows the same art (<see cref="CorpseExplosionAo"/>): without it the monster only vanished.</summary>
+    /// explosion shows the same art (<see cref="CorpseExplosionAo"/>): without it the monster only vanished. A send
+    /// that fails is logged, not thrown: the caller still has the corpse's removal to send.</summary>
     public static async Task SendDestroyedCorpseArt(Player player, (int X, int Y) at)
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
         uint effect = player.TakeObjectId();
-        if (!await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect, InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
-                new EffectObject(at.X, at.Y, CorpseExplosionAo).Blob()),
-                $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({at.X}, {at.Y}) (corpse destroyed on hit kill)",
-                wake: true, awaitBirth: false))
-            return;
         var area = player.Area;
+        try
+        {
+            if (!await SendWorldCreate(player, effect, () => InstanceEntities.CreateObject(effect,
+                    InstanceEntities.ObjectTypeHash(EffectObject.TypePath),
+                    new EffectObject(at.X, at.Y, CorpseExplosionAo).Blob()),
+                    $"0x02bb create effect 0x{effect:x} {CorpseExplosionAo} at ({at.X}, {at.Y}) "
+                    + "(corpse destroyed on hit kill)",
+                    wake: true, awaitBirth: false))
+                return;
+        }
+        catch (Exception ex) when (ErebixDarkness.IsOutputFailure(player, ex))
+        {
+            Console.WriteLine(
+                $"[gateway] {player.Connection.Remote} corpse art 0x{effect:x} not delivered: {ex.Message}");
+            return;
+        }
         SendAfter(player, CorpseExplosionArtMs / 1000.0, async () =>
         {
             if (!CurrentGameWork) return;
             if (!player.Closed && !player.LeavingArea) { await SendWorldRemoval(player, effect, null); return; }
-            var remove = InstanceProtocol.RemoveObject(effect);
-            if (area.Owned) area.Delta.RemoveSharedObject(effect, remove);
-            else area.Objects.RecordDirect(effect, remove, AreaDelta.Kind.Remove, player);
+            RemoveFromArea(area, effect, player);
+        });
+    }
+
+    // For a removal with nobody left to send it through: the area and its replay still have to drop the object.
+    internal static void RemoveFromArea(GameArea area, uint id, Player by, string? log = null)
+    {
+        var remove = InstanceProtocol.RemoveObject(id);
+        if (area.Owned) area.Delta.RemoveSharedObject(id, remove, log);
+        else area.Objects.RecordDirect(id, remove, AreaDelta.Kind.Remove, by, log);
+    }
+
+    // Sends a kill's corpse change on the area frame. The killer's projectile queue drops its items once the killer
+    // leaves (ProjectileEpoch++), which would leave the corpse on the screens of those still in the area.
+    static void StartPastDeparture(Func<Task> send) =>
+        AreaFrames.Start(async () =>
+        {
+            // Not the killer's updates or queue guard: they must not drop sends meant for who is still here.
+            AreaUpdateContext.Value = null;
+            Program.ActingPlayer.Value = null;
+            Program.ProjectileOutputGuard.Value = null;
+            await send();
+        });
+
+    // An object's removal through a player still in the area: <paramref name="first"/>, or the next one when a send is
+    // refused or its output fails. With nobody to send it through, the area and its replay still drop the object.
+    // With destroy, 0x01a8 goes ahead of the 0x02bd, so the client runs the object's end effects.
+    internal static async Task RemoveThroughPlayersHere(Player first, GameArea area, InstanceState? instance, uint id,
+        string log, bool destroy = false)
+    {
+        // Not the first player's updates or queue guard: they must not drop sends meant for who is still here.
+        AreaUpdateContext.Value = null;
+        Program.ActingPlayer.Value = null;
+        Program.ProjectileOutputGuard.Value = null;
+        bool Here(Player p) => !p.Closed && !p.LeavingArea && ReferenceEquals(p.Area, area);
+        foreach (var viewer in (instance?.PlayersExcept(first.Id) ?? []).Prepend(first).Where(Here))
+        {
+            bool sent = false;
+            try
+            {
+                sent = destroy ? await SendWorldDestroy(viewer, id, log)
+                    : await TrySendWorldRemoval(viewer, id, log, still: null, atGate: null, onAdmitted: null,
+                        sendRemaining: false);
+                // Apart from the removal, so that a count that fails to send does not send the removal again.
+                if (sent && !destroy) await SendRemainingMonsters(viewer);
+            }
+            catch (Exception ex) when (ErebixDarkness.IsOutputFailure(viewer, ex))
+            {
+                Console.WriteLine($"[gateway] {viewer.Connection.Remote} removal of 0x{id:x} failed: {ex.Message}");
+            }
+            if (sent) return;
+        }
+        RemoveFromArea(area, id, first, log);
+    }
+
+    // A consumed corpse leaves through the killer, or through another player still in the area.
+    static void RemoveCorpsePastDeparture(Player killer, uint id, string log, bool destroy = false)
+    {
+        var area = killer.Area;
+        var instance = killer.Instance;
+        StartPastDeparture(async () =>
+        {
+            if (!CurrentGameRules) return;
+            await RemoveThroughPlayersHere(killer, area, instance, id, log, destroy);
         });
     }
 

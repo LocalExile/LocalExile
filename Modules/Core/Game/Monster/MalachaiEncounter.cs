@@ -29,6 +29,11 @@ using static Program;
 /// </summary>
 public static class MalachaiEncounter
 {
+    // The map's mapmalachai2.ot extends Monster, not the campaign's eight-state malachai2.ot.
+    // Transitionable defaults to two states; sending 3+ indexes beyond the native event table.
+    internal static byte Phase2VisualState(byte declaredStates, int phaseState) =>
+        (byte)Math.Clamp(phaseState, 1, Math.Clamp((int)declaredStates, 2, 127));
+
     public const string Area = "1_4_6_3";
     public const string MapWorldsCore = "MapWorldsCore";
     public const string MapAtlasCore = "MapAtlasCore";
@@ -1429,9 +1434,18 @@ public static class MalachaiEncounter
         {
             if (state > p2PendingTransitionState)
                 p2PendingTransitionState = state;
+            if (boss.Variety is not { } variety) return;
             int target = p2PendingTransitionState;
             if (target <= p2TransitionState) return;
-            if (await SetMonsterTransition(runner, bossId, boss, (byte)Math.Min(8, target), $"[Malachai] P2 Transitionable → {Math.Min(8, target)} ({what})"))
+            byte declaredStates = variety.TransitionStates;
+            byte visual = Phase2VisualState(declaredStates, Math.Min(8, target));
+            // Hearts still advance the encounter's logical state when this variant has no corresponding visual.
+            if (p2TransitionState > 0 && Phase2VisualState(declaredStates, Math.Min(8, p2TransitionState)) == visual)
+            {
+                p2TransitionState = target;
+                return;
+            }
+            if (await SetMonsterTransition(runner, bossId, boss, visual, $"[Malachai] P2 Transitionable → {visual} ({what})"))
                 p2TransitionState = target;
         }
 
@@ -1530,35 +1544,38 @@ public static class MalachaiEncounter
 
             // Re-sync from the persisted gate after a reload/re-entry: an active heart phase must keep its
             // completed count and active index so a missing heart cannot leave the boss immune forever.
-            if (p2HeartsCompleted < phases.Completed) p2HeartsCompleted = phases.Completed;
-            else if (p2HeartsCompleted > phases.Completed)
+            if (p2HeartsCompleted > phases.Completed)
             {
+                // A replacement can still be gated on a heart this fight has already finished.
+                phases.Cancel();
                 AdvancePhases(phases, p2HeartsCompleted);
-                p2HeartsCompleted = phases.Completed;
             }
+            p2HeartsCompleted = phases.Completed;
             if (phases.Active) activeHeartIndex = phases.Completed;
-
-            if (p2PendingTransitionState > p2TransitionState)
-                await AdvanceP2Transition(runner, bossId, boss, p2PendingTransitionState, "pending retry");
+            else if (activeHeartIndex < phases.Completed) activeHeartIndex = -1;
 
             if (!p2Initialized || bossRebound)
             {
+                // Both the displayed state and any failed send belonged to the old object. Derive the new
+                // target from the encounter: emerge (3), then expose (4/6/8) and destroy (5/7/9) each heart.
+                p2TransitionState = p2PendingTransitionState = 0;
                 if (activeHeartIndex is >= 0 and < 3)
                     heartExposed[activeHeartIndex] = false;
-                AdvancePhases(phases, p2HeartsCompleted);
-                p2HeartsCompleted = phases.Completed;
-                if (phases.Active) activeHeartIndex = phases.Completed;
                 if (!p2Initialized)
                 {
                     p2Initialized = true;
-                    await AdvanceP2Transition(runner, bossId, boss, 2, "intro");
-                    await AdvanceP2Transition(runner, bossId, boss, 3, "emerge");
+                    if (p2HeartsCompleted == 0 && activeHeartIndex < 0)
+                        await AdvanceP2Transition(runner, bossId, boss, 2, "intro");
                     nextRuneAt = now + 4.5;
                     nextTriBombAt = now + 8;
                     nextTeleportSlamAt = now + 11;
                     nextAddAt = now + 10;
                 }
-                await EnsureRemainingHearts(runner, bossId, boss, pos);
+                int targetState = activeHeartIndex >= 0 ? 4 + activeHeartIndex * 2 : 3 + p2HeartsCompleted * 2;
+                await AdvanceP2Transition(runner, bossId, boss, targetState, "sync");
+                // Keep a known active heart's id until the death check below, even if its corpse
+                // has already left the area. Only a never-spawned active heart needs replacement.
+                await EnsureRemainingHearts(runner, bossId, boss, pos, keepActive: true);
                 if (activeHeartIndex is >= 0 and < 3)
                 {
                     if (!boss.LifePhases.Active)
@@ -1572,6 +1589,8 @@ public static class MalachaiEncounter
                 }
                 Console.WriteLine($"[gateway] Malachai P2: Black Core synced for 0x{bossId:x} ({p2HeartsCompleted}/3 hearts done)");
             }
+            else if (p2PendingTransitionState > p2TransitionState)
+                await AdvanceP2Transition(runner, bossId, boss, p2PendingTransitionState, "pending retry");
 
             if (phases.Active && activeHeartIndex is >= 0 and < 3)
             {
@@ -1670,11 +1689,13 @@ public static class MalachaiEncounter
             return true;
         }
 
-        async Task EnsureRemainingHearts(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center)
+        async Task EnsureRemainingHearts(Player runner, uint bossId, SpawnedMonster boss, (int X, int Y) center,
+            bool keepActive = false)
         {
             for (int i = p2HeartsCompleted; i < 3; i++)
             {
-                if (heartIds[i] != 0 && runner.Area.Monsters.TryGetValue(heartIds[i], out var existing) && Alive(existing))
+                if (heartIds[i] != 0 && (keepActive && i == activeHeartIndex
+                    || runner.Area.Monsters.TryGetValue(heartIds[i], out var existing) && Alive(existing)))
                     continue;
                 uint adopted = 0;
                 foreach (var pair in runner.Area.Monsters)
@@ -1777,7 +1798,8 @@ public static class MalachaiEncounter
                 var spot = RingSpot(runner, aim, baseAngle + i * (Math.Tau / 3.0), 10);
                 await SpawnTimedEffect(runner, effects, spot, TriBombChargeArt, now + 2.0, scale: 1.1f);
                 uint daemonId = await SpawnAdd(runner, MalachaiTriBombDaemonType, boss.Level, spot, bossId, triBombDaemons,
-                    ownedCurrent: () => !stopped && !p2Cleaned);
+                    friendly: false, entranceGrace: false, MonsterRarity.Normal,
+                    ownedCurrent: () => !stopped && !p2Cleaned, unrisen: null, scripted: true, onAdmitted: null);
                 bursts.Add(new(now + 1.9, spot, 13, TriBombExplosionArt, DamageType.Fire, 1.45, bossId, boss, daemonId));
             }
         }

@@ -33,6 +33,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   `Game_LEAGUES`; leagues and modes a user turns off (`data/disabled-leagues.json`).
   Code: `LeagueCatalog.cs`, `LoginServerSession.cs`, Auth, Gateway.
   Docs: [01](../docs/protocol/01-login.md) §7.
+- Characters whose names differ only by case outside A-Z keep separate saves, items and progress; a new name like that
+  is refused.
+  Docs: [saves](../docs/saves.md).
 - Character deletion on the character screen (C→S 0x0c → new list 0x15 + result 0x0d);
   the save is set aside in `data/characters.db` (`character_saves.deleted_utc`).
   Code: `LoginServerSession`, Auth.
@@ -87,7 +90,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Trades and Hardcore deaths also commit earlier personal stash changes.
   Stash moves, purchases, sales, currency used on items, gold respec, the map device and character deletion save all
   their parts in one transaction or none; a failed save rolls back, reloads what it changed and closes the connection.
-  Experience and kill flask refills are saved every 5 s, at a level-up and at disconnect.
+  Experience and flask charges are saved at the periodic checkpoint (45 s) and at disconnect, experience also at a
+  level-up.
   Offered sale items keep their inventory cells, as 3.29's greyed imprints.
   The level comes from the saved experience.
   Unknown save fields are kept; a save holding items the game data doesn't know stops the login.

@@ -23,6 +23,7 @@ public static partial class Game
         public required IReadOnlyList<InventoryItem> MainRow, OffRow;
         public required bool[] MainInactive, OffInactive;
         public required Dictionary<uint, int> MainLocal, OffLocal;
+        internal IReadOnlyDictionary<uint, int>? MainLocalReadOnly, OffLocalReadOnly;
         public required uint PlayerLife, PlayerMaxLife;
         public int ReservedLife;
         public required bool EnergyShieldRecharging;
@@ -79,7 +80,10 @@ public static partial class Game
 
     /// <summary>Game_STAT_SNAPSHOT_VERIFY=1 (or a test): a reused result is also computed again and compared.</summary>
     public static bool VerifyStatSnapshotTail = Environment.GetEnvironmentVariable("Game_STAT_SNAPSHOT_VERIFY") == "1";
-    // Reads the tail's inputs. Called where the tail starts, after the head; stats is the head's (not copied).
+    static readonly Dictionary<uint, int> EmptyLocalStats = [];
+
+    // Standalone/compatibility helper that reads the tail's inputs after the head (stats is not copied);
+    // the hot frame pipeline uses PlayerTailInputs in PlayerStatSteps.cs.
     public static StatSnapshotTailInputs ReadStatSnapshotTailInputs(Player player, StatMap stats,
         Dictionary<uint, int> mainLocal, Dictionary<uint, int> offLocal,
         double lifeRegenerationToEnergyShield, bool moving)
@@ -100,7 +104,7 @@ public static partial class Game
             Stats = stats, Pools = evasion == pools.Evasion ? pools : pools with { Evasion = evasion },
             Skills = SkillsFor(player), Items = ItemsFor(player), ClassRow = player.Character.ClassRow,
             MainRow = mainRow, OffRow = offRow,
-            MainInactive = [.. mainRow.Select(i => IsInactive(player, i.Id))], OffInactive = [.. offRow.Select(i => IsInactive(player, i.Id))],
+            MainInactive = InactiveFlags(player, mainRow), OffInactive = InactiveFlags(player, offRow),
             MainLocal = mainLocal, OffLocal = offLocal,
             PlayerLife = player.PlayerLife, PlayerMaxLife = player.PlayerMaxLife,
             ReservedLife = stats.GetValueOrDefault(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved) == 0
@@ -122,24 +126,58 @@ public static partial class Game
         };
     }
 
+    static bool[] InactiveFlags(Player player, IReadOnlyList<InventoryItem> row)
+    {
+        if (row.Count == 0) return [];
+        var flags = new bool[row.Count];
+        for (int i = 0; i < row.Count; i++) flags[i] = IsInactive(player, row[i].Id);
+        return flags;
+    }
+
     // The tail: reads only inputs (and the game data). Changes inputs.Stats in place and returns it.
     static StatMap ComputeStatSnapshotTail(StatSnapshotTailInputs inputs, StatSnapshotStage stage)
     {
         var stats = inputs.Stats;
         var pools = inputs.Pools;
-        var mainLocal = inputs.MainLocal;
-        var offLocal = inputs.OffLocal;
+        IReadOnlyDictionary<uint, int> mainLocal = inputs.MainLocalReadOnly ?? inputs.MainLocal;
+        IReadOnlyDictionary<uint, int> offLocal = inputs.OffLocalReadOnly ?? inputs.OffLocal;
         int Get(uint k) => stats.GetValueOrDefault(k);
-        (Item Item, ItemCatalog.BaseType? Type)? ActiveMainHand() => ActiveHandIn(inputs.MainRow, inputs.Inactive, inputs.Items);
-        (Item Item, ItemCatalog.BaseType? Type)? AttackOffHand() =>
-            OffHandForAttack(ActiveMainHand(), ActiveHandIn(inputs.OffRow, inputs.Inactive, inputs.Items), inputs.Items);
-        SkillCatalog.Unarmed WeaponFor() => WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true, level: pools.Level)
+        var activeMainHand = ActiveHandIn(inputs.MainRow, inputs.Inactive, inputs.Items);
+        var attackOffHand = OffHandForAttack(activeMainHand, ActiveHandIn(inputs.OffRow, inputs.Inactive, inputs.Items), inputs.Items);
+        (Item Item, ItemCatalog.BaseType? Type)? ActiveMainHand() => activeMainHand;
+        (Item Item, ItemCatalog.BaseType? Type)? AttackOffHand() => attackOffHand;
+        SkillCatalog.Unarmed? cachedMainWeapon = null;
+        SkillCatalog.Unarmed? cachedOffWeapon = null;
+        bool offWeaponComputed = false;
+        SkillCatalog.Unarmed WeaponFor() => cachedMainWeapon ??= WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, activeMainHand, mainHand: true, level: pools.Level)
             ?? inputs.Skills.UnarmedFor(inputs.ClassRow);
-        SkillCatalog.Unarmed? OffhandWeaponFor() =>
-            ActiveMainHand()?.Type is { } type && inputs.Skills.WeaponBase(type.Row) is not null
-                ? WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, AttackOffHand(), offHand: true, level: pools.Level) : null;
-        WeaponProfile Profile() => WeaponProfileFrom(inputs.Row, inputs.Inactive, inputs.Items, activeSet: true,
-            () => throw new InvalidOperationException("the active set's profile does not look at the stored off hands"));
+        SkillCatalog.Unarmed? OffhandWeaponFor()
+        {
+            if (offWeaponComputed) return cachedOffWeapon;
+            offWeaponComputed = true;
+            if (activeMainHand?.Type is { } type && inputs.Skills.WeaponBase(type.Row) is not null)
+                return cachedOffWeapon = WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow,
+                    attackOffHand, offHand: true, level: pools.Level);
+            return cachedOffWeapon = activeMainHand is null && attackOffHand is null
+                && Get(Stat.KeystoneHollowPalmTechnique) != 0
+                && Get(Stat.UnarmedCountsAsDualWielding) != 0
+                ? UnarmedOffHandFor(inputs.Skills, inputs.ClassRow) : null;
+        }
+        bool profileComputed = false;
+        WeaponProfile cachedProfile = default;
+        WeaponProfile Profile()
+        {
+            if (!profileComputed)
+            {
+                profileComputed = true;
+                cachedProfile = WeaponProfileFrom(inputs.Row, inputs.Inactive, inputs.Items, activeSet: true,
+                    () => throw new InvalidOperationException("the active set's profile does not look at the stored off hands"));
+                if (cachedProfile.Unarmed && Get(Stat.KeystoneHollowPalmTechnique) != 0
+                    && Get(Stat.UnarmedCountsAsDualWielding) != 0)
+                    cachedProfile = cachedProfile.WithHollowPalm(true);
+            }
+            return cachedProfile;
+        }
         bool MeleeAttack() => Profile().Melee;
         bool OnLowLife(IReadOnlyDictionary<uint, int> player) => CriticalOnLowLife(inputs.PlayerLife, inputs.PlayerMaxLife, player);
         int AttackMultiplier(IReadOnlyDictionary<uint, int> player) =>
@@ -162,8 +200,11 @@ public static partial class Game
             bool projectileAttack = OrdinaryRangedAttack.ProjectileId(Profile()) is not null;
             // Calculate every row against the same snapshot before publishing any of them.
             var panel = PanelStats.Compute(Get, n => mainLocal.GetValueOrDefault(n), n => offLocal.GetValueOrDefault(n),
-                playerLevel: pools.Level, mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(), mainHand: true) is not null,
-                offArmed: OffhandWeaponFor() is not null, mainProjectileAttack: projectileAttack,
+                playerLevel: pools.Level,
+                mainArmed: WeaponIn(inputs.Skills, inputs.Items, inputs.ClassRow, ActiveMainHand(),
+                    mainHand: true) is not null,
+                offArmed: OffhandWeaponFor() is { } off && WeaponAttributeDamage.Armed(off),
+                mainProjectileAttack: projectileAttack,
                 offProjectileAttack: projectileAttack && AttackOffHand() is { Type.Class: "Wand" });
             var poolRows = PanelStats.FromPools(Get, pools);
             var defenceRows = PanelStats.Defence(Get, pools, pools.ArmourAt(inputs.Moving),
@@ -236,10 +277,11 @@ public static partial class Game
                 stats[attackDamage] = ArmourAttackDamage.Total(Get(Stat.AttackDamagePlusPct),
                     Get(Stat.PhysicalDamageReductionRating), Get(ArmourAttackDamage.Per450Armour),
                     Get(Stat.EvasionRating), Get(ArmourAttackDamage.Per450Evasion));
+            // Perseverance: the stat id still says 300, but its description has been "per 200" since 3.11.
             if (Get(Stat.AttackDamagePlus1PctPer300OfMinOfArmourOrEvasion) is int perseverance and not 0
                 && Stat.AttackDamagePlusPct is var perseveranceAttack)
                 stats[perseveranceAttack] = ActorScale.Saturate(Get(perseveranceAttack)
-                    + (long)perseverance * (Math.Max(0, Math.Min(Get(Stat.PhysicalDamageReductionRating), Get(Stat.EvasionRating))) / 300L));
+                    + (long)perseverance * (Math.Max(0, Math.Min(Get(Stat.PhysicalDamageReductionRating), Get(Stat.EvasionRating))) / 200L));
             return stats;
         }
         if (stage == StatSnapshotStage.Offence)
@@ -252,7 +294,8 @@ public static partial class Game
             stats.TryAdd(Stat.MainHandWeaponType, mainType);
             stats.TryAdd(Stat.OffHandWeaponType, offType);
             stats.TryAdd(Stat.IsDualWielding, WeaponTypeStats.IsDualWielding(mainType, offType,
-                Get(Stat.UnarmedCountsAsDualWielding) != 0) ? 1 : 0);
+                Get(Stat.KeystoneHollowPalmTechnique) != 0
+                && Get(Stat.UnarmedCountsAsDualWielding) != 0) ? 1 : 0);
             foreach (var (identity, local) in new[] { (WeaponIdentity.MainAllOneHandMelee, mainLocal),
                 (WeaponIdentity.OffAllOneHandMelee, offLocal) })
                 stats[identity] = WeaponIdentity.AllOneHandMelee(local) ? 1 : 0;
@@ -305,8 +348,10 @@ public static partial class Game
                 var offHit = AttackHitConverted(offWeapon, stats, ailmentContext.Melee, offConversion, new(offAccuracy));
                 foreach (var (stat, value) in PanelStats.HandDamage(offHit, "off_hand"))
                     stats[stat] = value;
-                ailmentRows.AddRange(AilmentPanelStats.Compute(ailmentContext with { Hand = "off_hand", WeaponStats = offWeapon.LocalSources },
-                    SupportedAttackDamage.Raw(offWeapon, Get, new(offAccuracy)), offConversion, Get));
+                ailmentRows.AddRange(AilmentPanelStats.Compute(
+                    ailmentContext with { Hand = "off_hand", WeaponStats = offWeapon.LocalSources },
+                    SupportedAttackDamage.Raw(offWeapon, Get, new(offAccuracy), melee: ailmentContext.Melee),
+                    offConversion, Get));
             }
             foreach (var (stat, value) in ailmentRows)
                 if (stat is var key) stats[key] = value;

@@ -151,7 +151,8 @@ public static class GameData
         // Build the catalogues and settings first: a bad payload leaves the previous ranges/limits and catalogues intact.
         foreach (var validate in Validating.All) validate(snapshot);
         // The drop, weight, and active quantity/modifier tables are checked before anything is published, so a bad row changes nothing.
-        DropDataValidation.Validate(store);
+        var dropData = DropTableData.Load(store);
+        DropDataValidation.Validate(store, dropData);
         Quantities.Validate(snapshot.FxQuantities);
         ValidateFxTables(snapshot);
         var (compiledConditions, baseWindows) = StatConditions.ValidateAndCompileBase(snapshot.FxModifiers);
@@ -159,7 +160,7 @@ public static class GameData
         GameDataCatalog.Reload(store);
         SystemSettings.Reload(store);
         GameDataWeights.Reload(store);
-        GameDataDrops.Reload(store);
+        GameDataDrops.ReloadValidated(dropData);
         ModRangeProvider.Default.Replace(ranges);
         LimitSettings.Default.Replace(limits);
         Quantities.Load(snapshot.FxQuantities);
@@ -169,12 +170,11 @@ public static class GameData
         ChargeEffects.ApplyCompiledTable(compiledCharges);
         AuraCatalog.LoadEffectTable(snapshot.FxAuraEffects);
         var (uniqueWeights, uniqueWeightOverrides) = store.UniqueWeightCounts();
-        var drop = store.DropCounts();
         Console.WriteLine($"[gateway] game data: revision {snapshot.Revision}, {ranges.Count} mod range override(s), " +
             $"{limits.Count} limit override(s), {SystemSettings.Default.Values.Count} system setting(s) ({reason}); " +
             $"{uniqueWeights} unique weight(s), {uniqueWeightOverrides} unique weight override(s); " +
-            $"{drop.CurrencyWeights} currency weight(s), {drop.Bosses} boss(es), {drop.BossItems} boss item(s), " +
-            $"{drop.CardAreas} card area(s), {drop.ItemWeights} item weight(s); {GameDataCatalog.Summary}");
+            $"{dropData.CurrencyWeights.Count} currency weight(s), {dropData.Bosses.Count} boss(es), {dropData.BossItems.Count} boss item(s), " +
+            $"{dropData.CardAreas.Count} card area(s), {dropData.ItemWeights.Count} item weight(s); {GameDataCatalog.Summary}");
     }
 
     sealed record FxOverlayEntry(

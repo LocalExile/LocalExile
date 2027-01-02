@@ -104,6 +104,7 @@ public static partial class InnocenceEncounter
             uint id = currentId;
             flights.RemoveWhere(session => !session.Active);
             var actor = ActionActor(runner);
+            var party = new PartyShot();
             foreach (var player in ActivePlayers(runner))
             {
                 var session = ProjectilesFor(player);
@@ -112,7 +113,8 @@ public static partial class InnocenceEncounter
                     () => !stopped && !cleaned && MonsterActionCurrent(player, id, boss, action) && !InGracePeriod(player),
                     () =>
                     {
-                        var use = MonsterProjectileUse(session, id, boss, attack, attack.Projectile!, action,
+                        var use = MonsterProjectileUse(session, id, boss, party.For(attack, player),
+                            attack.Projectile!, action,
                             orderedAim: aim, sequence: seq, releasedFrom: origin, hideVisual: player != actor);
                         var profile = use.Profile;
                         if (flight > 0)

@@ -207,6 +207,11 @@ public static class BlightAnointing
         // Retail Corrupted / Mirrored gating (ClientStrings BlightAnointError*):
         if (target.Mirrored)
         {
+            if (target.Corrupted)
+            {
+                error = "This item cannot be anointed.";
+                return false;
+            }
             if (reflectiveCount != 1 || taintedCount != 0)
             {
                 error = "This Mirrored item requires a Reflective Oil to anoint.";
@@ -501,19 +506,7 @@ public static class BlightAnointing
             return false;
         }
 
-        var recipeOils = new List<int>();
-        foreach (ushort gid in ItemAnoints.Read(target, catalog.Mods))
-        {
-            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _uniqueOrAmuletType && r.PassiveGraphId == gid);
-            if (rec is not null) recipeOils.AddRange(rec.OilRows);
-        }
-        foreach (var mod in target.Mods)
-        {
-            if (mod.Section != ModSection.Enchant) continue;
-            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _ringType && r.ModHash == mod.Hash);
-            if (rec is not null) recipeOils.AddRange(rec.OilRows);
-        }
-
+        var recipeOils = ExtractOilRows(target, catalog);
         if (recipeOils.Count == 0)
         {
             reason = "target item has no Blight anointments";
@@ -529,6 +522,23 @@ public static class BlightAnointing
         }
         extractedOil = ItemCatalog.Create(bt) with { ItemLevel = Math.Max((byte)1, target.ItemLevel), StackSize = 1 };
         return true;
+    }
+
+    static List<int> ExtractOilRows(Item target, ItemCatalog catalog)
+    {
+        var recipeOils = new List<int>();
+        foreach (ushort gid in ItemAnoints.Read(target, catalog.Mods))
+        {
+            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _uniqueOrAmuletType && r.PassiveGraphId == gid);
+            if (rec is not null) recipeOils.AddRange(rec.OilRows);
+        }
+        foreach (var mod in target.Mods)
+        {
+            if (mod.Section != ModSection.Enchant) continue;
+            var rec = BlightTables.Recipes.FirstOrDefault(r => r.CraftingType == _ringType && r.ModHash == mod.Hash);
+            if (rec is not null) recipeOils.AddRange(rec.OilRows);
+        }
+        return recipeOils;
     }
 
     /// <summary>Creates a randomly anointed Rare Ring or Amulet (for <c>map_blight_bosses_drop_X_anointed_items</c>).</summary>
@@ -611,7 +621,7 @@ public static class BlightAnointing
     }
 
     static bool CanAnointInteract(Player player) =>
-        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Trade is null && player.Sale is null;
+        !player.Closed && !player.LeavingArea && player.PlayerLife > 0 && player.Trade is null && Volatile.Read(ref player.Sale) is null;
 
     /// <summary>Handles C→S 0x00f4: Ctrl + click between main/expanded inventory and Cassia's anoint window
     /// (<see cref="InputRow"/> row 36 and <see cref="ItemRow"/> row 37).</summary>
@@ -698,12 +708,18 @@ public static class BlightAnointing
         }
 
         // Ctrl + click oil out of row 36 back into main inventory (stack onto existing stack first, else free cell).
+        var prefetchedOil = items.RowOf(move.ItemId) == InputRow
+            ? items.Items(InputRow).FirstOrDefault(i => i.Id == move.ItemId) : null;
+        if (prefetchedOil is null || ShapeOf(prefetchedOil.Item) is not { } prefetchedOilShape) return true;
+        int prefetchedMaxStack = PlayerInventories.EffectiveMaxStack(prefetchedOil.Item, prefetchedOilShape);
         var takenOut = Saves.Atomically<(uint RemovedId, InventoryItem? Changed, InventoryItem? Added)?>(() =>
         {
             if (items.RowOf(move.ItemId) != InputRow
                 || items.Items(InputRow).FirstOrDefault(i => i.Id == move.ItemId) is not { } oilItem
+                || oilItem.Item.TypeHash != prefetchedOil.Item.TypeHash
+                || oilItem.Item.Components.Contains("Stack") != prefetchedOil.Item.Components.Contains("Stack")
                 || ShapeOf(oilItem.Item) is not { } shape) return null;
-            ushort maxStack = Math.Max((ushort)1, shape.MaxStack);
+            int maxStack = prefetchedMaxStack;
             if (maxStack > 1)
             {
                 var stack = items.Items(PlayerInventories.MainInventory).FirstOrDefault(i =>
@@ -886,6 +902,9 @@ public static class BlightAnointing
         return (null, -1);
     }
 
+    readonly record struct OilExtraction(ItemMoves.Spot UsedSpot, InventoryItem Used, ItemMoves.Spot TargetSpot, InventoryItem Target,
+        InventoryItem? LeftExtractor, byte OilDestRow, List<uint> DestRemoved, List<InventoryItem> DestAdded, Item Extracted);
+
     /// <summary>GameEvents.Packet(0x0071): intercepts Oil Extractor (<c>Action == "extract_oil"</c>) before Items.cs so
     /// corrupted anointed items work cleanly while all other currencies pass through untouched.</summary>
     public static async Task<bool> HandleOilExtractorPacket(Player player, byte[] bytes)
@@ -910,10 +929,19 @@ public static class BlightAnointing
         bool stashAllowed = StashItemsUsable(player);
         var rng = AreaRng(player);
         string? refusal = null;
+        // Resolve stack limits for every oil the probed target can yield before entering the transaction; the extracted
+        // type is rechecked against these inside.
+        var candidateOilLimits = new Dictionary<uint, (int Limit, int FullLimit)>();
+        foreach (int oilRow in ExtractOilRows(probeTarget.Item, catalog))
+        {
+            var candidate = BlightTables.Oils.FirstOrDefault(o => o.Row == oilRow);
+            if (candidate is null || catalog.Find(candidate.Id) is not { Supported: true } candidateType) continue;
+            var candidateItem = ItemCatalog.Create(candidateType);
+            candidateOilLimits.TryAdd(candidateItem.TypeHash, PlayerInventories.ResolveStackLimits(candidateItem, ShapeOf));
+        }
 
         // Re-locate, validate, consume extractor, destroy target, and place extracted oil in one atomic transaction.
-        var outcome = Saves.Atomically<(ItemMoves.Spot UsedSpot, InventoryItem Used, ItemMoves.Spot TargetSpot, InventoryItem Target,
-            InventoryItem? LeftExtractor, byte OilDestRow, List<uint> DestRemoved, List<InventoryItem> DestAdded, Item Extracted)?>(() =>
+        OilExtraction? Extract()
         {
             var (usedSpot, used) = Locate(items, stash, use.InventoryId, use.ItemId);
             var (targetSpot, target) = Locate(items, stash, use.TargetInventoryId, use.TargetId);
@@ -936,9 +964,14 @@ public static class BlightAnointing
                 refusal = reason;
                 return null;
             }
+            if (!candidateOilLimits.TryGetValue(extracted.TypeHash, out var extractedLimits))
+            {
+                refusal = "target item changed; try again";
+                return null;
+            }
 
             bool useCursor = items.Items(PlayerInventories.Cursor).Count == 0;
-            if (!useCursor && !items.Fits(PlayerInventories.MainInventory, extracted, ShapeOf))
+            if (!useCursor && !items.Fits(PlayerInventories.MainInventory, extracted, ShapeOf, extractedLimits))
             {
                 refusal = "no inventory space for extracted oil";
                 return null;
@@ -984,15 +1017,18 @@ public static class BlightAnointing
             else
             {
                 oilDestRow = PlayerInventories.MainInventory;
-                var stacked = items.AddStacked(PlayerInventories.MainInventory, extracted, ShapeOf);
+                var stacked = items.AddStacked(PlayerInventories.MainInventory, extracted, ShapeOf, extractedLimits);
                 if (!stacked.Any || stacked.Left > 0)
                     throw new InvalidOperationException("No inventory space for extracted oil after validation");
                 destRemoved.AddRange(stacked.RemovedIds);
                 destAdded.AddRange(stacked.AddedItems);
             }
-            return (usedSpot, used, targetSpot, target, leftExtractor, oilDestRow, destRemoved, destAdded, extracted);
-        });
+            return new(usedSpot, used, targetSpot, target, leftExtractor, oilDestRow, destRemoved, destAdded, extracted);
+        }
 
+        // HoldsItems can consult an NPC window for either row. Keep the session stable through commit.
+        OilExtraction? outcome;
+        lock (player.Npcs) outcome = Saves.Atomically(Extract);
         if (outcome is not { } done)
         {
             if (refusal is { Length: > 0 })

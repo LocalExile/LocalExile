@@ -15,10 +15,10 @@ using GameServer.Core.World;
 /// player of it reads the same. The table does not mark which rows are "special", so both draw from the whole pool.</item>
 /// <item>Synthesised monsters' rewards from those mods (by the monster's rarity: <c>map_synthesised_{rare_|magic_|}monster_*</c>):
 /// item quantity and rarity (hundredths of a percent, as poewiki's texts read them), experience, corrupted drops, and the
-/// additional currency, divination card, map, shard, splinter, fossil, essence, Vaal fragment, jewel, abyss jewel,
-/// talisman and Shaper/Elder item drops, increased unique and map chances, fractured drops (our 1% base), pack upgrades,
-/// duplicated rares, mods to the killer and the rare that stands up as an ally. The ambush chests and veiled drops roll
-/// and show but do not act: no client table names the chest, and the drops roll no veiled mods.</item>
+/// additional currency, divination card, map, shard, essence, Vaal fragment, jewel and Shaper/Elder item drops, increased
+/// unique and map chances, fractured drops (our 1% base), pack upgrades, duplicated rares, mods to the killer and the rare
+/// that stands up as an ally. The ambush chests and veiled drops roll and show but do not act: no client table names the
+/// chest, and the drops roll no veiled mods.</item>
 /// <item>"Unique Boss gives X% increased Experience" (<c>display_map_boss_gives_experience_+%</c>: Death and Taxes,
 /// Hallowed Ground) and "X% of Flask Charges recovered every 3 seconds" (<c>map_flask_charges_recovered_per_3_seconds_%</c>,
 /// Hallowed Ground).</item>
@@ -31,7 +31,7 @@ using GameServer.Core.World;
 public static partial class Game
 {
     sealed record PendingRevival(double At, MonsterCatalog.Variety Variety, byte Level, MonsterRarity Rarity,
-        (int X, int Y) Where, MonsterModSet Mods, bool Rewards, SpawnedMonster? Corpse);
+        (int X, int Y) Where, MonsterModSet Mods, bool Rewards, SpawnedMonster? Corpse, uint From);
 
     sealed class MapExtrasState
     {
@@ -42,17 +42,8 @@ public static partial class Game
         public MaddeningTentacles? Tentacles;
         public readonly List<PendingRevival> Rising = [];
         public readonly HashSet<uint> Risen = [];
-
-        public void MarkRisen(uint id, SpawnedMonster monster)
-        {
-            lock (Risen) Risen.Add(id);
-        }
-
-        public void MarkRestlessDead(uint id, SpawnedMonster monster)
-        {
-            monster.NoRewards = true;
-            MarkRisen(id, monster);
-        }
+        // Fallen bodies a revival was queued for, under Risen's lock.
+        public readonly HashSet<uint> Queued = [];
 
         public readonly List<(Player Player, uint Caster)> Curses = [];
         public readonly List<(MonsterCatalog.Variety Variety, byte Level, (int X, int Y) Where, MonsterModSet Mods)> Allies = [];
@@ -158,7 +149,7 @@ public static partial class Game
                 foreach (var r in due)
                 {
                     uint revived = await ReviveMonster(player, r.Variety, r.Level, r.Rarity, r.Where, r.Mods, MonsterModSet.None,
-                        r.Rewards ? state.MarkRisen : state.MarkRestlessDead, r.Corpse);
+                        r.Rewards ? null : (_, risen) => risen.NoRewards = true, r.Corpse, from: r.From);
                     if (revived != 0 && r.Corpse is { } corpse)
                         await CampaignBossHelpers.RetireMonsters(player, [corpse.ObjectId]);
                 }
@@ -169,13 +160,11 @@ public static partial class Game
                 lock (state.Allies) { allies = [.. state.Allies]; state.Allies.Clear(); }
                 foreach (var ally in allies)
                 {
-                    uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where, ally.Mods, MonsterModSet.None);
-                    if (id != 0)
-                    {
-                        if (player.Area.Monsters.TryGetValue(id, out var revived) || player.Area.DormantMonsters.TryGetValue(id, out revived))
-                            revived.NoRewards = true;
-                        await MakeMonsterAlly(player, id, SynthesisAllySeconds);
-                    }
+                    // Already risen: MakeMonsterAlly does not reach one that waits buried.
+                    uint id = await ReviveMonster(player, ally.Variety, ally.Level, MonsterRarity.Rare, ally.Where,
+                        ally.Mods, MonsterModSet.None,
+                        onRevived: (_, risen) => risen.NoRewards = true, unrisen: false);
+                    if (id != 0) await MakeMonsterAlly(player, id, SynthesisAllySeconds);
                 }
             }
         }
@@ -219,7 +208,8 @@ public static partial class Game
                 if (uint.TryParse(text, out uint stale))
                 {
                     // A content-only reload leaves the game module's active grounds intact.
-                    if (HostileGrounds.TryGetValue(player.Area, out var grounds)) grounds.TryRemove(stale, out _);
+                    if (HostileGrounds.TryGetValue(player.Area, out var grounds) && grounds.TryRemove(stale, out _))
+                        MarkHostileGroundsChanged(player.Area);
                     if (player.Area.Owned)
                         player.Area.Delta.RemoveSharedObject(stale, InstanceProtocol.RemoveObject(stale));
                     else
@@ -281,8 +271,44 @@ public static partial class Game
         int seconds = valdo ? 10 : mods.Get(Stat.MapUndeadMonstersGetUpAfterXSeconds);
         if (seconds <= 0 || !valdo && !MonsterModRolls.HasVarietyTag(variety.Row, "undead")) return;
         var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
-        lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
-        lock (state.Rising) state.Rising.Add(new(AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false, valdo ? m : null));
+        if (MapRevives(player.Area, m.ObjectId)) return;
+        lock (state.Risen) state.Queued.Add(m.ObjectId);
+        lock (state.Rising)
+            state.Rising.Add(new(AreaTime(player) + seconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, false,
+                valdo ? m : null, m.ObjectId));
+    }
+
+    /// <summary>Whether a revival has this body already (queued or taken), or raised this monster: no other one takes
+    /// it.</summary>
+    internal static bool MapRevives(GameArea area, uint id)
+    {
+        if (!MapExtras.TryGetValue(area, out var state)) return false;
+        lock (state.Risen) return state.Queued.Contains(id) || state.Risen.Contains(id);
+    }
+
+    /// <summary><see cref="MapRevives"/> as the Synthesised ally and <see cref="ReviveOnce"/> ask it in the kill's own
+    /// handlers: a queued revival that gives nothing back (Restless Dead's, or a Valdo reviving pack's) does not keep
+    /// the body from them, and the one that takes the body drops it. <see cref="MapRestlessDead"/>, which queues both,
+    /// runs before theirs (GameModule registers it before the ally, and the Atlas module's petals come after the whole
+    /// Game module), so registration order must not decide.</summary>
+    static bool RevivalKeeps(GameArea area, uint id)
+    {
+        if (!MapExtras.TryGetValue(area, out var state)) return false;
+        lock (state.Rising)
+            if (state.Rising.Exists(r => r.From == id && !r.Rewards)) return false;
+        return MapRevives(area, id);
+    }
+
+    /// <summary>The body a revival took (0 when none is kept) and the monster it raised: no other revival takes
+    /// either. <see cref="ReviveMonster"/> marks its own.</summary>
+    internal static void MarkRaised(GameArea area, uint bodyId, uint raisedId)
+    {
+        var state = MapExtras.GetValue(area, _ => new MapExtrasState());
+        lock (state.Risen)
+        {
+            if (bodyId != 0) state.Risen.Add(bodyId);
+            state.Risen.Add(raisedId);
+        }
     }
 
     /// <summary>How long a monster that an effect revives lies before it stands up (ESTIMATED).</summary>
@@ -295,10 +321,15 @@ public static partial class Game
         var m = kill.Monster;
         if (m.Variety is not { } variety) return;
         var state = MapExtras.GetValue(kill.Player.Area, _ => new MapExtrasState());
-        lock (state.Risen) if (state.Risen.Contains(m.ObjectId)) return;
+        if (RevivalKeeps(kill.Player.Area, m.ObjectId)) return;
         if (!pays()) return;
+        lock (state.Risen) state.Queued.Add(m.ObjectId);
         lock (state.Rising)
-            state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At, m.Mods, true, null));
+        {
+            state.Rising.RemoveAll(r => r.From == m.ObjectId);
+            state.Rising.Add(new(AreaTime(kill.Player) + ReviveOnceSeconds, variety, (byte)m.Level, m.Rarity, kill.At,
+                m.Mods, true, null, m.ObjectId));
+        }
     }
 
     // "Monsters' Melee Attacks apply random Hexes on Hit" (Maelstrom of Chaos): the curses the maps' own player hexes use,
@@ -395,9 +426,14 @@ public static partial class Game
         if (KilledByPlayerOrOwned(kill) && player.PlayerLife > 0
             && RandomRolls.Chance(SynthesisedStat(mods, m, GivesModsToKiller), 100, Random.Shared) && m.Mods.Affixes.Any())
             player.StolenMods.Steal(m.Mods, ItemsFor(player).Mods, AreaTime(player), 20);
-        if (RandomRolls.Chance(SynthesisedStat(mods, m, ResurrectAsAlly), 100, Random.Shared) && m.Variety is { } variety)
+        if (!RevivalKeeps(player.Area, m.ObjectId)
+            && RandomRolls.Chance(SynthesisedStat(mods, m, ResurrectAsAlly), 100, Random.Shared)
+            && m.Variety is { } variety)
         {
             var state = MapExtras.GetValue(player.Area, _ => new MapExtrasState());
+            // The ally takes this body (MapRevives): nothing else stands it up a second time.
+            lock (state.Risen) state.Queued.Add(m.ObjectId);
+            lock (state.Rising) state.Rising.RemoveAll(r => r.From == m.ObjectId);
             lock (state.Allies) state.Allies.Add((variety, (byte)m.Level, kill.At, m.Mods));
         }
     }
@@ -468,21 +504,16 @@ public static partial class Game
 
     // Synthesised monsters' extra drops (SynthesisedExtraDrops).
     static readonly SynthesisedStatKeys
-        K_additional_abyss_jewel_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalAbyssJewelDropChancePct),
-        K_additional_breach_splinter_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalBreachSplinterDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalBreachSplinterDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalBreachSplinterDropChancePct),
         K_additional_currency_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalCurrencyItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalCurrencyItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalCurrencyItemDropChancePct),
         K_additional_currency_shard_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalCurrencyShardDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalCurrencyShardDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalCurrencyShardDropChancePct),
         K_additional_divination_card_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalDivinationCardDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalDivinationCardDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalDivinationCardDropChancePct),
         K_additional_elder_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalElderItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalElderItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalElderItemDropChancePct),
         K_additional_essence_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalEssenceDropChancePct),
-        K_additional_fossil_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalFossilDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalFossilDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalFossilDropChancePct),
         K_additional_jewel_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalJewelDropChancePct),
         K_additional_map_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalMapDropChancePct),
         K_additional_quality_currency_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalQualityCurrencyItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalQualityCurrencyItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalQualityCurrencyItemDropChancePct),
         K_additional_shaper_item_drop_chance = new(Stat.MapSynthesisedMonsterAdditionalShaperItemDropChancePct, Stat.MapSynthesisedMagicMonsterAdditionalShaperItemDropChancePct, Stat.MapSynthesisedRareMonsterAdditionalShaperItemDropChancePct),
-        K_additional_talisman_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalTalismanDropChancePct),
         K_additional_vaal_fragment_drop_chance = new(0, 0, Stat.MapSynthesisedRareMonsterAdditionalVaalFragmentDropChancePct),
-        K_drop_additional_breach_splinter = new(0, 0, Stat.MapSynthesisedRareMonsterDropAdditionalBreachSplinter),
         K_drop_additional_currency = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalCurrency, Stat.MapSynthesisedRareMonsterDropAdditionalCurrency),
         K_drop_additional_currency_shard = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalCurrencyShard, Stat.MapSynthesisedRareMonsterDropAdditionalCurrencyShard),
         K_drop_additional_quality_currency = new(0, Stat.MapSynthesisedMagicMonsterDropAdditionalQualityCurrency, Stat.MapSynthesisedRareMonsterDropAdditionalQualityCurrency);
@@ -547,18 +578,14 @@ public static partial class Game
         "Metadata/Items/Currency/CurrencyArmourQuality",
         "Metadata/Items/Currency/CurrencyFlaskQuality",
         "Metadata/Items/Currency/CurrencyGemQuality",
-        "Metadata/Items/Currency/CurrencyMapQuality",
     ];
 
-    static readonly (SynthesisedStatKeys Chance, SynthesisedStatKeys? Count, Func<ItemCatalog.BaseType, bool> Pick)[] SynthesisedStackableDrops =
+    // No Breach Splinters (3.27), Fossils (3.28), Talismans or Abyss Jewels (3.29): other content no longer gives them, and
+    // the client's synthesised map mods for them have no spawn weight.
+    static readonly (SynthesisedStatKeys Chance, Func<ItemCatalog.BaseType, bool> Pick)[] SynthesisedStackableDrops =
     [
-        (K_additional_breach_splinter_drop_chance, K_drop_additional_breach_splinter,
-            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyBreach", StringComparison.Ordinal) && t.Id.EndsWith("Shard", StringComparison.Ordinal)),
-        (K_additional_fossil_drop_chance, null,
-            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyDelveCrafting", StringComparison.Ordinal)),
-        (K_additional_essence_drop_chance, null,
-            t => t.Id.StartsWith("Metadata/Items/Currency/CurrencyEssence", StringComparison.Ordinal) && !t.Id.Contains("Corrupt", StringComparison.Ordinal)),
-        (K_additional_vaal_fragment_drop_chance, null,
+        (K_additional_essence_drop_chance, EssenceBases.Droppable),
+        (K_additional_vaal_fragment_drop_chance,
             t => t.Class == "MapFragment" && t.Id.StartsWith("Metadata/Items/MapFragments/CurrencyVaalFragment1_", StringComparison.Ordinal)),
     ];
 
@@ -566,12 +593,6 @@ public static partial class Game
     [
         (K_additional_jewel_drop_chance,
             t => t.Id is "Metadata/Items/Jewels/JewelStr" or "Metadata/Items/Jewels/JewelDex" or "Metadata/Items/Jewels/JewelInt",
-            ItemInfluence.None),
-        (K_additional_abyss_jewel_drop_chance,
-            t => t.Class == "AbyssJewel" && !t.Id.Contains("Conglomerate", StringComparison.Ordinal),
-            ItemInfluence.None),
-        (K_additional_talisman_drop_chance,
-            t => t.Class == "Amulet" && t.Id.Contains("/Talisman", StringComparison.Ordinal),
             ItemInfluence.None),
         (K_additional_shaper_item_drop_chance, t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Shaper),
         (K_additional_elder_item_drop_chance, t => UniqueBossRareClasses.Contains(t.Class), ItemInfluence.Elder),
@@ -604,9 +625,9 @@ public static partial class Game
         int shards = Extra(K_additional_currency_shard_drop_chance, K_drop_additional_currency_shard);
         for (int i = 0; i < shards; i++)
             if (CurrencyShard(player, m.Level, rng) is { } shard) yield return shard;
-        foreach (var (chanceKey, countKey, pick) in SynthesisedStackableDrops)
+        foreach (var (chanceKey, pick) in SynthesisedStackableDrops)
         {
-            int count = Extra(chanceKey, countKey);
+            int count = Extra(chanceKey);
             for (int i = 0; i < count; i++)
                 if (Stackable(player, pick, m.Level, rng) is { } stack) yield return stack;
         }
@@ -618,7 +639,7 @@ public static partial class Game
         }
     }
 
-    // One of the five standard quality currencies weighted by DropDataProvider.CurrencyWeights, a stack of one.
+    // One of the four standard quality currencies weighted by DropDataProvider.CurrencyWeights, a stack of one.
     static ItemDrops.Drop? QualityCurrency(Player player, int level, Random rng)
     {
         var catalog = ItemsFor(player);

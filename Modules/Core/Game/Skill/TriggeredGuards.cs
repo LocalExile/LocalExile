@@ -160,8 +160,8 @@ public static partial class Game
             foreach (var (id, monster) in player.Area.Monsters.ToArray())
             {
                 if (!session.Active || player.Paused || player.PlayerLife == 0) return;
-                if (!monster.Hostile || monster.Dead || monster.Life == 0 || Dist(monster.Walk.Position(at), centre) > radius)
-                    continue;
+                if (!monster.Hostile || monster.Dead || monster.Life == 0 || monster.NonTargetable
+                    || Dist(monster.Walk.Position(at), centre) > radius) continue;
                 // Reflected damage has no spell/attack scaling, crit, penetration, leech or on-hit procs.
                 if (monster.Effects.IsImmuneTo(DamageType.Fire)) continue;
                 var resisted = DamageModel.Mitigate(DamagePacket.Of(DamageType.Fire, reflected, reflected),
@@ -256,10 +256,11 @@ public static partial class Game
     }
 
     // "Guard Skills have X% increased Duration" is the same increased-duration sum as skill_effect_duration_+%.
-    internal static double GuardDuration(int baseMilliseconds, Func<uint, int> player, Func<uint, int> own) =>
+    internal static double GuardDuration(int baseMilliseconds, Func<uint, int> player, Func<uint, int> own,
+        SkillDurationModifiers.Kinds kinds = SkillDurationModifiers.Kinds.None) =>
         SkillDurationModifiers.Seconds(baseMilliseconds,
             name => player(name) + (name == SkillDurationModifiers.IncreasedDuration ? player(Stat.GuardSkillEffectDurationPlusPct) : 0),
-            own);
+            own, kinds);
 
     // Called immediately after the use's successful payment, under the connection lock: a guard skill cast from the
     // skill bar arrives here as well as a triggered one (Cast When Damage Taken).
@@ -274,12 +275,12 @@ public static partial class Game
         var playerStats = CharacterPlayerStats(player);
         if (!vaal && !cooldownReset)
         {
-            var plan = CooldownForSkill(player, skill) ?? new SingleUseCooldown(
+            var plan = CooldownForSkill(player, skill) ?? WithAreaCooldown(player, new SingleUseCooldown(
                 SkillsFor(player).CooldownMs(gem.Effect, gem.Level),
                 (int)Math.Clamp((long)playerStats.GetValueOrDefault(Stat.VirtualCooldownSpeedPlusPct)
                     + gem.Stats.GetValueOrDefault(Stat.BaseCooldownSpeedPlusPct)
                     + playerStats.GetValueOrDefault(Stat.GuardSkillCooldownRecoveryPlusPct), -100, int.MaxValue - 100),
-                SharedGroup: GuardCooldownGroup);
+                SharedGroup: GuardCooldownGroup), playerStats);
             cooldown = CooldownStateLocked(player, GuardCooldownKey, plan, now);
             if (cooldown.Ready)
             {
@@ -304,7 +305,8 @@ public static partial class Game
         guard.Percent = guard.Remaining = guard.InitialRemaining = guard.Absorbed = guard.AbsorbedSincePulse = guard.Armour = guard.Reflection
             = guard.LightningDamage = guard.LifeRegenPerMinute = 0;
         guard.CooldownVersion = cooldown?.UseVersion ?? -1;
-        double duration = GuardDuration(Own(Stat.BaseSkillEffectDuration), name => GolemStat(playerStats, name), Own);
+        double duration = GuardDuration(Own(Stat.BaseSkillEffectDuration), name => GolemStat(playerStats, name), Own,
+            vaal ? SkillDurationModifiers.Kinds.Vaal : SkillDurationModifiers.Kinds.None);
         uint arcaneCloakManaSpent = 0;
         if (guard.Effect == "QuickGuard")
         {
@@ -339,10 +341,9 @@ public static partial class Game
         else if (guard.Effect == "ImmortalCall")
         {
             var charges = ChargesOf(player);
-            int removable = charges.Converted(ChargeType.Endurance) ? 0 : Math.Min(5,
-                Math.Max(0, charges.Effective(ChargeType.Endurance) - charges.Limits(ChargeType.Endurance).Minimum));
-            if (!RandomRolls.Chance(Get(Stat.ImmortalCallPctChanceToNotConsumeEnduranceCharges), 100, AreaRng(player)))
-                charges.State.Lose(ChargeType.Endurance, removable, charges.Limits(ChargeType.Endurance));
+            bool preserve = RandomRolls.Chance(Get(Stat.ImmortalCallPctChanceToNotConsumeEnduranceCharges),
+                100, AreaRng(player));
+            int removable = charges.SkillCharges(ChargeType.Endurance, consume: !preserve, maximum: 5);
             guard.Remaining = removable;
             // The gem's 20% and the helmet enchantment's "increased Immortal Call duration per Endurance Charge
             // removed" are increased duration, added to the other increases (PoB SkillStatMap: Duration INC).

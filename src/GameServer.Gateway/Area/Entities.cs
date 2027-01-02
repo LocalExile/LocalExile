@@ -13,7 +13,8 @@ public enum EntityKind : byte { Player, Monster, Minion, Projectile, Object }
 public sealed class Entities
 {
     readonly Dictionary<EntityId, EntityKind> kinds = [];
-    readonly List<IEntityStore> stores = [];
+    IEntityStore[] stores = [];
+    readonly object storesLock = new();
 
     public int Count => kinds.Count;
     internal event Action<EntityId>? Removed;
@@ -25,9 +26,23 @@ public sealed class Entities
     public bool Remove(EntityId id)
     {
         if (!kinds.Remove(id)) return false;
-        foreach (var store in stores) store.Remove(id);
+        ClearComponents(id);
         Removed?.Invoke(id);
         return true;
+    }
+
+    internal bool HasComponents(EntityId id)
+    {
+        foreach (var store in Volatile.Read(ref stores))
+            if (store.Has(id)) return true;
+        return false;
+    }
+
+    // The frame detaches player timers separately to run cancellation outside its locks.
+    internal void ClearComponents(EntityId id, bool removePlayer = false)
+    {
+        if (removePlayer) kinds.Remove(id);
+        foreach (var store in Volatile.Read(ref stores)) store.Remove(id);
     }
 
     /// <summary>The ids of one kind (or all), in id order: the order every system walks them in.</summary>
@@ -38,12 +53,35 @@ public sealed class Entities
         return ids;
     }
 
-    internal void Track(IEntityStore store) => stores.Add(store);
-    internal void Untrack(IEntityStore store) => stores.Remove(store);
+    internal void Track(IEntityStore store)
+    {
+        lock (storesLock)
+        {
+            var next = new IEntityStore[stores.Length + 1];
+            stores.CopyTo(next, 0);
+            next[^1] = store;
+            Volatile.Write(ref stores, next);
+        }
+    }
+
+    internal void Untrack(IEntityStore store)
+    {
+        lock (storesLock)
+        {
+            int index = Array.IndexOf(stores, store);
+            if (index < 0) return;
+            if (stores.Length == 1) { Volatile.Write(ref stores, []); return; }
+            var next = new IEntityStore[stores.Length - 1];
+            if (index > 0) Array.Copy(stores, 0, next, 0, index);
+            if (index < next.Length) Array.Copy(stores, index + 1, next, index, next.Length - index);
+            Volatile.Write(ref stores, next);
+        }
+    }
 }
 
 interface IEntityStore
 {
+    bool Has(EntityId id);
     bool Remove(EntityId id);
 }
 
@@ -51,20 +89,32 @@ interface IEntityStore
 /// store is dropped with the module (Area.Drop).</summary>
 public sealed class Store<T> : IEntityStore
 {
-    readonly Dictionary<EntityId, T> values = [];
+    readonly System.Collections.Concurrent.ConcurrentDictionary<EntityId, T> values = new();
+    readonly object addLock = new();
 
     public int Count => values.Count;
     public bool Has(EntityId id) => values.ContainsKey(id);
-    public T? Get(EntityId id) => values.GetValueOrDefault(id);
+    public T? Get(EntityId id) => values.TryGetValue(id, out var value) ? value : default;
     public bool TryGet(EntityId id, out T value) => values.TryGetValue(id, out value!);
     public void Set(EntityId id, T value) => values[id] = value;
-    public bool Remove(EntityId id) => values.Remove(id);
+    internal Action<EntityId>? Removed { get; init; }
+    public bool Remove(EntityId id)
+    {
+        if (!values.TryRemove(id, out _)) return false;
+        Removed?.Invoke(id);
+        return true;
+    }
 
     /// <summary>The value, made by <paramref name="create"/> the first time.</summary>
     public T GetOrAdd(EntityId id, Func<EntityId, T> create)
     {
-        if (!values.TryGetValue(id, out var value)) values[id] = value = create(id);
-        return value;
+        if (values.TryGetValue(id, out var existing)) return existing;
+        lock (addLock)
+        {
+            if (values.TryGetValue(id, out existing)) return existing;
+            var created = create(id);
+            return values.GetOrAdd(id, created);
+        }
     }
 
     /// <summary>The ids that have a value, in id order.</summary>

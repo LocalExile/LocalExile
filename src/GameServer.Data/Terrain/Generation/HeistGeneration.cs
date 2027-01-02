@@ -158,7 +158,7 @@ sealed class HeistGeneration
             int y = offset.Y * step + margin + unit / 2 + (from.Y + to.Y - 2 * min.Y) * step / 2;
             var old = grid[x, y] ?? throw new InvalidOperationException("Heist door tile missing");
             var type = ClientTables.Table("HeistDoors")[row];
-            var variants = tiles.Candidates(type.Text("__col1")!, old.Tile.Key.Rotate(old.Orientation));
+            var variants = tiles.Candidates(type.Text("__col1")!, old.Tile.RotatedKey(old.Orientation));
             if (variants.Count == 0) throw new InvalidOperationException($"Missing Heist door {type.Text("Id")}");
             int direction = from.X > to.X ? 1 : from.X < to.X ? 3 : from.Y > to.Y ? 2 : 0;
             if (type.IntOrNull("HeistJobsKey1") is null && type.IntOrNull("HeistJobsKey2") is not null)
@@ -178,7 +178,7 @@ sealed class HeistGeneration
                 {
                     int u = cx + i * Math.Abs(dy), v = cy + i * Math.Abs(dx);
                     if (grid[u,v] is not { IsOrigin: true } tile || tile.Tile.Tag.Length != 0) continue;
-                    var options = tiles.Candidates(tag, tile.Tile.Key.Rotate(tile.Orientation));
+                    var options = tiles.Candidates(tag, tile.Tile.RotatedKey(tile.Orientation));
                     if (options.Count == 0) continue;
                     var choice = Pick(options);
                     grid.Place(choice.Tile, choice.Orientation, u, v, tile.HeightOffset, true);

@@ -70,7 +70,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   so the client ends on it; the lists are sorted; the budget adds node-granted points (Unwavering Vision). A refund
   spends one respec point (`atlas.respec`, starting at 0) and an Orb of Unmaking (Kirac's shop) grants one
   ([15](../docs/protocol/15-progression.md) §2; not yet tried live). Trees II and III unlock at 50 and 100 completed
-  bonus objectives through league flags 329-332, per character; a locked tab is refused. A map's area stats take the active preset's
+  bonus objectives (the 100 regular maps; not checked live) through league flags 329-332, per character; a locked
+  tab is refused. A map's area stats take the active preset's
   nodes (HardMode vectors in a HardMode league) composed by the tree's own rules (`AtlasStats`: Wandering Path, Grand
   Design, Unfettered Concentration, mod effect per mod and per fragment), with rarity-gated packs and Meticulous
   Appraiser resolved in the list; the vital/deadly keystones' monster life and damage, the map's card and scarab
@@ -81,20 +82,24 @@ Part of [Status](../Status.md); what to build next in this area is in
   maps use their tier as the area level (tier + 67). Layouts marked for a specific item require their designated map key or named map, and special map keys are refused on ordinary layouts.
   Atlas progress (2026-11-29): killing the map's final WorldAreas boss completes its AtlasNode, shared per
   account and league (migrated from legacy saves); S→C 0x1a4 and one chat line mark it the first time only. Area entry
-  sends one 0x1a3 carrying saved completed
-  maps in the revealed mask and bonus-completed maps in the bonus mask so uncompleted maps stay fogged and uncounted,
+  sends one 0x1a3 carrying saved completed maps in the revealed mask and bonus-completed regular maps in the
+  bonus mask so uncompleted maps stay fogged and uncounted,
   with each Voidstone corner revealed by an adjacent completion or a socketed stone (Eater and Exarch verified live),
   along with the 0x3d presets and 0x3c tree names before 0x21, so login does not announce every saved map. First map
   completion also grants league quest flag 295 (`CompletedMap`) so the Atlas opens zoomed out to scale 0.5. A completion
   re-sends 0x1a3 right after 0x1a4 so the Atlas and portal labels update without an area change. Map-device rarity and
   corruption qualify a separate, one-time passive point and objective count ([21](../docs/protocol/21-hideouts.md)).
+  Local mod support: appended normal, unique and eligible recipe-backed Atlas nodes can complete through their
+  world areas. The stock masks keep their existing size; saved appended completions are sent as 0x01a4 after
+  0x01a3. An in-area refresh can repeat a client completion notice for a restored node.
   Atlas passive gold respec (C→S 0x3f gold flag and 0x40 Refund All via Kirac's Atlas Respecialisation), preset
   renaming (C→S 0x2a7 / S→C 0x3c), free resets (0x3d bit 0 / C→S 0x41) and 0x129 → 0x91/0x12a replies are wired.
   Scrying Orbs carry their source map into the Atlas. Applying one changes the destination map’s divination-card pool. An Orb of Scouring clears the link.
   Scrying Orbs drop only from the final map boss on completing a Tier 14+ normal map with Altered Prophecy
   allocated (4%, none in Ruthless); they are not global drops.
-  Incremental Voidstone deltas (0x1a5),
-  Primordial Altar HUD ruleset 99 (0x1f/0x2c9), and 0x18/0x1d5 Atlas notifications are wired (live check pending).
+  Incremental Voidstone deltas (0x1a5), Primordial Altar HUD ruleset 99 (0x1d header + pre-0x21 0x2c9 sub-id 0
+  snapshot; fresh-entry empty snapshot verified live in 3.29.3d; non-empty altar re-entry pending), and 0x18/0x1d5
+  Atlas notifications (live check pending) are wired.
   Map device activations forward eligible primordial boss options (C→S 0xd8 index) to `map_atlas_primordial_boss_influence`
   and handle Memory Line (C→S 0x297) and Maven Invitation (C→S 0x298) receptacles.
   `/atlas_complete <map | all>` and `/atlas_reset` (dev).
@@ -130,14 +135,16 @@ Part of [Status](../Status.md); what to build next in this area is in
   `CraftBench` validates the unlock server-side.
   Hideout Map Device (`UnlockedMapDevice` 350), Hideout stations (Horticrafting `880`, Heist Locker `734`/`736`, Wombgift
   Locker `533`/`636`), and Hideout NPCs (Nessa removed; Niko `68`, Kirac `353`, Lilly `1163`, Einhar `112`, Faustus `683`,
-  Eagon `1492`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock from completing a non-Valdo T17
-  Nightmare map and *Maven's Invitation: The Atlas* (LQF `983`), enforced server-side on placement and activation.
+  Eagon `1493`) appear only once earned. The 5th and 6th Map Device slots (`6`, `7`) unlock
+  from completing a non-Valdo T17 Nightmare map and *Maven's Invitation: The Atlas*
+  (LQF `983`), enforced server-side on placement and activation.
   On area entry, both map inventories use the restored Atlas progress to block only the slots still locked.
   Currency Exchange (`/exchange` and Faustus, 10 default order slots) unlocks per-league from Act 6 (`2_6_town`).
   Legacy pre-PR saves backfill earned unlocks from saved progress evidence without pre-granting anything on fresh
   accounts.
   `/hideout` and `/hideout <name>` (C→S 0x16 command 45) work only from a town, a hideout or a non-combat hub, and are
-  refused elsewhere with ClientStrings `CommandMustBeUsedInTownOrHideout`; the World panel's Hideout button (C→S 0x17a,
+  refused elsewhere with S→C 0x0018 `BackendErrors` 333 (`0x014d`, `CantChangeToHideoutFromHere`,
+  "You can't go to this area from here."); the World panel's Hideout button (C→S 0x17a,
   accepted only while the area waypoint is in reach) and waypoints still travel from any waypoint. It takes the player
   to the hideout (its own instance, seed 1) next to its waypoint once unlocked; its Waypoint (with HideoutDoodad data),
   Stash and map device come from its
@@ -181,10 +188,17 @@ Part of [Status](../Status.md); what to build next in this area is in
   Live in a Chinese client: after the boss died the standing portals read "<area name> (已完成)", and the logged
   message began `008F02`. See [21](../docs/protocol/21-hideouts.md) §5.
 
-- Olmec's Sanctum wing gates and central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
-  Precinct and Whakawairua Tuahu use their boss rooms. Olmec waits for all wings and the Infector for the last wave.
+- Olmec's Sanctum central totems work ([maps](../docs/game/maps.md#in-this-server-today)).
+  Precinct and Whakawairua Tuahu use their boss rooms, and Whakawairua Tuahu's cliff portal reaches the upper strand.
+  Olmec waits for all wings and the Infector for the last wave.
+- Hideout editor supports in-place variations (`0x02bc`), mirroring (`0x01bf`), `0x5d` reclaim by record ID, and
+  singleton station/NPC placement and skin replacement (verified live in 3.29.3d, including cold re-entry).
 
 ## Partly working
+
+- Olmec's four wing doors and late-entry return passed live on production `48530ee95e` with the route fix.
+  The newer main integration is checked offline ([maps](../docs/game/maps.md#in-this-server-today)).
+- Hideout NPCs use HideoutNPCs.dat (Eagon 1493), unified scenes, plaque 0x0018/icon, 0x015f trackers (live pending).
 
 - Delve_Main embeds Hub/Azurite1_Q and real nodes. Dormant defenders still count. The Blood Altar uses native gates,
   sealing and species-gated recipes. Closing it clears manual beast choices. Full live verification is pending.
@@ -195,6 +209,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   reach effects that accept kills by the player's proxies.
 
 - On entry, the map device drops expired runs before showing portals to owners or guests (live check pending).
+- Allflame: the Lost Ruins rooms place seven corrupted Vaal Vessels each ([03](../docs/protocol/03-area-and-world.md)).
 - The Faridun map stats (3.29 data, used by 3.30's Mirage) act where an area has them: Afarud Shrines, Opalescent
   Strongboxes, Afarud packs guarding strongboxes and an Astral-touched map boss (the mod and its Astrally Empowered
   buff). Live 2026-12-16 (robot, 3.29.3d): all four show and act, and so do the boss's nova and astral mines
@@ -210,13 +225,20 @@ Part of [Status](../Status.md); what to build next in this area is in
   Built, not checked live: Breach's Foulborn uniques, Abyss's pit surprises and eye-jewel Stygian Vise, the Deserter's
   Debilitate and equipment-to-gold drops, and the hourglass chance of a recreated area's ores.
 
+- Twinned maps (`map_spawn_two_bosses`) double the area's own bosses, sub-area and layout ones included; uniques
+  that map mods add and uniques a room or fight script places later (Olmec totems, Vinktar guardians) stay single.
 - Map monster elemental ailment avoidance modifiers and T17/Uber area life and damage curves apply offline.
 - [Ultimatum](../docs/game/league-encounters.md#ultimatum) has party voting and personal rewards. Two clients verified
   Inscribed trials in Utzaal, stake recovery, owner departure and shared rune capture through a reload.
   The Vaal City and Temple of Decay Level 1 each have one Ultimatum at the authored altar, without Atlas modifiers.
   Capture circles disappear for each viewer on a round change, defeat or reward claim.
+  Checked live on 3.29.3d: the ring and pillars of a stone circle, its fade-out when captured, the range ring, waves
+  over the whole radius, and the 3.29 round rewards by wave.
+  Monster loot is held during each fighting round and dropped stacked around the altar on successful completion;
+  failed rounds forfeit it.
+  Checked live: trial corpses sink fully, then are removed; the standalone Trialmaster arena is not swept.
   Live combat covered both time stops, the shrine phase, accelerated spear throws and a Stormcaller charge
-  through a reload. Probes covered all 18 reward categories. With forced rolls the client showed
+  through a reload. Probes covered all ten reward categories of 3.29. With forced rolls the client showed
   two identical rings, separate catalyst stacks and a single Glimpse of Chaos in the Tower.
 - Ritual guards bind at spawn and snapshot wisp tribute at death. Blood-filled Vessels restore their
   captured counts and exclude fresh splinters. Valuable offers unlock later and deferral cooldowns
@@ -242,38 +264,61 @@ Part of [Status](../Status.md); what to build next in this area is in
   encounters, Lost Shipments, Kalguuran Scarabs, Refiner's Bargain, Prospecting Astrolabe integration, 3 boss arenas
   (Black Knight, Admiral Valerius, Sasan), SQLite persistence (`settlers_village.sql`), and Waypoint tunables
   (`settings.json`, retail `1.0` defaults); see [30](../docs/protocol/30-settlers-kingsmarch.md).
+  Kingsmarch buildings and props block walking along their model hulls (verified live in 3.29.3d).
+  Map devices show their reward icons independently (verified live).
   The recombinator keeps fractured mods only from the base item and clears intangibility.
+  Placed Recombinators in your own hideout open the Recombinator window after walk-up once unlocked (live in 3.29.3d).
   Reward claims check page and item, Rog tracks the full queue, and each map device keeps its own funded time.
   Production finishes input boundaries, preserves unprocessed time across saves, and suppresses unchanged snapshots.
   Worker, farm and treasury commands settle older production in bounded batches before applying their changes.
   Ctrl+click moves items into and out of Rog's disenchanting (`0x0109`) and the map devices (`0x010a`); `VillageRules`
   (`0x9b`) attaches globally across all zones so live Kingsmarch town state and toasts work everywhere.
+  Toasts use `ToastKind` event IDs; hub states set `Overridden` and reconcile boss rescue portals on hub entry.
+  Mining/smelting spill unused capacity by `JobType` in table order; mapping rewards pop per `run_id`.
 - Act 11 Atlas endgame progression (verified live in 3.29.3d): unconditional endgame flag bypass removed (kept as
   `/atlas_unlock`), Karui Shores War Room Map Device works for `a11q1`, and Eagon stands in hideouts once unlocked.
   `0x01a3` carries Tangle/Cleansing 28-map counts and sections `0x04` (Maven witnessed), `0x08` (Memory Lines), and
   `0x10` (Astrolabe Shaped Regions); `0x01a4` bit `0x04` marks incremental witnessing.
+  Sirus, Maven, Cortex, Shaper and Uber Elder kills save the league flag for their Unleashed recipe.
+  Entry also restores it from prior completions. Shaper and Uber Elder need matching kill evidence on their shared node.
+  Eldritch and Memory bosses retain their existing quest unlocks.
+  Kirac keeps each ready invitation in its slot for crafting and activation across repeated visits.
   Completing a Maven invitation or carrying The Maven's Writ unlocks her boss encounter in the Map Device.
+  Maven invitations stand the witnessed bosses' arena copies in waves (Atlas invitation run checked live); she heals
+  and guards witnessed map bosses (party carrier, Elder guardian, multi-form: agent client runs only, not live).
   Memory Lines follow the client’s seeded Atlas path and repair invalid saved paths before area entry.
-  A stage-four Memory Tear drops one weighted Memory Line currency once; petal and tear state persist across reloads.
+  Eagon's Map Device holds the line's next map, to craft before activation, with scarabs beside it. A line of two maps
+  and its final encounter ran live on 0.10.0-beta; an unidentified corrupted map is checked offline only.
+  A stage-four Memory Tear drops one weighted Memory Line currency once; tear state persists across reloads.
+  Rose Petals stay scoped to the Memory map instance, never showing in Hideouts, Towns or non-Memory maps.
   Memory Line maps and Originator influence require the three Incarnations in an Atlas map (not checked live).
-  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112), Eldritch influence packs and
+  Envoy encounters, Maven witnessing and Crucible (`0x7b` `0x52`, `0x0298`, Ruleset 112; the Brine King checked live,
+  Varhesh and The Hollow Lady in a scripted client run, the Crucible's held bosses and releases live; other bosses,
+  claiming the reward and the Crucible in a party not checked live),
+  Eldritch influence packs and
   Altars (`0x028e`, Ruleset 99), Zana/Eagon Memory Tears (`0x7b` `0x42`, `0x0297`), Astrolabes (`0x0075`/`0x0076`),
-  Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement),
+  Memory Vaults (reward choices persist per quadrant; shaped runs settle on replacement; the Zealot's Vault offers
+  Greater Multistrike, Invention Support, Facetor's Lenses, uniques, and level 21/20% corrupted non-support gems
+  filtered through `GemSources.DropPool` to exclude graft gems and Call Mercenary, with server-side reward weights;
+  offline checks),
   all nine Atlas Books of Skill (138-point retail budget), and Merciless/Eternal
   Labyrinth (`labyrinth_a11`) are implemented. Eldritch Altars broadcast live `AreaStats` (`0x019d`), Eldritch 28-map
   witnessing can advance on first influenced pack spawn (`0x01a3`), `Portals` (`0x008f`) carries all five header
   fields, and socketed voidstones emit `0x01a5` before `0x01a3` on entry (offline verified).
   Eldritch Altars add packs, scale experience and settle boss rewards on the last kill.
+  Altars open their choice UI at any click distance and accept `0x028e` without a range check.
   Altar combat downsides reach later-spawned and held-back monsters: random charge removal, covered in frost, hostile
   consecration and the boss hinder aura; the map-choice auras add their elements to physical damage at the attacker.
   Eater/Exarch packs roll data-driven counts and three of eight pack types sampled uniformly, with weighted random
   members, fixed entries and a data-driven pack-boss chance (old Tentacle Mass / Flame Wraith chance modifiers no
   longer affect champions); Altars roll two distinct targets, non-repeating downsides and spawn an Eldritch pack on
-  activation (not checked live).
+  activation. Each cleared influence pack, including those added by altars, rolls a 10% base chance (estimated).
 - Normal Atlas nodes with a socketed Voidstone can reveal anomalies in their quadrant from T16 (including
   Nightmare, Guardian and Vaal Temple). Each rolls 5% independently. The opener can run them at level 83
   without a map item. Most consume on entry. River's End, Forgotten Shrine, Gambling District and Manor
   Foyer wait for a reward decision from the owner. Cadiro retains the same offer after closing and reopening.
+  The Nameless Seer and Ipaatiki offer 8-13 uniques (retail clip range, persisted; old 3-item saves re-roll);
+  Cadiro keeps 3.
   Planned Heist generates a Mansion wing. Two clients entered all four invited safehouses guest first,
   completed the leader encounters and collected rewards without changing the saved boards. The Caravan
   routes survived a module reload. The Court of Chaos accepted a unique and unlocked individual troves.
@@ -287,7 +332,8 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Guild hideouts (`0x7b` `0x22` arg 1, `0x1f2`/`0x1f5` guild bit, `0x254` bit 15, `Hideout2`): offline verified.
 - Smuggler's Caches in maps: area modifiers can add caches, scale Rogue Markers and Blueprint chances as caches open,
   and drop fully revealed Blueprints. Guarded caches open after their Heist patrol is defeated. Open caches stay open
-  on re-entry.
+  on re-entry. Map monsters drop Rogue's Markers only while the map has a Smuggler's Cache (not campaign or maps
+  without the encounter); the hardcoded map-monster rate/stack curve moved to `loot_constants`.
   Every cache drops at least one regular contract; Atlas and league scaling only add more (not checked live).
   From level 50 each of those contracts can be a blueprint instead, not beside it (the 15% chance is ESTIMATED).
   ESTIMATED: below level 48 (Act 6 caches at 45-47) the contract is a Bunker or Underbelly at the area's level.
@@ -318,7 +364,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   and can be re-entered; a Rogue's Marker portal closes once used.
   Signing takes the contract and its Markers; the portal stays across leaving the harbour and a relog.
   A wing starts with its map revealed. The alert bar keeps its level at the entrance and is hidden outside wings.
-  Chests open in place and drop their loot at their model's drop_loot event.
+  Chests open in place and drop their loot at their model's drop_loot event, else like ordinary chests.
   Chest item counts, unidentified gear, gem quality and essence/oil stacks: Estimated from retail samples
   (not checked live).
   Rogues sit at their max job levels (3.27+); contracts grant no rogue job XP and send no 0x0277 line.
@@ -345,10 +391,9 @@ Part of [Status](../Status.md); what to build next in this area is in
 - Fog monsters' less damage taken = deliriousness x0.8 unique, x0.9 rare, x0.96 normal, x1 magic up to 96% (poewiki).
 - The mirror's living fog monsters leave the area when the encounter ends (robot-checked).
 - Campaign Delirium Mirrors from act 5, not for level 72+ below area level 65; no cluster jewels or Splinters there.
-- Nightmare maps apply their levelled hexes while the player is in the map.
-- Nightmare-only mods applied: Elder nova from Unstable Tentacle Fiends, player auras that also hit enemies,
-  Grasping Vines, Drowning Orbs, Marked Ground, Final Gasp rares and Bloodstained Sawblades; sizes estimated
-  ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
+- Nightmare maps apply their levelled hexes and present active map hexes as HUD buffs while in the map.
+- Some Nightmare-only mods apply ([maps](../docs/game/maps.md#nightmare-map-mechanics)).
+- Monster hits use the player's Marks ([maps](../docs/game/maps.md#monster-hit-modifiers)).
 - Labyrinth Hazards: pop-up totems with Temporal Chains, +50% damage taken and movement-skill damage auras; they
   revive after 6 s and give no rewards. The three shield variants protect nearby monsters while alive.
 - Nightmare maps support Searing Runes and Shaper-Touched rares. The Maven follower remains open.
@@ -382,6 +427,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   The Coward's Trial fights its floors as waves at the rooms' spawners: 6 a floor and one per extra-wave mod.
   A wave has 5 monsters and one more each wave, and a floor's last wave brings a rare Necromancer (our sizes).
   Oba's Cursed Trove fights its five rooms under Oba's timer, and its fifth room completes the map.
+  The rooms' planned monsters and essence monsters rise one level per room after the first (essence not checked live).
+  The treasure room's two Ornate boxes roll their mods at area level +5 (not checked live).
+  Strongbox contents and guards, and Tormented Spirits, keep area level (not checked live).
+  Doomed is removed after the fifth room completes the map, and the countdown is kept over a reload (`UniqueMapFloors`;
+  seen live over a same-map reload).
   Each floor's way on opens once it is clear (`UniqueMapFloors`).
   Oba's treasure room has its two rare Ornate and three unique strongboxes.
   `MapModExtras`: map ground patches, restless dead, boss experience, flask charges every 3 s, random ailment immunity.
@@ -400,6 +450,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Elder moves it and every party member to the next platform (late joiners and resurrects follow). Its death plays the
   Elder drain; the 66/33 thresholds are not in the client data. A module reload cleans the scene and retries it.
   Code: `ElderGuardianMaps.cs`, `ElderGuardianArena.cs`, `ElderGuardianShared.cs`.
+  The atlas "additional Watcher's Eye" chance adds one roll when The Elder himself dies (`KillRewards`), not in the
+  guardian arenas. Not checked with a real client.
 - The Shaper's Realm Nexus opens each return portal on a boss kill and the way to the Shaper after all four.
 - Valdo's Puzzle Box (Atlas module, `ValdoMaps`): right-click opens a foil, rare Valdo Map (tier 17, level 84) from
   world.db `valdo_box_outcomes` (poewiki's trade-observed outcomes, weighted by the reward's `unique_weights`), with
@@ -412,10 +464,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   animated weapon drops, Corrupting Tempest and Lethality are active. Other apparitions, Maven,
   the fatal timer, portal decay, solo mode, Void on
   death and league-completion requirements do not.
-- Voidborn Reliquary (Atlas module, `VoidbornReliquary`): the key's recipe opens `ClassicTreasury_Cosmic`, where a Relic
-  Vault (`ForgottenReliquaryCosmic`) drops one foil unique (item level 75) from world.db `voidborn_reliquary_outcomes`
-  (poewiki's trade-observed list, weighted by entries x `unique_weights`). Not checked live; the other reliquary keys'
-  vaults stay empty.
+- Reliquary vaults (Atlas module, `ReliquaryVaults`): the Voidborn and ten pinnacle boss keys open a Relic Vault
+  that drops one foil unique (the Ancient, Timeworn and Vaal vaults stay empty).
 - Divination Scarab of Pilfering: default bosses steal cards, gain per card, heal, and return them stacked and doubled.
 - Named scarabs: Multitude adds Atlas packs and Evolution promotes normal packs during map population.
   Adversaries' paired rares, Domination/Cloister, Ambush, Essence and Terrors use retained population.
@@ -427,7 +477,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   Terrors' boss kit skills inherit map damage, speed, projectile and area modifiers alongside their default attacks.
   Bestiary, Betrayal and Incursion reuse the shared terrain reachability check for encounter sites.
   Bestiary captures and species persist per account and league; itemising a beast is free and restored orbs
-  record species; mission identities and claims survive module reload, and Einhar
+  record species; Bestiary zones push progress (`S→C 0x0220`) on entry and the first map capture pushes the prior
+  `S→C 0x021b` list before appending the new beast(s) (entry `0x0220` and capture `0x021b` verified live);
+  mission identities and claims survive
+  module reload, and Einhar
   missions drive the native HUD tracker (`S→C 0x015f` `NonQuestTrackerRecord`, entry and capture count verified live).
   Mission beasts cannot die: their life stops at 1, they are held, and 1.8 s later the capture, harpoon and loot come
   together; the beast is removed 6.8 s after the net (official capture). The netted beast carries the trapped, captured
@@ -441,8 +494,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Client checks cover Farric Hellion fire spray, the Farric Ursa ambush and Saqawine Retch corpse consumption.
   In Craiceann's Cove the boss burrows between path markers, emerges, roars and summons up to six
   rewardless minions. The shared burrow state seals the Cove entrance until the boss surfaces.
-  The regular cave exit stays available. Killing the boss drains the pool and opens the shortcut
-  for the instance. The seal and drain timing are estimates.
+  The cave's way back stays available and its unpaired disabled gate stays hidden.
+  Killing the boss drains the pool for the instance.
+  The seal and drain timing are estimates.
   Selection weights, party capture chance, full-store replacement and Fumes placement retain local approximations
   ([encounter boundaries](../docs/game/league-encounters.md#bestiary-and-sulphite-scarab-boundaries)).
   Essence supports Vaal corruption, Adaptation transfers, low-life enrage, Decay, Toughness (damage-taken, not life),
@@ -460,8 +514,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   Explosive Crawlers and on-death insect, Desolation's poison flesh boulder and Remnant of Corruption's slow/physical
   aura and on-death Fleshmonsters.
   Adaptation enhances each essence's difficulty and ordinary loot; its extra coefficient uses local balance (#505).
+  A released monster left alive returns on re-entry with its essence spells and drops (not checked in the client).
   Not right yet: crystal/statue visuals (`rig.ao` state-1 shards).
 - Twist of Fate rerolls eligible map openings. Paths Not Taken and Plenty use the map's resolved card sources.
+- Strongbox, memory petal, vault pile and Beyond demon area cards are rolled from the same sources as monster kills'
+  cards, including a Scrying Orb's source map.
 - A monster's Massive Shrine aura now updates the life pool, retained maximum life and actor size for new
   observers. If a spirit has marked the monster, its saved stat update is refreshed too. Checked with two
   3.29.3d clients joining the same instance after possession and aura removal.
@@ -481,6 +538,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   Not yet: specialised Beyond boss spell kits and Ghorr's Debilitate on hit.
 
 - Memory Altars offer 28 weighted choices, including boss rewards and five Rose Petal effects on rare kills.
+  Each half of the altar shows its choice as text (checked live on 0.10.0-beta).
 - Ventor's Strongbox shows its price and reopens. The owner's Divine Orb disables paid opens in this instance.
   Live 3.29.3d checks covered re-entry after payment, a rejected payment, the fifth reward and a repeat click.
   Only the owner can use Lockpick. This free attempt spends all remaining opens, even on failure
@@ -492,9 +550,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   (full-stack conversion and full-orb upgrades), all four Harbinger scarabs, and composed Atlas/Idol map stats.
   Under a Massive Shrine the encounter still uses 10,000 points. One wave death left 9,802 points,
   displayed as 15,684 of 16,000 life and restored to 9,802 of 10,000 when the aura ended on 3.29.3d.
-  Not yet: the sky beam, flameblast and upheaval land once instead of as their trigger cascade, the ball lightning
-  hits once instead of zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece
-  assembly.
+  Not yet: the flameblast lands once instead of as its trigger cascade, the ball lightning hits once instead of
+  zapping as it flies, The Beachhead unique map portal encounter and Harbinger unique piece assembly.
 
 - Map owners can collect and deploy a [buried Sentinel](../docs/game/league-encounters.md#buried-sentinels).
 - Expedition in maps, Acts 6-10 and Logbooks supports explosive placement/undo (`0x02ca` `0x02`), detonation,
@@ -507,6 +564,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   and Dannig (discounted exchanges `0x0173`) persist stock across restarts and refresh via `0x0171`
   ([protocol](../docs/protocol/21-hideouts.md#expedition-logbooks-explosives-and-vendors-3293cd)).
   Map and Act 6 Coast encounters are client-verified; Logbook, subarea, boss and vendor flows need live checks.
+  Extreme Archaeology's +200% radius and +100% placement range are folded into the composed area stats that the
+  placement preview reads; `ExpeditionEncounter.MakePlan` does not add them a second time (preview retest pending).
+  Retail encounter choreography updates cover detonator/warning light state machines, progressive fuse burn-out,
+  immediate explosive destroy, persistent radius-scorched poles, staggered buried monster emergence, leader combat,
+  in-place chests, wake-zone scenery, completed-area replay, and tutorial flag/voice parity.
 - [Incursion](../docs/game/league-encounters.md) architects carry upgrade or replacement minimap icons.
 - [Alva and Chronicles](../docs/game/league-encounters.md) on 3.29.3d. Two clients completed 12 incursions across
   four tier 16 maps, including a guest opening a passage, owner disconnect and retry, and a Timelines Chronicle.
@@ -535,6 +597,10 @@ Part of [Status](../Status.md); what to build next in this area is in
   A failed board save lets the same area retry its division credit. An offline rollback test verified one credit.
   After Act 9 Highgate, Jun opens raids at the division’s earned level from a hideout or a completed map mission.
   Leaders in level 78+ safehouses can drop a Syndicate Medallion and a veiled division unique.
+  Leader and Mastermind uniques use the shared veiled slot helper; veiled rares drop in Acts 9–10 and maps.
+  Waiting divisions activate on player arrival; field Jun wakes in range and resolved Jun moves between divisions.
+  Board portraits reveal per division without repeating prison turns, and Research spawns an exit portal beside Jun.
+  Riker's rank three Transportation chest can add Cloak of Tawm'r Isley (not checked live).
   Research supports Cadiro deals. Rank-specific benches offer socket, card and talisman crafts.
   Fifteen Standard and ten Ruthless rewards use timed crafting supplies.
   Riker's Fortification stash lets the owner take one item.
@@ -562,18 +628,21 @@ Part of [Status](../Status.md); what to build next in this area is in
   seeds; Corpse-Grown (Faridun) seeds replace Tier 3 seeds wherever `map_harvest_%_chance_for_faridun_seed` is granted.
   Harvest monsters use staged attacks, including Namharim's traps and ambushes and Janaar's dash and screech.
   Tier 4 bosses in the Overgrown Grove also drop Crystallised Rancour (80% ESTIMATED; not checked in the client).
-  Tier 4 bosses drop the Sacred Blossom, which opens `HarvestLeagueBoss`: the soul tree starts Oshabi's four colour
-  phases (Sacred first) and their adds, the Root Wall cage held by the walls' bodies (sent unblocked); her death sets
+  Tier 4 bosses drop the Sacred Blossom, which opens `HarvestLeagueBoss`: the soul tree starts Oshabi's five colour
+  phases (Orange -> Blue -> Green -> Red -> Orange at 80/60/40/20% life) and their adds, the Root Wall cage held by
+  the walls' bodies (sent unblocked); her death sets
   `HarvestOshabiDefeated`, opens the Groveseed Altar (Oshabi Bloodline) and drops her world.db rewards. The 3.13 Heart of the Grove, which rarely puts her in a map's grove, is the mod `harvestheartofthegrove` in LocalExile-Mods.
   Live 2026-11-18 (tier 16 Cage): the gate labelled "The Sacred Grove" leads in and back; the grove needs the client's
   HarvestRules ruleset (listed in 0x1d), without which an Extractor crashes the client once targetable; a Collector shows its
   seed list, one click hatched 23 Vivid monsters and withered the pair, and their lifeforce reached the Horticrafting
   Station. The Sacred Blossom fight records Oshabi's Atlas node once per account and league.
-  Oshabi's fight ran in the client from the soul tree to the altar (four colours, adds, rewards, Bloodline
+  Oshabi's fight ran in the client from the soul tree to the altar (five colour phases, adds, rewards, Bloodline
   selector). Not compared with a retail capture: Oshabi's state sequence (soul tree progression, interactable, emerge, energy and colour stages, death; her emerge,
   travelling and repeat_fight states).
 
 - Legion (partial): the Timeless Monolith with its timer, two armies in stasis, break-out on damage, release wave and war chests;
+  broken-out stasis shells are inert (hidden bar/target stats, server-side exclusion; re-armed via a coalesced
+  per-monolith queue on Eternal Conflict, with widened formation spacing and spatially indexed chest breakouts);
   rewards (symbols, rolled drops, splinters, Astrolabe/Ruthless scaling), the scarabs and the Atlas passives.
   The Domain of Timeless Conflict
   follows 3.29: ghosts, revival waves in the control zone, the 100-crystal tracker, the generals' lines and recipe portals. The army
@@ -597,9 +666,25 @@ Part of [Status](../Status.md); what to build next in this area is in
   layout is given one when put in the map device or when its window opens,
   Cassia (`NpcUsesLeagueFlags`, completion-gated anointing), anointing (`0x007b` `0x28`/`0x00f4`/`0x026b`), Oil
   Extractor, and spores (live-verified on 3.29.3d for Blighted/Blight-ravaged maps, regular map + Scarab, towers, waves,
-  chests, Cassia anointing, and Oil Extractor; HUD live check pending).
-  Towers deal their skills' damage at the area level and resolve lane counters, timed control and shocked ground;
-  Cassia's Pride distinguishes damage sources.
+  chests, Cassia anointing, and Oil Extractor; HUD live check pending). Lane-end portals and pathway beams show the
+  spawn points and trajectories on the minimap (seen in the client on 3.29.3d); at least one lane shows at the start,
+  the farthest one in the long chain layouts, and delayed lanes bring their portal, pathway and foundations with them;
+  foundations stand beside the lanes at uneven gaps, two for a lane of its own and fewer per lane where lanes
+  join (design choice). Lanes wind and side lanes are short; a Blighted map's lanes cross, are 200 cells or longer but
+  where walls cut them short, and keep with their 60 foundations around the pump (shapes and distances ESTIMATED from
+  footage). Foundations and towers go after the defence, Templar Ingenuity's tower chests stay.
+  A lane's reward chests appear at its portal as soon as it is beaten and stay after a defeat. Their type decides
+  what they hold (weights ESTIMATED), and the Blighted map uniques drop from the pump. A Blighted map's lanes send
+  monsters for the whole timer, and scarabs are refused beside it.
+  Opening one reward chest opens nearby Blight chests within 1.5 m (3.27 change).
+  Towers deal their skills' damage at the area level, show their attacks, and resolve lane counters, timed control
+  and shocked ground. Cassia's Pride distinguishes damage sources.
+  Once the defence ends, foundations and towers offer no more build or upgrade menu.
+  Cast speed only shortens a cast: on the Glacial Cage, Stone Gaze, Freezebolt and minion Towers (client cooldowns)
+  it touches only the cast-time floor; it shortens Lightning Storm's cast, not its cooldown, and leaves alone the
+  Chilling and Seismic Towers (the server's own intervals). In the client (3.29.3d)
+  Scout and Sentinel Towers kept their pace beside an Empowering Tower; the other towers and the anoints were not
+  compared there.
   Docs: [Blight](../docs/game/blight.md).
 
 - Simulacrum: five arenas and a 15-wave controller; opening and the wave-start prompt checked in the client.
@@ -642,9 +727,12 @@ Part of [Status](../Status.md); what to build next in this area is in
   short of the button, and its model's own portal places or ring radius; the Puzzle Cube is refused.
   Hideout objects whose type has shared timers (the Djinn map devices, the Arcane and Kalguuran crafting benches) are
   sent with them, so placing one no longer ends the client with "Buffer Underflow" (#2031, live 2026-12-08).
-  `/save_hideout` (command 50), music box persistence (`0x255`, saved and reported in `/save_hideout`; no re-entry replay packet),
-  league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting Ctrl + click (`0xf9`),
-  and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live client checks pending).
+  `/save_hideout` (command 50), league-scoped Item Display Case (`0x7b` `0x49`, `0x67`, `0x68`), Horticrafting
+  Ctrl + click (`0xf9`), and `RecipeUnlockDisplay` area unlock flags are implemented (offline verified; live
+  client checks pending).
+  Hideout music box (`0x255`, saved and reported in `/save_hideout`, broadcast and replayed via `S→C 0x019e`
+  `map_music_override`) is live client verified for track selection, default reset, and re-entry playback (visitor,
+  guild hideout, and layout-import music checks pending).
   The dev `/statue` command places a saved stone Monster Statue of a chosen MonsterVarieties row (live client verified:
   no life bar or name, idle animation, survives leaving and re-entering).
   See [21](../docs/protocol/21-hideouts.md), Monster Statue and Moving installed furniture and NPCs.
@@ -734,7 +822,11 @@ Part of [Status](../Status.md); what to build next in this area is in
   entry capsule, the Bathysphere's staged descent, extraction to the deck's CollectionChest, Dredge) are in
   `Modules/Core/Content/Deepwater`, with its guesses marked G there ([03](../docs/protocol/03-area-and-world.md) §8,
   [12](../docs/protocol/12-quests.md) §5).
+  Hazardous Depths' sea mines explode and barnacles bite (`DeepwaterTraps.cs`). In the client a mine's hit lowered
+  the stepper's energy shield (life not read); earlier, one mine of four took no life, cause unknown.
   In co-op, a lantern dropped in darkness moves near a light when possible. Chat explains how to take control.
+  Blessings of the Deep from the five Offerings and the Altar of the Deep
+  ([league encounters](../docs/game/league-encounters.md)).
   Verified live (3.29.3d, 2026-11-19): a Chart's six lanterns, its collapse and ride up, a Voyage's Bathysphere called
   from a capsule and its three-stage descent, the haul on the deck and in the inventory on The Sovereign after a relog,
   the corpses without a GEAL error.
@@ -757,6 +849,9 @@ Part of [Status](../Status.md); what to build next in this area is in
   Planned Voyage essence monoliths keep cell effects, wisp stats and Pantheon touch; Treasure Anchor and monster
   currency drops share the Stacked Deck conversion (not checked live).
   Treasure Clams can drop Rotmother's Mutiny alongside their gold, using an estimated container roll.
+  Unspeakable Flesh drops a Ukatoa's Ducat (`DeepwaterLoot.cs`) and Consuming Phantasms burst
+  (`DeepwaterMonsters.cs`, `EssenceDeathEffects.cs`). Seen live: the drop and the burst. Not checked live: a
+  phantasm's chase, an attack on one, its burst's damage, and that the room's rares drop no Ducat.
   Cursed Ducats (inventories 115/116, C→S `0x0115`, area stats on Charts and Voyages, all six drops including Velka's
   `Ducat of Tsoatha's Gift` and Valerie's reclaimable "TAKE ALL" offer via C→S `0x008b`) and Messages in a Bottle
   (`0x0058` → `Cursor1` + `0x7b` kind `0x6d`) work ([05](../docs/protocol/05-inventories-and-ui.md) §3).
@@ -783,6 +878,8 @@ Part of [Status](../Status.md); what to build next in this area is in
   Fairgraves' and Velka's lines play from their triggers, the lantern callouts as client Functions (S→C 0x285,
   [17](../docs/protocol/17-npcs.md)). `OpenCurrentVoyage` (`0x7b` `0x72`) is gated off `DeepwaterHub` (prevents client
   crash at `0x140d8a900`), and party broadcasts/owner-leave continuations use `SendToAreaMembers` / `LiveAreaPlayer`.
+  A change common to all goes to each member's own copy of an object (`DeepwaterLoot.SendAbout`; seen live with two
+  clients on the clone vats, its other callers not checked on screen).
   Upgrade pieces wait until Vesper is awake (league flag 1859), as he takes no turn-in before.
   Verified live (3.29.3d, 2026-11-30, one client, sound off): the hub, a Chart and a Voyage, the three encounters,
   Fairgraves and Kishara's Rest; not seen: Cressie's pool leap, the party cases, Fairgraves' waves 2–3, "Keep
@@ -810,7 +907,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     Fumes adds mine guards and a native enrage visual with +50% item quantity on affected monsters; its radius,
     guard placement and exact official combat tuning remain server approximations.
     Entry sends a full snapshot without a zero-gain event; chart opening refreshes its gauge with 0x226.
-    Two unchanged-value updates settle the paused chart and invalidate its label position; the number follows the fill edge.
+    Two updates for an unchanged saved balance settle the paused chart; its number follows the fill edge.
     A third update suppresses the native invalidation. Both the fill and label were verified without client changes.
   - The native HUD gauge is permanent in mine areas (type 27). Niko maps now keep its transient display visible
     with resource refreshes at the real saved balance, without gain popups. Native checks confirmed visibility
@@ -821,6 +918,7 @@ Part of [Status](../Status.md); what to build next in this area is in
     While parked it uses the native DelveMapViewer interaction type with the Crawler model and robot map icon,
     highlights on hover and opens the chart on a real mouse click. Moving carts use DelveRobot with native turning
     wheels; separate stationary chart pads carry the circular start/destination markers and original floor model.
+    The mine entrance and opened pads remain usable on return trips, including after a reload.
     Repeated creation is idempotent; client/server blockers follow relocation and chart use checks walk-up range.
     Hub wheel meshes and the powered torch use the original body bones; explicit looping idle runs the engine.
     The user confirmed the engine animation after restarting the client.
@@ -848,7 +946,8 @@ Part of [Status](../Status.md); what to build next in this area is in
     Tunnel stragglers do not block completion; the next direction requires a new selection.
     Death, leaving or module reload discards the unfinished trip, retains spent sulphite and restores the saved point.
     The Crawler follows authored rails, waits at 70 cells (resumes below 60), and speeds up along the rails when led.
-    Departure uses the visible native circle boundary, with no travel debit while waiting.
+    Departure uses a `DelveRobotTrigger` ~30 cells ahead (enter within 10); in-place trips start immediately.
+    Visit Encampment (0x017d) and route (0x0241) run off OnClientMessages; IS_NODE and PlayableSeed keep re-entry valid.
     Completion keeps a permanent endpoint light and plays the native checkpoint activation animation with its success sound.
     The Crawler's own forward axis leads each rail segment; rounded cells do not change its heading, and only clear
     sleeve connections are smoothed; each generated route stays on player-walkable cells. Lamps cover the exact start and finish.

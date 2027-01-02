@@ -4,38 +4,6 @@ using GameServer.Core;
 
 sealed partial class VendorRecipes
 {
-    // A gem's element: SkillGems.GemVariants → GemEffects.GemTags → GemTags.Id (fire, cold, lightning, chaos, physical).
-    // Every skill gem's base type carries only ["default", "gem"] (item_types.tags), so the element cannot come from the type.
-    static object? gemTagRevision;
-    static Dictionary<int, string[][]> gemVariantTags = [];
-    static readonly object gemTagGate = new();
-
-    /// <summary>Whether this gem item's variant carries a GemTags tag (its element, "fire" …), by the gem's own variant.</summary>
-    static bool GemHasTag(ItemCatalog.BaseType type, int variant, string tag)
-    {
-        lock (gemTagGate)
-        {
-            if (!Equals(gemTagRevision, ClientTables.CacheKey))
-            {
-                var next = new Dictionary<int, string[][]>();
-                if (ClientTables.Has("SkillGems") && ClientTables.Has("GemEffects") && ClientTables.Has("GemTags"))
-                {
-                    string[] ids = [.. ClientTables.Table("GemTags").Select(r => r.Text("Id") ?? "")];
-                    var effects = ClientTables.Table("GemEffects");
-                    foreach (var gem in ClientTables.Table("SkillGems"))
-                        if (gem.IntOrNull("BaseItemTypesKey") is int baseRow && baseRow >= 0)
-                            next.TryAdd(baseRow, [.. gem.Ints("GemVariants").Select(v => v >= 0 && v < effects.Count
-                                ? effects[v].Ints("GemTags").Where(t => t >= 0 && t < ids.Length).Select(t => ids[t]).ToArray()
-                                : Array.Empty<string>())]);
-                }
-                gemVariantTags = next; gemTagRevision = ClientTables.CacheKey;
-            }
-        }
-        // The variant the client uses: an index outside the list is the normal gem (ItemCatalog.GemType.Variant).
-        return gemVariantTags.TryGetValue(type.Row, out var variants) && variants.Length > 0
-            && variants[variant > 0 && variant < variants.Length ? variant : 0].Contains(tag, StringComparer.Ordinal);
-    }
-
     void CraftEquipment(List<Ingredient> pool, List<Item> rewards, List<string> recipes, Random rng,
         Func<string, int, bool> has, Func<string, int, bool> spend)
     {

@@ -48,7 +48,7 @@ public static partial class MapBeyond
 
     sealed class InstanceBossBuffStore
     {
-        public readonly Dictionary<string, List<int>> ByCharacter = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, List<int>> ByCharacter = new(Saves.SaveNames);
     }
 
     sealed class BossBuffState
@@ -226,6 +226,9 @@ public static partial class MapBeyond
         var rng = Random.Shared;
         int level = Math.Clamp(drop.Monster.Level, 1, 100);
         bool isBoss = BeyondCatalog.ByBossVariety(drop.Monster.VarietyId) is not null;
+        // The Volatile Vaal Orb is a Sanctum deferred reward and otherwise only drops from Beyond
+        // bosses spawned in a Mirage (recreated area); ordinary Beyond monsters and bosses exclude it.
+        bool allowVolatile = isBoss && IsRecreatedArea(player);
 
         // Legacy / Idol Beyond quantity modifiers.
         if (AreaStat(player, Stat.MapBeyondMonsterItemQuantityPlusPct) is int monsterQty and not 0)
@@ -242,9 +245,12 @@ public static partial class MapBeyond
         var beyondDrops = DropsFor(player);
         string? PickBeyondTainted()
         {
-            if (beyondDrops.RewardPoolDrop("beyond_tainted_currency", level, rng) is { } pooled) return pooled.Type.Id;
+            Func<ItemCatalog.BaseType, bool>? accepts = allowVolatile
+                ? null
+                : static bt => bt.Id != VaalCorruption.VolatileOrb;
+            if (beyondDrops.RewardPoolDrop("beyond_tainted_currency", level, rng, accepts) is { } pooled) return pooled.Type.Id;
             LootConstants.RewardPool("beyond_tainted_currency"); // logs [drops] once when the pool is missing, then the code fallback
-            return BeyondCatalog.PickTainted(items, level, rng);
+            return BeyondCatalog.PickTainted(items, level, rng, allowVolatile);
         }
         if (isBoss)
         {
@@ -284,8 +290,11 @@ public static partial class MapBeyond
             double baseCard = isBoss ? 35.0 : drop.Monster.Rarity switch { MonsterRarity.Rare => 12.0, MonsterRarity.Magic => 6.0, _ => 3.0 };
             var mapRun = MapRunOf(player);
             if (rng.NextDouble() * 100.0 < baseCard * cardPct / 100.0 * dropPenalty
-                && DropsFor(player).Card(rng, level, mapRun?.Area.DivinationCardArea ?? player.Layout.Id, mapRun?.Area.Tier ?? 0,
-                    factors: null, context: null, secondaryArea: mapRun?.Area.SecondaryDivinationCardArea) is { } card)
+                && DropsFor(player).Card(rng, level,
+                    AtlasKeystoneMechanics.ResolveDivinationCardArea(player, mapRun, MapModsOf(player), rng),
+                    mapRun?.Area.Tier ?? 0,
+                    factors: null, context: drop.Context ?? new DropContext(AreaId: player.Layout.Id),
+                    secondaryArea: mapRun?.Area.SecondaryDivinationCardArea) is { } card)
                 drop.Made.Add(card.Item);
         }
         else if (faction == 1 && AreaStat(player, Stat.MapBeyondUniqueItemQuantityPlusPctFinalFromFleshFaction) is int uniquePct and > 0)

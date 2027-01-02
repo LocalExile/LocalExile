@@ -15,7 +15,7 @@ public static partial class Game
         return raw with
         {
             AreaRadius = SkillArea.Radius(UpheavalBase, stats.GetValueOrDefault, spell: true),
-            Damage = raw.Damage.Convert(conversion).Round(),
+            Damage = MonsterModEffects.ConvertHit(raw.Damage, conversion).Round(),
         };
     }
 

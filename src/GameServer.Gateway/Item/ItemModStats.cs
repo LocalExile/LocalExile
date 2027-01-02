@@ -161,7 +161,7 @@ public static class ItemModStats
                         && (local || !sourceBound || handProjectile || !StatConditions.SourceLocalCondition(row.Stats[s].Name))) continue;
                     if (othersAura && !IsHelmetEnemyAuraDisplay(id)) continue;
                     string name = row.Stats[s].Name;
-                    var state = StatConditions.Of(name, subject);
+                    var state = StatConditions.Of(id, name, subject);
                     // Unknown source relationships retain the local view instead of leaking into a global one.
                     if (row.Stats[s].Local && !local && state is StatConditions.State.NotModelled) continue;
                     if (!StatConditions.Counts(state)) continue;
@@ -464,18 +464,20 @@ public static class ItemModStats
         }
         int all = Value(Stat.LocalAttributeRequirementsPlusPct);
         bool hasOverrides = Quantities.HasOverrides;
-        int Scale(int basis, uint flat, uint percent)
+        int Scale(int basis, uint flat, uint percent, int shared = 0)
         {
-            int flatVal = Value(flat), pctVal = Value(percent);
+            int flatVal = Value(flat) + shared, pctVal = Value(percent);
             int code = (int)Math.Clamp(Math.Floor((basis + (double)flatVal) * (100L + all + pctVal) / 100.0), 0, int.MaxValue);
             return !hasOverrides ? code
                 : (int)Math.Clamp(Quantities.OfDouble("item_attribute_requirement_scaled", code, s_itemAttributeRequirementScaledInputs,
                     [basis, flatVal, all, pctVal]), 0, int.MaxValue);
         }
         var (str, dex, intel) = items.Requirements(type);
-        return (Scale(str, Stat.LocalStrengthRequirementPlus, Stat.LocalStrengthRequirementPlusPct),
+        // Garb of the Ephemeral: one stat raises both, also on a base that needs no Strength.
+        int strengthAndIntelligence = Value(Stat.LocalStrengthAndIntelligenceRequirementPlus);
+        return (Scale(str, Stat.LocalStrengthRequirementPlus, Stat.LocalStrengthRequirementPlusPct, strengthAndIntelligence),
             Scale(dex, Stat.LocalDexterityRequirementPlus, Stat.LocalDexterityRequirementPlusPct),
-            Scale(intel, Stat.LocalIntelligenceRequirementPlus, Stat.LocalIntelligenceRequirementPlusPct));
+            Scale(intel, Stat.LocalIntelligenceRequirementPlus, Stat.LocalIntelligenceRequirementPlusPct, strengthAndIntelligence));
     }
 
     /// <summary>A worn item with what it needs: strength, dexterity, intelligence and character level.</summary>
@@ -488,7 +490,7 @@ public static class ItemModStats
     public static Worn ApplyBaseRequirementOverrides(Worn worn, ModCatalog mods)
     {
         if (worn.BaseRequirementsApplied) return worn;
-        var local = Local(worn.Item, mods);
+        var local = LocalCached(worn.Item, mods);
         bool waived = local.GetValueOrDefault(Stat.LocalNoAttributeRequirements) != 0
             || local.GetValueOrDefault(Stat.LocalUniqueTabulaRasaNoRequirementOrEnergyShield) != 0;
         return worn with { Strength = waived ? 0 : worn.Strength, Dexterity = waived ? 0 : worn.Dexterity,
@@ -587,7 +589,7 @@ public static class ItemModStats
     public static int LevelRequirement(Item item, int dropLevel, ModCatalog mods)
     {
         if (item.RequiredLevel is int recorded) return recorded;
-        var local = Sum([item], mods, local: true);
+        var local = LocalCached(item, mods);
         if (local.GetValueOrDefault(Stat.LocalLevelRequirementOverride) is int over and not 0) return Math.Max(0, over);
         int required = BaseLevelRequirement(item, dropLevel);
         bool hasOverrides = Quantities.HasOverrides;

@@ -308,21 +308,26 @@ public static partial class Game
         bool taunted = false;
         double distance = bestOtherDistance;
         AllyTarget? target = null;
-        if (current != null && CompanionAliveInArea(player, current) && MonsterAttackCanReach(current.Monster, attack)
+        if (current != null && CompanionAliveInArea(player, current)
             && !current.Monster.Invulnerable && current.Monster.Effects[Stat.BaseCannotBeDamaged] == 0)
         {
             double d = Dist(here, current.Monster.Walk.Position(now));
             bool forced = IsTauntedByPlayerCompanion(player, enemy, now);
-            if (d <= enemy.AggroRange && (forced || !otherTaunted && d < distance))
+            if (d <= enemy.AggroRange && (forced || !otherTaunted && d < distance)
+                && EnemyCanReachAlly(player, id, enemy, current.Monster, d, now))
             {
                 taunted = forced;
                 distance = d;
                 target = new(current.EntityId, current.Monster, current, null);
             }
         }
-        if (!taunted && !otherTaunted && ClosestObservedAlly(player, enemy, here, now, ref distance) is { } observed)
+        if (!taunted && !otherTaunted
+            && ClosestObservedAlly(player, id, enemy, here, now, ref distance) is { } observed)
             target = observed;
         if (target is not { } comp) return false;
+        if (!TryChooseAllyAttackLocked(player, id, enemy, comp.Monster, distance, now, lowLifeSuicide: false,
+            out attack))
+            return false;
         var to = comp.Monster.Walk.Position(now);
         double reach = attack.Range + LivingCollision.Size(comp.Monster);
         if (distance > reach)
@@ -330,10 +335,18 @@ public static partial class Game
             if (MonsterImmobile(enemy)) return false;
             double factor = distance > 0 ? Math.Max(1, attack.Range - 1) / distance : 0;
             var aim = ((int)Math.Round(to.X + (here.X - to.X) * factor), (int)Math.Round(to.Y + (here.Y - to.Y) * factor));
-            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt) return true;
+            if (enemy.LastTarget is { } old && (Dist(old, to) < 5 || Dist(old, aim) < 5) && now < enemy.Walk.ArrivesAt)
+            {
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
             // Back off when a previous chase onto this target ended short/blocked instead of spamming moves at 30 Hz.
             if (now >= enemy.Walk.ArrivesAt && now < enemy.NextChaseRetryAt)
-                return taunted;
+            {
+                if (!taunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
+            }
             if (player.Connection.LockstepClient)
             {
                 if (!LockstepTakesMove(here, aim)) aim = to;
@@ -343,10 +356,13 @@ public static partial class Game
                     // otherwise back off cleanly rather than stalling forever.
                     if (distance <= reach + 2) goto SwingAtCompanion;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                    return taunted;
+                    if (!taunted) return false;
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
+                    return true;
                 }
                 if (InAreaFrame(player))
                 {
+                    CommitAllyOrderLocked(player, enemy, here, now, attack);
                     int gen = ++enemy.ActionGeneration;
                     enemy.LastTarget = to;
                     enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
@@ -360,21 +376,41 @@ public static partial class Game
             if (enemy.Walk.Destination == here)
             {
                 enemy.NextChaseRetryAt = now + MonsterAiCadence.RetrySeconds;
-                return taunted;
+                if (!taunted) return false;
+                CommitAllyOrderLocked(player, enemy, here, now, attack);
+                return true;
             }
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
             player.Minions.OutputQueue.Add(new(InstanceProtocol.ActionStarted(id, here.X, here.Y, aim.Item1, aim.Item2,
                 0x2909, NextMonsterMoveSequence(player, enemy), player.MonsterOrderFlags), null, id, enemy, Action: generation, WorldId: id));
             return true;
         }
     SwingAtCompanion:
+        if (enemy.Kit.Count > 0 && !BossKits.Ready(enemy, attack, AllyOrderReadyAt(player, now)))
+        {
+            if (!taunted) return false;
+            CommitAllyOrderLocked(player, enemy, here, now, attack);
+            return true;
+        }
+        CommitAllyOrderLocked(player, enemy, here, now, attack);
         int action = ++enemy.ActionGeneration;
-        // A transient NPC can disappear with the ordering connection before the
-        // client sees the swing. Leave no infinite hold for the next connection.
-        enemy.BusyUntil = comp.Companion != null ? double.PositiveInfinity : now + attack.Seconds;
         enemy.LastTarget = null;
-        CompanionIncomingList(player).Add(new(id, enemy, comp, attack, action));
+        var incoming = new CompanionIncomingHit(id, enemy, comp, attack, action);
+        CompanionIncomingList(player).Add(incoming);
+        // A transient NPC can disappear with the ordering connection before the
+        // client sees the swing. Its hold is the attack's own time, not the hit's.
+        if (comp.Companion is null) enemy.BusyUntil = now + MonsterBuffedSkillSeconds(enemy, attack, attack.Seconds);
+        else HoldForCompanionSwing(player, incoming);
         player.Minions.OutputQueue.Add(new([], null, id, enemy, PlayerMinions.OutputKind.GolemIncoming, Action: action));
         return true;
+    }
+
+    static void HoldForCompanionSwing(Player player, CompanionIncomingHit hit)
+    {
+        var area = player.Area;
+        SetUnshownSwing(hit.Monster, () => !hit.Started
+            && UnshownSwingStands(player, area, hit.Enemy, hit.Monster, hit.Generation)
+            && CompanionIncomingList(player).Contains(hit) && hit.Target.Current(player));
     }
 
     internal static byte[]? CompanionIncomingPresentation(Player player, PlayerMinions.Output output)
@@ -386,13 +422,22 @@ public static partial class Game
             return null;
         double now = LockstepOrderStart(player, AreaTime(player));
         if (!MonsterSummonMayAct(player, hit.Monster, now)) return null;
+        if (hit.Monster.Kit.Count > 0 && !BossKits.Ready(hit.Monster, hit.Attack, now))
+        {
+            // Only a swing at a transient NPC wrote a deadline; a companion's swing wrote none to give up.
+            if (hit.Target.Companion is null && double.IsFinite(hit.Monster.BusyUntil)) hit.Monster.BusyUntil = now;
+            hit.Monster.ActionGeneration++;
+            return null;
+        }
         var from = hit.Monster.Walk.Position(now);
         var to = hit.Target.Monster.Walk.Position(now);
         hit.Started = true;
         hit.Sequence = hit.Monster.NextSequence();
-        hit.ContactAt = now + hit.Attack.Seconds * (hit.Attack.Release?.Fraction ?? 0.5);
-        hit.Monster.BusyUntil = now + hit.Attack.Seconds;
+        double seconds = MonsterBuffedSkillSeconds(hit.Monster, hit.Attack, hit.Attack.Seconds);
+        hit.ContactAt = now + seconds * (hit.Attack.Release?.Fraction ?? 0.5);
+        hit.Monster.BusyUntil = now + seconds;
         hit.Monster.Walk.Order(from.X, from.Y, now);
+        if (hit.Monster.Kit.Count > 0) BossKits.Consume(hit.Monster, hit.Attack, now);
         return InstanceProtocol.ActionStartedNow(hit.Enemy, from.X, from.Y, to.X, to.Y, hit.Attack.SkillId,
             hit.Sequence, player.MonsterOrderFlags, hit.Target.EntityId);
     }
@@ -409,7 +454,9 @@ public static partial class Game
                 || !MonsterSummonMayAct(player, hit.Monster, now))
             {
                 list.RemoveAt(i);
-                if (hit.Monster.ActionGeneration == hit.Generation && double.IsPositiveInfinity(hit.Monster.BusyUntil))
+                // A swing at a transient NPC dropped before it was shown gives up its deadline; a scripted hold stays.
+                if (hit.Target.Companion is null && !hit.Started && hit.Monster.ActionGeneration == hit.Generation
+                    && double.IsFinite(hit.Monster.BusyUntil))
                     hit.Monster.BusyUntil = now;
                 continue;
             }
@@ -425,19 +472,25 @@ public static partial class Game
             if (Dist(hit.Monster.Walk.Position(now), hit.Target.Monster.Walk.Position(now))
                 > attack.Range + LivingCollision.Size(hit.Target.Monster) + 2)
                 continue;
-            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, attack, hit.Target.Monster.Walk.Position(now), now)) continue;
+            if (ReleaseStormOrbAtAlly(player, hit.Enemy, hit.Monster, hit.Target.Monster, attack,
+                hit.Target.Monster.Walk.Position(now), now)) continue;
+            var splash = MonsterSplashStrike(player, hit.Enemy, hit.Monster, attack,
+                hit.Target.Monster.Walk.Position(now),
+                hit.Target.EntityId, hit.Sequence);
             if (hit.Target.Companion is { } companion)
             {
                 bool landed = CompanionTakeEnemyHitLocked(player, companion, hit.Enemy, hit.Monster, attack, now,
-                    sequence: hit.Sequence);
+                    sequence: hit.Sequence, onBlocked: splash is null ? null : splash.MarkBlocked);
                 if (attack.Effect == MercenaryFireLightningStrike)
                     ReleaseMercenaryFireLightningStrike(player, hit.Enemy, hit.Monster, attack, companion.EntityId, hit.Target.Monster.Walk.Position(now), now, hit.Sequence, landed);
                 if (landed) GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+                if (landed && splash is { Blocked: false }) QueueMonsterMeleeSplash(player, splash);
             }
             else if (MonsterAttackCanReach(hit.Target.Monster, attack) && hit.Target.Observer!.TryGetTarget(out var ally))
             {
                 ally.Hit(hit.Enemy, now);
                 GainStaticEnergy(player, hit.Enemy, hit.Monster, attack);
+                QueueMonsterMeleeSplash(player, splash);
             }
         }
     }
@@ -659,8 +712,23 @@ public static partial class Game
     /// mitigation/recoup/death to <see cref="ActiveCompanion.ApplyDamageLocked"/> when provided.</summary>
     internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
         SpawnedMonster source, MonsterAttack attack, double now, bool area = false, bool actorSource = true,
-        bool projectileContact = false, ushort sequence = MonsterActionSequence)
+        bool projectileContact = false, ushort sequence = MonsterActionSequence) =>
+        CompanionTakeEnemyHitLocked(player, comp, attacker, source, attack, now, area, actorSource, projectileContact,
+            sequence, out _, null);
+
+    // A caller that needs to know a blocked hit takes the callback as a required parameter.
+    internal static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
+        SpawnedMonster source, MonsterAttack attack, double now, Action? onBlocked, bool area = false,
+        bool actorSource = true, bool projectileContact = false, ushort sequence = MonsterActionSequence) =>
+        CompanionTakeEnemyHitLocked(player, comp, attacker, source, attack, now, area, actorSource, projectileContact,
+            sequence, out _, onBlocked);
+
+    // hitRolled: the companion passed every refusal that comes before its avoidance and hit rolls.
+    static bool CompanionTakeEnemyHitLocked(Player player, ActiveCompanion comp, uint attacker,
+        SpawnedMonster source, MonsterAttack attack, double now, bool area, bool actorSource, bool projectileContact,
+        ushort sequence, out bool hitRolled, Action? onBlocked = null)
     {
+        hitRolled = false;
         if (!CompanionAliveInArea(player, comp) || comp.Monster.Invulnerable
             || !projectileContact && !MonsterAttackCanReach(comp.Monster, attack)
             || comp.Monster.Effects[Stat.BaseCannotBeDamaged] != 0
@@ -669,6 +737,7 @@ public static partial class Game
             return false;
         var m = comp.Monster;
         if (MercenaryChainHookContact(player, attacker, source, attack, m.Walk.Position(now), now)) return false;
+        hitRolled = true;
         var random = player.IncomingHitRandom;
         double armourAtImpact = CompanionArmourAt(comp, now, projectileContact);
         bool fullShield = comp.EnergyShieldFull?.Invoke() == true;
@@ -780,20 +849,23 @@ public static partial class Game
                 && m.Effects[Stat.ChillEnemyWhenHitDurationMs] is > 0 and var chillMs)
             {
                 int SourceStat(uint key) => m.Effects[key];
-                InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill, chillMs / 1000d, now,
-                    SourceStat, key => source.Effects[key], AilmentArea(SourceStat, _ => 0, spell: false), stated: 30),
+                InflictedLocked(player, source, source.Ailments.WithoutDamage(MonsterElementalAilments.Kind.Chill,
+                    chillMs / 1000d, now, SourceStat, key => source.Effects[key],
+                    AilmentArea(SourceStat, _ => 0, spell: false), stated: 30,
+                    default(MonsterElementalAilments.ShockRules), attachment: null, ownAilment: false),
                     countAsInflicted: true, ownAilment: false);
             }
             if (comp.IsPermanent && MinionMayTarget(source)
                 && ReferenceEquals(player.Area.Monsters.GetValueOrDefault(attacker), source)
                 && RandomRolls.Chance(m.Effects[Stat.ApplyCoveredInAshToAttackerWhenHitPct], 100, random))
             {
-                source.CoveredInAshUntil = Math.Max(source.CoveredInAshUntil, now + HitDebuffSeconds / source.RecipientDebuffRate);
+                CoverInAshLocked(source, now, now + HitDebuffSeconds / source.RecipientDebuffRate);
                 source.PresentationChanged?.Invoke();
             }
         }
         if (blocked)
         {
+            onBlocked?.Invoke();
             CompanionDefences.TryGetValue(comp, out var defence);
             var equipment = defence?.Equipment() ?? default;
             int evasionAtImpact = Get(Stat.EnergyShieldPctOfEvasionRatingGainedOnBlock) > 0 ? CompanionEvasionAt(comp, now) : 0;
@@ -864,12 +936,16 @@ public static partial class Game
             }
         }
         ApplyMercenaryStrikeContact(player, attacker, source, attack, comp.EntityId, m.Walk.Position(now), now, sequence);
+        int CriticalReduction() => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
+            ? MonsterEffectiveCharges(m, ChargeType.Power)
+            : m.Effects[stat]);
         var rolled = MonsterHitAgainstAlly(player, source, attack, m, hitChance, RollHitAgainstAlly(player, source, attack, m, random, now),
-            random, now, () => SelfCriticalReduction(stat => stat == Stat.CurrentPowerCharges
-                ? MonsterEffectiveCharges(m, ChargeType.Power)
-                : m.Effects[stat]), out bool critical)
+            random, now, CriticalReduction, out bool critical)
             .Scale(source.Ailments.ChillDamageDealtFactor(now) * SappedDamageFactor(source, now)
                 * SigilEnemyDamageFactor(player, source, now));
+        // Before the hit changes the charges it reads.
+        double criticalFactor = critical ? MonsterCriticalDamageFactor(source.Effects, CriticalReduction(),
+            EnemyAuraStatLocked(player, source, player.Walk.Position(now), now, Stat.BaseCriticalStrikeMultiplierPlus)) : 1;
         rolled = ApplyPlaguebringerEnemyDamageLocked(player, source, rolled, now);
         int fireConversion = ActorScale.Saturate((long)source.Ignites.ActivePhysicalConversion(now)
             + NearbyEnemyPhysToFireAuraLocked(player, source.Walk.Position(now), now));
@@ -879,7 +955,8 @@ public static partial class Game
         {
             var conversions = new Dictionary<uint, int>();
             AddAilmentConversions(conversions, fireConversion, coldConversion, lightningConversion);
-            rolled = rolled.Convert(DamageStats.Conversion(conversions, Stats, attack: true));
+            rolled = MonsterModEffects.ConvertHit(rolled,
+                DamageStats.Conversion(conversions, Stats, attack: true));
         }
         rolled = LimitMonsterHitTypes(rolled, attack, source.Effects);
         double suppressionFactor = 1;
@@ -910,7 +987,7 @@ public static partial class Game
         }
         double nonChaosTotal = 0, chaosTotal = 0;
         var mitigated = DamagePacket.Empty;
-        var shifted = PlayerDamageTaken.Avoid(PlayerDamageTaken.Shift(rolled, Get), Get, random, out _);
+        var shifted = PlayerDamageTaken.Avoid(PlayerDamageTaken.Shift(rolled, Get), Get, random, out var avoided);
         double finalFactor = spellHit ? DamageFactor(Get(Stat.RareMonsterModSpellDamageTakenPlusPctFinal)) : 1;
         if (Get(Stat.DamageTakenPlusPctIfNotHitRecentlyFinal) is int first and not 0
             && !(CompanionDefences.TryGetValue(comp, out var history)
@@ -1077,9 +1154,18 @@ public static partial class Game
         RecordIncoming(finalDamage > 0, suppressed, lifeDamage);
         // One charge event per accepted hit, even when the shield and life take separate portions.
         CompanionCharges.WhenHit(player, comp, effects, blocked, spellHit, critical, random, now, suppressed);
+        bool ailmentsRedirected = false;
+        if (!blocked && source.Hostile && !m.Dead && m.Life > 0
+            && AilmentBearerLocked(player, comp.EntityId, m.Walk.Position(now)) is { } bearer)
+        {
+            var landed = PlayerDamageTaken.Landed(rolled, Get, avoided);
+            RedirectHitAilmentsLocked(player, bearer, attacker, source, attack, landed, RedirectedIgniteBase(player, source,
+                attack, landed, criticalFactor, m.Walk.Position(now), now), critical, area, projectileContact);
+            ailmentsRedirected = true;
+        }
         if (!blocked && finalDamage > 0 && !m.Dead && m.Life > 0)
         {
-            bool blocksAilments = AllyBlocksElementalAilments(source, effects, suppressed, now);
+            bool blocksAilments = ailmentsRedirected || AllyBlocksElementalAilments(source, effects, suppressed, now);
             if (!blocksAilments)
                 AllyHitAilmentsLocked(player, comp.EntityId, m, source, attack, mitigated, critical, suppressedRecently, lowLifeBefore, now);
             if (!attack.Secondary)

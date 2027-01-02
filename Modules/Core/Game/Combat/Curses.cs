@@ -847,7 +847,7 @@ public static partial class Game
             // A boss can teleport before the movement phase updates the grid. Ordinary hexes use its current position.
             foreach (var monster in player.Area.Monsters.Values)
             {
-                if (monster.Dead || monster.Life == 0 || !monster.Hostile) continue;
+                if (monster.Dead || monster.Life == 0 || !monster.Hostile || monster.NonTargetable) continue;
                 var position = monster.Walk.Position(at);
                 foreach (var centre in centres)
                     if (Dist(position, centre) <= radius)
@@ -967,7 +967,7 @@ public static partial class Game
     {
         if (player.Area is not { } area) return;
         foreach (var (id, m) in area.Monsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
-        foreach (var (id, m) in area.DormantMonsters) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
+        foreach (var (id, m) in area.DormantRoster) RemovePlayerCursesOnMonsterLocked(player, id, m, allOwned);
     }
 
     // Only Profane Proxy Skitterbots (Reservations.Fighters) share the player's curse limit;

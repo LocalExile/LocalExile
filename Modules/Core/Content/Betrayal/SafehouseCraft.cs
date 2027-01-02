@@ -58,21 +58,58 @@ public sealed partial class BetrayalEncounter
         var craft = CraftFor(run.Plan.Member, ruthless);
         var timed = TimedFor(run.Plan.Member, ruthless, BenchType(player));
         if (craft == null && timed == null) return false;
-        player.BenchOpen = false;
-        player.ModuleWindow = CraftWindow + run.Cache;
+        var area = player.Area;
+        var instance = player.Instance;
+        bool StillInArea() => !player.Closed && !player.LeavingArea && player.PlayerLife > 0
+            && ReferenceEquals(player.Area, area) && ReferenceEquals(player.Instance, instance);
+        long closeGen = await CloseBenchStateOnSendGate(player);
+        if (!StillInArea() || !NoBenchOpenSince(player, closeGen)) return true;
+        string window = CraftWindow + run.Cache;
         var here = player.Walk.Position(AreaTime(player));
-        player.ModuleWindowAnchor = (player.ModuleWindow, here.X, here.Y);
-        await RefreshBenchBalance(player, clear: true);
-        if (timed != null)
+        lock (player.Npcs)
         {
-            if (!ruthless && timed.Spree != null && CraftInput(run.Plan.Member) is { } input)
-                await PlayerOf(player).Tell($"Place {input} in the crafting window.");
-            await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}");
+            if (!StillInArea() || !NoBenchOpenSince(player, closeGen)) return true;
+            player.ModuleWindow = window;
+            player.ModuleWindowAnchor = (window, here.X, here.Y);
+        }
+        void ClearWindow()
+        {
+            lock (player.Npcs)
+            {
+                if (!ReferenceEquals(player.ModuleWindow, window)) return;
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+            }
+        }
+        bool opened = false;
+        try
+        {
+            await RefreshBenchBalance(player, clear: true,
+                still: () => StillInArea() && NoBenchOpenSince(player, closeGen));
+            bool StillCurrent() => StillInArea() && NoBenchOpenSince(player, closeGen)
+                && ReferenceEquals(player.ModuleWindow, window);
+            if (!StillCurrent()) return true;
+            if (timed != null)
+            {
+                if (!ruthless && timed.Spree != null && CraftInput(run.Plan.Member) is { } input)
+                    await PlayerOf(player).Tell($"Place {input} in the crafting window.");
+                if (!StillCurrent()) return true;
+                await Send(player, timed.Window(run.Cache), $"0x007b timed {run.Plan.Member.Id} reward 0x{run.Cache:x}",
+                    still: StillCurrent);
+                opened = StillCurrent();
+                return true;
+            }
+            await Send(player,
+                InstanceWaypoints.OpenUi(0x23, run.Cache, PlayerInventories.InventoryId(CraftSlot), (uint)craft!.Row),
+                $"0x007b BetrayalSafehouseBYOCraftingWindow {craft.Row} object 0x{run.Cache:x}",
+                still: StillCurrent);
+            opened = StillCurrent();
             return true;
         }
-        await Send(player, InstanceWaypoints.OpenUi(0x23, run.Cache, PlayerInventories.InventoryId(CraftSlot), (uint)craft!.Row),
-            $"0x007b BetrayalSafehouseBYOCraftingWindow {craft.Row} object 0x{run.Cache:x}");
-        return true;
+        finally
+        {
+            if (!opened) ClearWindow();
+        }
     }
 
     internal static Item? Craft(ItemCatalog items, ItemDrops drops, Item item, Recipe craft, int level, Random rng)
@@ -86,15 +123,15 @@ public sealed partial class BetrayalEncounter
         if (craft.Action == "talisman")
         {
             if (item.Vestigial || type.Class != "Amulet" || item.Rarity == ItemRarity.Unique || item.Influences != ItemInfluence.None
-                || item.Sockets.Count != 0 || !type.CanBeCorrupted) return null;
-            var pool = items.All.Where(t => t.Supported && t.Id.StartsWith(
-                $"Metadata/Items/Amulets/Talismans/Talisman{craft.Rolls}_", StringComparison.Ordinal)).ToArray();
+                || item.Sockets.Count != 0) return null;
+            // The craft's tiers named the bases 3.29 replaced. The new ones have none, are not corrupted and cannot be anointed.
+            var pool = items.All.Where(t => t.Supported && t.DropLevel <= level && TalismanBases.Obtainable(t.Id)).ToArray();
             if (pool.Length == 0) return null;
             var basis = ItemCatalog.Create(pool[rng.Next(pool.Length)], random: rng);
             return item with
             {
-                TypeHash = basis.TypeHash, VisualIdentity = basis.VisualIdentity, Components = basis.Components, Corrupted = true,
-                Mods = [.. basis.Mods, .. item.Mods.Where(m => m.Section != ModSection.Implicit)],
+                TypeHash = basis.TypeHash, VisualIdentity = basis.VisualIdentity, Components = basis.Components,
+                Mods = [.. basis.Mods, .. item.Mods.Where(m => m.Section is not (ModSection.Implicit or ModSection.Enchant))],
             };
         }
         if (item.Sockets.Count == 0 || !type.Components.Contains("Sockets")) return null;

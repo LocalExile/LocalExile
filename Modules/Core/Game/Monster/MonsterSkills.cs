@@ -77,6 +77,17 @@ public static partial class MonsterSkills
 
     static bool IsDash(int effect) => Dashes.Contains(effect);
 
+    // Goatman: leave_ground at 233 ms and hit_ground at 866 ms of 1233 ms. Scale the selected clip
+    // to the admitted action duration. Without a takeoff cue, estimate one fifth of the action.
+    internal static (double Leave, double Land) LeapCues(SkillCatalog.MonsterClipContact? clip, double contact)
+    {
+        double land = clip is { LengthMs: > 0 } && clip.FirstEvent("hit_ground") is { Ms: > 0 } hit
+            ? Math.Min(1, (double)hit.Ms / clip.LengthMs) : contact;
+        double leave = clip is { LengthMs: > 0 } && clip.FirstEvent("leave_ground") is { Ms: >= 0 } start
+            ? (double)start.Ms / clip.LengthMs : .2;
+        return (leave < land ? leave : land / 3, land);
+    }
+
     /// <summary>The skill's own skill_travel_distance_+% at the monster's level (ExileQuickDodge's 20: its Dash goes 36
     /// cells, where the player's base Dash goes 30). StatsOf leaves skill_ stats out of a use's stats.</summary>
     static int TravelPct(Player player, int effect, byte level) =>
@@ -109,8 +120,10 @@ public static partial class MonsterSkills
             or MercenaryChargedDash or MercenarySmokeMine or MercenaryLightningWarpTrap or MercenaryElementalTornado) return null;
         if (Game.IsMonsterAegis(effect)) return MonsterSkillShape.Self;
         if (effect == 11461 || TemporaryExileAura(effect) || IsCastProximityShield(effect) || effect == BramblebackEnrage) return MonsterSkillShape.Self;
-        if (IsFleshrendRaise(effect) || IsMercenaryOffering(effect) || effect == MercenaryRaiseSpectre) return MonsterSkillShape.Corpse;
-        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield or MercenaryTempestShield)
+        if (IsFleshrendRaise(effect) || IsNonPlayerOffering(effect) || effect == MercenaryRaiseSpectre)
+            return MonsterSkillShape.Corpse;
+        if (AllyThornsRow(effect) != 0 || effect is IceElementalColdThorns or GrennTempestShield
+            or MercenaryTempestShield or Game.PerandusTempestShield or Game.MonsterTempestShield)
             return MonsterSkillShape.Self;
         if (effect is MercenaryMoltenShell or MercenaryWitheringStep) return MonsterSkillShape.Self;
         if (effect is MolluscIllusoryWarp or BlackguardTeleportStrike or MonsterSmokeMineEffect) return MonsterSkillShape.Travel;
@@ -159,15 +172,16 @@ public static partial class MonsterSkills
         if (effect is MercenaryTrarthusBladefall or MercenarySpiderAspect)
             return new(MonsterSkillShape.Self, 0, double.PositiveInfinity, GolemData.Skill(skills, effect, level).Stats);
         if (TargetDebuffOf(skills.EffectId(effect)) is { } targetDebuff) return targetDebuff;
+        if (effect == AtlasSpiderWebEffect) return SpiderWebUse(skills, effect, level);
         if (ShapeOf(skills, effect) is not { } shape) return null;
         // shortcut: use the ordinary self-buff duration until the server-side enrage duration is known.
         if (effect == BramblebackEnrage)
             return new(shape, BuffRows.GetValueOrDefault("harvest_hulk_enrage"), SelfSeconds, BramblebackRunning);
 
-        if (IsMercenaryOffering(effect))
+        if (IsNonPlayerOffering(effect))
         {
             var offeringStats = GolemData.Skill(skills, effect, level).Stats;
-            return new(shape, effect == MercenaryBoneOffering ? (ushort)296 : (ushort)295,
+            return new(shape, NonPlayerOfferingBuffRow(effect),
                 offeringStats.GetValueOrDefault(Stat.BaseSkillEffectDuration) / 1000d, offeringStats, OnCorpse: true,
                 Radius: SkillArea.Radius(OfferingBaseRadius, offeringStats.GetValueOrDefault, spell: true), Corpses: 5);
         }
@@ -254,7 +268,8 @@ public static partial class MonsterSkills
                 : MonsterCastShieldRadius;
             return new(shape, BuffRows.GetValueOrDefault("proximity_shield_aura"), seconds ?? SelfSeconds, stats, Radius: radius);
         }
-        if (effect == 6824) row = BuffRows.GetValueOrDefault("abberath_minion_buff");
+        // AddBuffToTarget of the Abberath goat shamans and of the Solaris casters: the same stats, the same buff.
+        if (effect is 6823 or 6824) row = BuffRows.GetValueOrDefault("abberath_minion_buff");
         if (shape == MonsterSkillShape.Self && row != 0 && BuffRows.GetValueOrDefault("immortal_call") == row)
         {
             stats[Stat.PhysicalImmunity] = 1;
@@ -267,13 +282,17 @@ public static partial class MonsterSkills
         if (MonsterMark(effect) is > 0 and var markRow) row = markRow;
         if (AllyThornsRow(effect) is > 0 and var thornsRow) row = thornsRow;
         if (effect == IceElementalColdThorns) row = ColdThornsBuffRow;
+        // Grenn's and the Perandus variant are the same ActiveSkill (tempest_shield); their family names do not say so.
+        if (effect is Game.GrennTempestShield or Game.PerandusTempestShield or Game.MonsterTempestShield)
+            row = AuraCatalog.BuffRow("TempestShield");
         if (effect is MercenaryArcticArmour or HailrakeArcticArmour or DrenchedArcticArmour) row = BuffRows.GetValueOrDefault("new_arctic_armour");
         return shape switch
         {
             MonsterSkillShape.Travel => new(shape, 0, seconds ?? 0, stats,
                 IsCyclone(effect) ? 0 : TravelMinRange),
             MonsterSkillShape.Curse => new(shape, row, seconds ?? CurseSeconds, stats),
-            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, 1), stats)
+            // The Burning Man's heal holds for its own 0.5 s: at 3000% a minute a one-second floor would double it.
+            _ => new(shape, row, Math.Max(seconds ?? SelfSeconds, effect == MinerLanternHeal ? 0 : 1), stats)
             {
                 SelfEnduranceCharges = skills.EffectId(effect) is "MonsterEnduringCry" or "EnduringCryMercenary"
                     ? stats.GetValueOrDefault(Stat.EnduringCryGrantsXAdditionalEnduranceCharges) : 0,
@@ -328,6 +347,39 @@ public static partial class MonsterSkills
     // The encounter variant shares the gem's corpse target type but explicitly waives the corpse cost.
     public static bool IsCorpseSkill(int effect) => effect != MercenaryGigaRaiseZombie && CorpseSkills.Contains(effect);
 
+    static bool HasFlag(SkillCatalog skills, int effect, uint stat)
+    {
+        foreach (var (key, value) in skills.EffectStats(effect, 1))
+            if (key == stat) return value != 0;
+        return false;
+    }
+
+    // The boss kits have no consumed-corpse path, so Droolmaw's pillar stays an ordinary boss move.
+    const int DroolmawSummonPillar = 3460;
+
+    /// <summary>Whether the effect waits for a consumed corpse (cast_on_corpse_consume): no kit picks it.</summary>
+    public static bool WaitsForCorpseConsume(SkillCatalog skills, int effect) =>
+        effect != DroolmawSummonPillar && HasFlag(skills, effect, Stat.CastOnCorpseConsume);
+
+    /// <summary>A skill cast when its user's corpse skill takes a corpse (cast_on_corpse_consume beside a
+    /// corpse_skill_has_triggers skill in the same variety: the Stationary Abyss Grub's brood, the Bestiary Kiweth
+    /// minion's geyser). It is no move of its own. Only summons are cast: the client draws nothing for a geyser cast
+    /// this way (real-client bench, 3.29.3c), so the Kiweth one would be unseen damage.</summary>
+    public static bool CastOnConsume(SkillCatalog skills, IReadOnlyList<int> effects, int effect) =>
+        WaitsForCorpseConsume(skills, effect)
+        && effects.Any(other => HasFlag(skills, other, Stat.CorpseSkillHasTriggers));
+
+    static async Task CastConsumeTriggers(Player player, uint id, SpawnedMonster m, (int X, int Y) at)
+    {
+        var skills = SkillsFor(player);
+        foreach (var entry in m.Kit)
+        {
+            if (!entry.ContinuationOnly || !HasFlag(skills, entry.Effect, Stat.CastOnCorpseConsume)) continue;
+            if (entry.Attack.Summon is { } summon && SummonReadyLocked(player, id, m, entry.Attack, AreaTime(player)))
+                await MonsterSummon(player, id, m, summon, at);
+        }
+    }
+
     const int MercenaryBodyswap = 8868, ExileCorpseWarp = 8874;
 
     static bool CanSwapToLivingTarget(int? effect) => effect is MercenaryBodyswap or ExileCorpseWarp;
@@ -364,6 +416,103 @@ public static partial class MonsterSkills
             Corpses: corpses, Pulses: pulses, PulseSeconds: every / 1000.0);
     }
 
+    // Chunked 32×32 spatial index for dead monsters (corpses) per GameArea, lazily rebuilt when MonstersVersion,
+    // MonsterMotionRevision, or DeadMonstersRevision changes. Avoids O(all corpses) scans in CorpseFor, cremation, and General's Cry.
+    sealed class CorpseGrid
+    {
+        const int Shift = 5;
+        readonly Dictionary<long, List<(uint Id, SpawnedMonster Corpse)>> chunks = [];
+        readonly Stack<List<(uint Id, SpawnedMonster Corpse)>> pool = [];
+        int syncedMonstersVersion = -1;
+        long syncedMotionRevision = -1;
+        int syncedDeadRevision = -1;
+        double syncedAt = double.NaN;
+        double maxCorpseArrivesAt = double.NegativeInfinity;
+
+        public void Sync(GameArea area, List<(uint Id, SpawnedMonster Monster)> dead, double now)
+        {
+            if (syncedMonstersVersion == area.MonstersVersion
+                && syncedMotionRevision == area.MonsterMotionRevision
+                && syncedDeadRevision == area.DeadMonstersRevision
+                && !(now != syncedAt && (maxCorpseArrivesAt > syncedAt || maxCorpseArrivesAt > now))) return;
+            foreach (var list in chunks.Values)
+            {
+                list.Clear();
+                pool.Push(list);
+            }
+            chunks.Clear();
+            double latestArrival = double.NegativeInfinity;
+            for (int i = 0; i < dead.Count; i++)
+            {
+                var (id, corpse) = dead[i];
+                var at = corpse.Walk.Position(now);
+                if (corpse.Walk.ArrivesAt > latestArrival) latestArrival = corpse.Walk.ArrivesAt;
+                long key = ChunkKey(at.X >> Shift, at.Y >> Shift);
+                if (!chunks.TryGetValue(key, out var list))
+                    chunks[key] = list = pool.Count > 0 ? pool.Pop() : [];
+                list.Add((id, corpse));
+            }
+            syncedMonstersVersion = area.MonstersVersion;
+            syncedMotionRevision = area.MonsterMotionRevision;
+            syncedDeadRevision = area.DeadMonstersRevision;
+            syncedAt = now;
+            maxCorpseArrivesAt = latestArrival;
+        }
+
+        public void Query((int X, int Y) center, double radius, List<(uint Id, SpawnedMonster Corpse)> output)
+        {
+            output.Clear();
+            if (chunks.Count == 0) return;
+            if (!double.IsFinite(radius) || radius >= int.MaxValue - 4)
+            {
+                foreach (var list in chunks.Values)
+                    for (int i = 0; i < list.Count; i++) output.Add(list[i]);
+                return;
+            }
+            long r = (long)Math.Ceiling(Math.Max(0, radius)) + 4;
+            long cx0 = ((long)center.X - r) >> Shift, cx1 = ((long)center.X + r) >> Shift;
+            long cy0 = ((long)center.Y - r) >> Shift, cy1 = ((long)center.Y + r) >> Shift;
+            long spanX = cx1 - cx0 + 1, spanY = cy1 - cy0 + 1;
+            if (spanX > chunks.Count || spanY > chunks.Count || spanX * spanY > chunks.Count)
+            {
+                foreach (var list in chunks.Values)
+                    for (int i = 0; i < list.Count; i++) output.Add(list[i]);
+                return;
+            }
+            for (int cx = (int)cx0; cx <= (int)cx1; cx++)
+            {
+                long hi = (long)cx << 32;
+                for (int cy = (int)cy0; cy <= (int)cy1; cy++)
+                {
+                    if (!chunks.TryGetValue(hi | (uint)cy, out var list)) continue;
+                    for (int i = 0; i < list.Count; i++) output.Add(list[i]);
+                }
+            }
+        }
+
+        static long ChunkKey(int cx, int cy) => (long)cx << 32 | (uint)cy;
+    }
+
+    static readonly RuleTable<GameArea, CorpseGrid> CorpseGrids = new();
+
+    internal static void CollectCorpsesNear(GameArea area, (int X, int Y) center,
+        double radius, double now, List<(uint Id, SpawnedMonster Corpse)> output, bool livingAlreadySynced = false)
+    {
+        output.Clear();
+        if (!livingAlreadySynced) area.SyncLivingMonsters();
+        if (!area.HasDeadMonsters) return;
+        var dead = area.SyncDeadMonsters(livingAlreadySynced: true);
+        if (dead.Count == 0) return;
+        if (dead.Count <= 24)
+        {
+            for (int i = 0; i < dead.Count; i++) output.Add(dead[i]);
+            return;
+        }
+        var grid = CorpseGrids.GetOrCreateValue(area);
+        grid.Sync(area, dead, now);
+        grid.Query(center, radius, output);
+    }
+
     static bool IsCorpse(SpawnedMonster m) =>
         m.Dead && m.Life == 0 && !m.CorpseConsumed && CorpseTypeAllowsUse(m);
 
@@ -376,31 +525,39 @@ public static partial class MonsterSkills
     internal static (uint Id, SpawnedMonster Corpse, (int X, int Y) At)? CorpseFor(Player player, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists)
     {
         if (a.Use is not { OnCorpse: true } use) return null;
-        if (!cachedAreaLists) player.Area.SyncLivingMonsters();
-        if (!player.Area.HasDeadMonsters) return null;
-        var dead = player.Area.SyncDeadMonsters(livingAlreadySynced: true);
-        if (dead.Count == 0) return null;
         var here = m.Walk.Position(now);
+        double maxSearch = Math.Max(a.Range, use.Reach);
+        var dead = new List<(uint Id, SpawnedMonster Corpse)>();
+        CollectCorpsesNear(player.Area, here, maxSearch, now, dead, livingAlreadySynced: cachedAreaLists);
+        if (dead.Count == 0) return null;
         var playerAt = player.Walk.Position(now);
         double near = Dist(here, playerAt);
         bool eats = a.Effect == BirdmanConsumeCorpse;
         bool raises = a.Effect is int effect && IsFleshrendRaise(effect);
         bool spectre = a.Effect == MercenaryRaiseSpectre;
-        bool offering = IsMercenaryOffering(a.Effect);
+        bool offering = IsNonPlayerOffering(a.Effect);
+        bool revives = IsReviveSkill(a.Effect);
+        bool necromancy = IsNecromancerRevive(a.Effect);
         (uint, SpawnedMonster, (int, int))? best = null;
         double bestDistance = double.MaxValue;
+        uint bestId = uint.MaxValue;
         for (int i = 0; i < dead.Count; i++)
         {
             var (id, corpse) = dead[i];
-            if (spectre ? !MercenarySpectreCorpse(corpse, use) : raises || eats ? !UsableHostileCorpse(corpse) : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
+            if (spectre ? !MercenarySpectreCorpse(corpse, use)
+                : raises || eats ? !UsableHostileCorpse(corpse) || raises && Game.MapRevives(player.Area, id)
+                : necromancy ? !NecromancerRaisable(player.Area, m, corpse)
+                : revives ? !RevivableCorpse(player.Area, corpse)
+                : offering ? !MercenaryOfferingCorpse(corpse) : !IsCorpse(corpse)) continue;
             var at = corpse.Walk.Position(now);
             double fromMonster = Dist(here, at), fromPlayer = Dist(at, playerAt);
             bool fits = use.Shape == MonsterSkillShape.Travel
                 ? fromMonster <= a.Range && fromPlayer < near - use.MinRange / 2
-                : eats ? fromMonster <= use.Reach : fromMonster <= a.Range && (raises || offering || spectre || fromPlayer <= use.Reach);
-            double priority = eats || offering || spectre ? fromMonster : fromPlayer;
-            if (!fits || priority >= bestDistance) continue;
-            (best, bestDistance) = ((id, corpse, at), priority);
+                : eats ? fromMonster <= use.Reach
+                : fromMonster <= a.Range && (raises || offering || spectre || revives || fromPlayer <= use.Reach);
+            double priority = eats || offering || spectre || revives ? fromMonster : fromPlayer;
+            if (!fits || priority > bestDistance || (priority == bestDistance && id >= bestId)) continue;
+            (best, bestDistance, bestId) = ((id, corpse, at), priority, id);
         }
         return best;
     }
@@ -443,9 +600,11 @@ public static partial class MonsterSkills
         && (!(a.Use?.Stats.GetValueOrDefault(Stat.RestoreSkillEsPct) > 0)
             || MonsterEnergyShieldOf(m) is var shield && shield.Current < shield.Max)
         && (a.Effect != MercenaryRaiseSpectre || a.Use is { } spectralUse && CanRaiseMercenarySpectre(m, spectralUse, now))
-        && (!IsMercenaryOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
+        && (!IsNonPlayerOffering(a.Effect) || MercenaryOfferingHasSummons(player.Area, id, cachedAreaLists))
         && (a.Use is not { OnCorpse: true } || a.Effect == ExileCorpseWarp || CanSwapToLivingTarget(a.Effect)
             || CorpseFor(player, m, a, now, cachedAreaLists) is not null)
+        // An ally's chosen skill is its strike, which raises nothing and here deals nothing: it keeps attacking.
+        && (!IsReviveSkill(a.Effect) || !m.FightsForPlayers)
         && (a.Effect is not int effect || AllyThornsRow(effect) == 0 || ThornsAlly(player, id, m.Walk.Position(now), now) != 0)
         && (a.Effect is not int raise || !IsFleshrendRaise(raise)
             || a.Use is { } corpseUse && FleshrendCanRaise(player, id, corpseUse, cachedAreaLists))
@@ -466,15 +625,40 @@ public static partial class MonsterSkills
 
     internal const int MonsterAllyBuffRange = 45;
 
+    // The Burning Man's heal (ActiveSkill heal, ActiveSkillTargetTypes 4 itself and 3 an ally).
+    const int MinerLanternHeal = 4025;
+
+    // Its regeneration is counted over its own span, not by whether the buff is up when the area steps: 0.5 s holds
+    // 16 frames and the area regenerates every 15, so one cast would sometimes count twice.
+    internal sealed record LanternHeal(double Since, double Until, int PerMinute);
+    internal static readonly RuleTable<SpawnedMonster, LanternHeal> LanternHeals = new();
+
+    /// <summary>Starts the heal's span and gives the buff's stats without the regeneration the span now carries. A heal
+    /// cast while one still runs extends it (a buff's strongest copy counts once).</summary>
+    static IReadOnlyDictionary<uint, int> StartLanternHeal(SpawnedMonster monster, IReadOnlyDictionary<uint, int> stats,
+        double now, double seconds)
+    {
+        var rest = new Dictionary<uint, int>(stats);
+        if (!rest.Remove(Stat.LifeRegenerationRatePerMinutePct, out int perMinute)) return stats;
+        if (LanternHeals.TryGetValue(monster, out var old) && old is { } running && running.Until >= now)
+            LanternHeals.AddOrUpdate(monster,
+                new(running.Since, now + seconds, Math.Max(running.PerMinute, perMinute)));
+        else
+            LanternHeals.AddOrUpdate(monster, new(now, now + seconds, perMinute));
+        return rest;
+    }
+
     internal static bool TargetsMonsterAlly(int effect) =>
-        effect is 6193 or 6824 or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
+        effect is 6193 or 6823 or 6824 or MinerLanternHeal or MercenaryFlameLink || IsMercenaryAllyProtection(effect);
 
     static (uint Id, SpawnedMonster Monster)? BuffRecipient(Player player, uint casterId, SpawnedMonster caster, int effect, double now)
     {
         bool flameLink = effect == MercenaryFlameLink;
         bool mercenaryAlly = flameLink || IsMercenaryAllyProtection(effect);
         if (flameLink && HasFlameLink(player, caster, now, outgoing: true)) return null;
-        int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : 45;
+        // shortcut: it heals itself before an ally; the client's files hold no AI script that picks the target.
+        if (effect == MinerLanternHeal && caster.Life < caster.MaxLife) return (casterId, caster);
+        int radius = flameLink ? LinkSkills.Range(caster.Effects[Stat.LinkSkillRangePlusPct]) : MonsterAllyBuffRange;
         var from = caster.Walk.Position(now);
         (uint Id, SpawnedMonster Monster)? best = null;
         double bestDistance = radius;
@@ -486,6 +670,7 @@ public static partial class MonsterSkills
                 || HasFlameLink(player, ally, now, outgoing: false))) continue;
             if (IsMercenaryAllyProtection(effect)
                 && !CanReceiveMercenaryProtection(player, casterId, caster, id, ally, effect, now)) continue;
+            if (effect == MinerLanternHeal && ally.Life >= ally.MaxLife) continue;
             if (effect == 6193 && (ally.Life >= ally.MaxLife
                 || ally.Variety?.Id.StartsWith("Metadata/Monsters/Skeletons/", StringComparison.Ordinal) != true)) continue;
             double distance = Dist(from, ally.Walk.Position(now));
@@ -510,7 +695,8 @@ public static partial class MonsterSkills
 
         double now = AreaTime(player);
         var centre = first.Walk.Position(now);
-        var bodies = player.Area.Monsters.Where(entry => UsableHostileCorpse(entry.Value))
+        var bodies = player.Area.Monsters.Where(entry => UsableHostileCorpse(entry.Value)
+            && !Game.MapRevives(player.Area, entry.Key))
             .Select(entry => (entry.Key, Corpse: entry.Value, At: entry.Value.Walk.Position(now)))
             .Where(body => body.Key == corpseId || Dist(body.At, centre) <= use.Radius)
             .OrderBy(body => body.Key == corpseId ? 0 : 1)
@@ -530,10 +716,13 @@ public static partial class MonsterSkills
                 unrisen: false, extraStats: size, extraMods: modifiers, ownedCurrent: Current,
                 extraKit: BossKits.SummonKit(player, zombie, caster.Level),
                 ownedAdmission: () => Current() && FleshrendCanRaise(player, id, use)
-                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse) && UsableHostileCorpse(corpse),
-                owned: (_, raised) =>
+                    && player.Area.Monsters.TryGetValue(bodyId, out var held) && ReferenceEquals(held, corpse)
+                    && UsableHostileCorpse(corpse)
+                    && !Game.MapRevives(player.Area, bodyId),
+                owned: (raisedId, raised) =>
                 {
                     RegisterMonsterSummonLocked(raised, id, caster, FleshrendZombie);
+                    Game.MarkRaised(player.Area, bodyId, raisedId);
                     corpse.CorpseConsumed = true;
                     player.Area.Monsters.Remove(bodyId);
                 });
@@ -687,7 +876,10 @@ public static partial class MonsterSkills
         if (auraEffect >= 0 && !effects.Contains(auraEffect)) effects = effects.Append(auraEffect);
         foreach (int effect in effects)
         {
-            if (effect < 0 || effect == MercenarySpiderAspect || MercenaryHeraldRow(effect) != 0 || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)) continue;
+            if (effect < 0 || effect == MercenarySpiderAspect || MercenaryHeraldRow(effect) != 0
+                || !skills.IsAura(effect) || TemporaryExileAura(effect) || IsCastProximityShield(effect)
+                // Its stats are its totem's, not the caster's.
+                || effect == Game.MonsterRejuvenationTotemEffect) continue;
             var auraStats = StatsOf(skills, effect, level).Stats;
             auraStats.Remove(Stat.BaseDealNoDamage);
             foreach (var (name, value) in auraStats) stats[name] = stats.GetValueOrDefault(name) + value;
@@ -840,6 +1032,11 @@ public static partial class MonsterSkills
             await PlayTowerProjectiles(player, id, m, action, a, use.Seconds);
             return;
         }
+        if (AhuatotliBloodMeteors(m.Variety, a.Effect))
+        {
+            await PlayAhuatotliBloodMeteors(player, id, m, action, a, use.Seconds);
+            return;
+        }
         if (TowerLevitation(m.Variety, a.Effect))
         {
             await PlayTowerLevitation(player, id, m, action, a);
@@ -885,13 +1082,26 @@ public static partial class MonsterSkills
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
         (uint Id, SpawnedMonster Monster)? recipient = null;
+        bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
+        bool timedLeap = use.Shape == MonsterSkillShape.Travel && !isDash && !corpseWarp && a.Effect is int leapEffect
+            && SkillCatalog.ActionTypeId(leapEffect) is "LeapSlam" or "DashToTarget" or "WhirlingLeap";
+        using var leapMotion = timedLeap && m.Binding is { } visit ? new LeapMotion(m, action, visit, player.Frames) : null;
+        if (timedLeap && leapMotion is null) return;
+        double Contact() => CustomAnimationContact(player, m, a, seq)
+            ?? (string.IsNullOrEmpty(a.AnimationKey)
+                ? blackguardStrike && m.Variety is { } blackguard
+                    ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
+                    : a.Effect == AxisLeapSlamFireEffect ? 700d / 1000
+                    : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
+                    : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact // dash_slam_01, slam
+                : .6);
         bool allyThorns = a.Effect is int thornsEffect && AllyThornsRow(thornsEffect) != 0;
         if (!await SendMonsterAction(player, id, m, action, () =>
         {
             double now = AreaTime(player);
             if (a.Effect is int allyEffect && TargetsMonsterAlly(allyEffect) && (recipient = BuffRecipient(player, id, m, allyEffect, now)) is null)
                 return null;
-            bool isDash = use.Shape == MonsterSkillShape.Travel && a.Effect is int dashEffect && IsDash(dashEffect);
+            if (leapMotion is not null && !ReferenceEquals(m.Binding, leapMotion.Binding)) return null;
             (int X, int Y) preTarget = default;
             if (use.Shape == MonsterSkillShape.Travel)
             {
@@ -925,7 +1135,7 @@ public static partial class MonsterSkills
                 if (delayedWarp && (m.Walk.Speed <= 0 || preFrom == preTarget)) return null;
             }
             // The AI selected this leap as its ordinary attack. Use the same action speed as the planner.
-            bool nativeLeap = !lyciaSlam && landingHit is not null && ReferenceEquals(a, m.Attack);
+            bool nativeLeap = !lyciaSlam && (timedLeap || landingHit is not null) && ReferenceEquals(a, m.Attack);
             if (MonsterSwingOrderLocked(player, m, a, action, nativeLeap, seconds, now, seq) is not { } order) return null;
             (startedAt, seconds, seq) = (order.StartedAt, order.Seconds, order.Sequence);
             from = order.From;
@@ -943,7 +1153,19 @@ public static partial class MonsterSkills
                 int walkMs = (int)Math.Min(int.MaxValue, 1000 * Dist(from, target) / m.Walk.Speed);
                 warpDelay = .1 + SkillDurationModifiers.Seconds(walkMs, key => m.Effects[key], key => own.GetValueOrDefault(key));
             }
-            else if (isDash) m.Walk.Slide(target.X, target.Y, seconds, startedAt);
+            else if (isDash)
+            {
+                m.ClientActionWalkStop = null;
+                m.Walk.Slide(target.X, target.Y, seconds, startedAt);
+            }
+            else if (leapMotion is not null)
+            {
+                var clip = m.Variety is { } leaper ? SkillsFor(player).MonsterContact(leaper.Id,
+                    string.IsNullOrEmpty(a.AnimationKey) ? "LeapSlam" : a.AnimationKey, seq, "LeapSlam") : null;
+                var (leave, land) = LeapCues(clip, Contact());
+                if (!leapMotion.Begin(target, startedAt, seconds, leave, land, MonsterActionFactor(m, now),
+                    player.LockstepActionTail)) return null;
+            }
             else if (use.Shape == MonsterSkillShape.Travel) m.Walk.Teleport(target.X, target.Y, startedAt);
             if (use.Shape == MonsterSkillShape.Travel && a.Effect == MercenaryWhirlingBlades)
                 ScheduleHostileVenomGyreRelease(player, id, m, action, from, target, startedAt, seconds);
@@ -997,16 +1219,20 @@ public static partial class MonsterSkills
             await TravelSpin(player, id, m, action, a, startedAt, seconds, seq, target);
             return;
         }
-        double? customAnimContact = CustomAnimationContact(player, m, a, seq);
-        double contact = customAnimContact
-            ?? (string.IsNullOrEmpty(a.AnimationKey)
-                ? blackguardStrike && m.Variety is { } blackguard
-                    ? SkillsFor(player).MonsterContact(blackguard.Id, "DoubleSlash", seq)?.ContactFraction ?? .6
-                    : a.Effect == AxisLeapSlamFireEffect ? 700d / 1000
-                    : landingHit is null ? StanceContact(player, m, a, seq) ?? .6
-                    : lyciaSlam ? 1647d / 3000 : MonsterNativeCombatCues.HillockLeapContact // dash_slam_01, slam
-                : .6);
-        if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * contact + warpDelay)) return;
+        if (leapMotion is not null)
+        {
+            // The slide and its landing belong to the area even when the original target leaves.
+            // A speed change can move the landing earlier than the current wait.
+            uint originalTarget = player.Id;
+            do
+            {
+                double until = Math.Min(leapMotion.LandsAt, AreaTime(player) + FrameMs / 2000d);
+                if (!leapMotion.Continue(ref player, await WaitSharedMonsterAction(player, id, m, action,
+                    until, leapMotion.Binding))) return;
+            } while (AreaTime(player) < leapMotion.LandsAt);
+            SelectTravelRecipient(ref player, originalTarget, m, target);
+        }
+        else if (!await WaitMonsterActionTime(player, id, m, action, startedAt + seconds * Contact() + warpDelay)) return;
         switch (use.Shape)
         {
             case MonsterSkillShape.Travel:
@@ -1072,6 +1298,8 @@ public static partial class MonsterSkills
                     else
                         await MonsterContact(player, id, m, action, seq, a with { Range = LandingRadius, Use = null });
                 }
+                // After the strike: each spawn waits for the client (a frame each on a lockstep one).
+                if (a.Effect is int spawner) await SummonLeapSlamZombies(player, id, m, spawner, target);
                 if (a.Effect == MercenaryLeapSlam && a.ComboSteps is [var landingStep])
                     await MonsterCombos.FireComboStepAsync(player, id, m, MercenaryLeapSlam, action, seq,
                         landingStep, target, target, target, facingAngle: 0);
@@ -1162,6 +1390,19 @@ public static partial class MonsterSkills
                         StartMercenaryFrostShieldLocked(player, id, m, target, use.Stats);
                         return null;
                     }, null);
+                else if (a.Effect == AtlasSpiderWebEffect)
+                {
+                    // No record of its own: the web is made only while the action still stands.
+                    bool stands = false;
+                    var area = player.Area;
+                    var instance = player.Instance;
+                    await SendMonsterAction(player, id, m, action, () =>
+                    {
+                        stands = true;
+                        return null;
+                    }, null);
+                    if (stands) await SpiderWeb(player, m, id, use, area, instance);
+                }
                 else if (a.Effect == MercenarySpiderAspect)
                     await SendMonsterAction(player, id, m, action, () =>
                     {
@@ -1375,9 +1616,31 @@ public static partial class MonsterSkills
             : PlaceHostileGround(player, id, ground, new Dictionary<uint, int> { [taken] = damage }, at, radius, duration);
     }
 
+    const int UnstableAberrationCeiling = 30;
+
+    /// <summary>The Unstable Aberrations (MonsterVarieties 1225) that a leap slam with
+    /// <c>leap_slam_spawn_X_zombies_on_impact</c> brings where it lands. The client's tables name no limit on them;
+    /// the ceiling is our own safety value, and past it the oldest make room.</summary>
+    static async Task SummonLeapSlamZombies(Player player, uint id, SpawnedMonster monster, int effect,
+        (int X, int Y) at)
+    {
+        int zombies = NativeMonsterStat(NativeMonsterSkillStats(SkillsFor(player), effect, monster.Level),
+            Stat.LeapSlamSpawnXZombiesOnImpact);
+        if (zombies > 0)
+            await MonsterSummon(player, id, monster, new SkillCatalog.MonsterSummonInfo(1225,
+                Math.Min(zombies, UnstableAberrationCeiling), 0, NoRewards: true, 0, 0)
+            {
+                // Our value: buried bodies do not block each other, so without a ring they all stack;
+                // 0 is the usual 20 cells.
+                PlacementRadiusPercent = 0,
+                Limit = UnstableAberrationCeiling, DiesWithParent = true, DiesWhenParentDeleted = true,
+            }, at);
+    }
+
     // The damage per minute of a ground that a monster's skill leaves, with the monster's own modifiers.
-    static int MonsterGroundDamage(Player player, SpawnedMonster monster, int perMinute, DamageType type) =>
-        (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(perMinute, type)
+    internal static int MonsterGroundDamage(Player player, SpawnedMonster monster, int perMinute, DamageType type) =>
+        (int)Math.Clamp(Math.Round(monster.Mods.Effects.OverTime(perMinute, type,
+            monster.Effects[MonsterModEffects.FightDamagePlusPct])
             * SigilEnemyDamageFactor(player, monster, AreaTime(player))), 0, int.MaxValue);
 
     static async Task LayMonsterSmokeMineCloud(Player player, uint id, SpawnedMonster monster, (int X, int Y) departure)
@@ -1520,12 +1783,22 @@ public static partial class MonsterSkills
             await FleshrendRaise(player, id, m, action, corpseId, use);
             return true;
         }
+        if (a.Effect == RevenantReviveUndead)
+        {
+            await RevenantRevive(player, id, m, action, corpseId, a);
+            return true;
+        }
+        if (IsNecromancerRevive(a.Effect))
+        {
+            await NecromancerRevive(player, id, m, action, corpseId);
+            return true;
+        }
         if (a.Effect == MercenaryRaiseSpectre)
         {
             await RaiseMercenarySpectre(player, id, m, action, corpseId, use);
             return true;
         }
-        bool offering = IsMercenaryOffering(a.Effect);
+        bool offering = IsNonPlayerOffering(a.Effect);
         if (offering && !MercenaryOfferingHasSummons(player.Area, id, cached: false)) return true;
         if (offering && a.Effect is int offeringEffect)
         {
@@ -1547,8 +1820,17 @@ public static partial class MonsterSkills
                 GrantMercenaryOffering(area, id, m, a.Effect!.Value, use, corpses.Count, AreaTime(player));
             return true;
         }
+        // Eating the corpse leeches a part of the eater's maximum life (Inti of the Blood Moon's side-area row).
+        if (use.Stats.GetValueOrDefault(Stat.KiwethConsumeLeechPctMaxLife) is > 0 and var leechPct
+            && MonsterAreaAlive(area, id, m) && !Enervated(m, area.Time))
+            GrantMonsterLifeLeech(m, area.Time, m.MaxLife * (leechPct / 100d));
         byte casterLevel = (byte)Math.Clamp((int)m.Level, 1, 100);
         var skills = SkillsFor(player);
+        if (a.Effect is int consumer && HasFlag(skills, consumer, Stat.CorpseSkillHasTriggers))
+        {
+            await CastConsumeTriggers(player, id, m, corpses[0].At);
+            if (player.Closed || m.Dead) return true;
+        }
         bool hasCorpseLife = a.Effect is int ceEffect && HasCorpseExplosionLifeDamage(skills, ceEffect, casterLevel);
         MonsterAttack AttackForCorpse(uint corpseMaxLife) => hasCorpseLife && a.Effect is int eff
             ? a with
@@ -1614,6 +1896,492 @@ public static partial class MonsterSkills
     /// <summary>How much later than its order a lockstep client's monster starts its charge (seconds, measured).</summary>
     internal const double ChargeStartDelay = .085;
 
+    internal static bool TravelPending(SpawnedMonster m) =>
+        m.SharedActionGeneration == m.ActionGeneration && m.Walk.DisplacementAction == m.ActionGeneration;
+
+    // Between stun and TakeHit the attack is invalid but the old displacement still owns
+    // the walk. A runner change or a new viewer must follow it through its last checked step.
+    static TravelMotion? TravelHistory(SpawnedMonster m) =>
+        m.Walk.DisplacementHistoryOwner is int owner && m.Binding is { } binding
+        && Travels.TryGetValue(binding, out var motion) && motion.Action == owner && !motion.NewerAction
+            ? motion : null;
+
+    static TravelMotion? TravelPath(SpawnedMonster m) =>
+        TravelHistory(m) is { } motion && (m.Walk.DisplacementAction == motion.Action || motion.Stopping)
+            ? motion : null;
+
+    internal static bool CarryTravel(SpawnedMonster m) =>
+        TravelPending(m) || TravelPath(m) is { } motion && (motion.Stopping || motion.Action != m.ActionGeneration);
+
+    // Capture the order before a Predictive stop or a charge windup cancellation places
+    // the walker. A longer stun can also replace a recovery that hasn't been sent yet.
+    internal static TravelMotion? TravelForFlinch(SpawnedMonster m) =>
+        TravelHistory(m) is { } motion
+        && (m.Walk.DisplacementAction == motion.Action || motion.PendingFlinch is not null)
+            ? motion : null;
+
+    internal static bool InterruptedTravel(SpawnedMonster m) =>
+        m.Walk.DisplacementAction is int owner && owner != m.ActionGeneration && TravelHistory(m)?.Action == owner;
+
+    internal static bool ReplayTravel(SpawnedMonster m, Player viewer, (int X, int Y) at)
+    {
+        bool standing = m.Walk.Destination == at;
+        var motion = standing ? TravelHistory(m) : TravelPath(m);
+        if (motion is null || standing && motion.PendingFlinch is null) return false;
+        motion.Join(viewer.Id, at);
+        return true;
+    }
+
+    // A frame-bound stop can commit after the travel wait has already finished.
+    internal static void TravelStopped(SpawnedMonster m, int action, double now, bool placed = false)
+    {
+        if (m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion) || motion.Action != action) return;
+        if (motion is ChargeMotion && (m.Dead || m.Life == 0)) motion.Release(now);
+        motion.WithdrawMoves();
+        if (placed) motion.PositionPublished = true;
+        else motion.Stop(now);
+    }
+
+    // A Lockstep stop retains this tick's steps but clears pass-through. The movement pass
+    // can still cut that path short, even after TakeHit or life zero has gone on the wire.
+    static readonly Store<GameArea, List<TravelMotion>> StoppingTravels = new();
+
+    internal static void SettleTravelStops(GameArea area, double steppedTo)
+    {
+        if (!StoppingTravels.TryGetValue(area, out var stops)) return;
+        for (int i = stops.Count - 1; i >= 0; i--)
+            if (stops[i].SettleStop(steppedTo)) stops.RemoveAt(i);
+    }
+
+    internal static void CancelDisplacedTravel(GameArea area, SpawnedMonster m, int action)
+    {
+        if (m.ActionGeneration != action || m.SharedActionGeneration != action) return;
+        m.ActionGeneration++;
+        CancelMonsterAction(area, m);
+        m.SharedActionGeneration = null;
+        m.LastTarget = null;
+    }
+
+    // The contact wait can end before recovery. Keep one owner of the visit's travel
+    // history until another order replaces it or the body leaves the area's clock.
+    static readonly RuleTable<SpawnedMonster.AreaBinding, TravelMotion> Travels = new();
+
+    internal static void RemoveMonsterTravelOnUnload()
+    {
+        // The host stopped the lifetime first. An admission that saw it active must
+        // finish registering before this snapshot, even if it was laying the path.
+        KeyValuePair<SpawnedMonster.AreaBinding, TravelMotion>[] snapshot;
+        lock (Travels) snapshot = [.. Travels];
+        foreach (var (binding, motion) in snapshot)
+        {
+            var area = binding.Area;
+            if (area.Driven && !area.Owned) area.Defer(motion.OnUnload);
+            else motion.OnUnload(area);
+        }
+    }
+
+    internal abstract class TravelMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding,
+        AreaFrames frames)
+    {
+        protected readonly SpawnedMonster m = monster;
+        public int Action { get; } = action;
+        public SpawnedMonster.AreaBinding Binding { get; } = binding;
+        public TravelFlinch? PendingFlinch { get; private set; }
+        public bool PositionPublished { get; set; }
+        bool projectileInterrupted;
+        protected double until, otherUntil;
+
+        protected bool OwnPath(double startedAt)
+        {
+            m.SharedActionGeneration = Action;
+            m.Walk.DisplacementAction = Action;
+            lock (Travels)
+            {
+                if (CurrentGameRules)
+                {
+                    if (Travels.TryGetValue(Binding, out var previous)) previous.Unsubscribe();
+                    Travels.AddOrUpdate(Binding, this);
+                    Binding.Ended += OnLeave;
+                    return true;
+                }
+            }
+            // The path was laid while the module retired. No order or movement stat
+            // has gone out yet, so unwind it without publishing a stop or subscribing.
+            EndTravel(startedAt, TravelEnd.Detach);
+            Release(startedAt, replaced: true);
+            return false;
+        }
+
+        sealed class ReplayState((int X, int Y) at)
+        {
+            public (int X, int Y) KnownAt = at;
+            public double Until;
+            public byte[]? Move;
+            public bool Moved;
+
+            // A queued move can still be waiting for this viewer's frame. A speed
+            // change replaces only that packet, never a move already on the wire.
+            public void Withdraw(AreaDelta delta)
+            {
+                if (Move is null) return;
+                if (!delta.DiscardMove(Move)) Moved = true;
+                Move = null;
+            }
+        }
+
+        Dictionary<uint, ReplayState>? replays;
+
+        // A Predictive stop can reconcile the late viewers inside TryFlinch. Keep their
+        // updated cells for unload without registering anything on a failed stun roll.
+        public readonly struct Interruption(TravelMotion motion)
+        {
+            readonly Dictionary<uint, ReplayState>? viewers = motion.replays;
+
+            public TravelFlinch Queue(double until, float seconds, ProjectileSession session)
+            {
+                motion.replays ??= viewers;
+                motion.m.Walk.RememberStoppedDisplacement(motion.Action);
+                motion.projectileInterrupted = true;
+                return motion.PendingFlinch = new(motion, motion.m.ActorActionGeneration, until, seconds, session);
+            }
+        }
+
+        public Interruption CaptureInterruption() => new(this);
+
+        public void RetireFlinch()
+        {
+            PendingFlinch = null;
+            if (!Stopping && m.Walk.DisplacementAction != Action) replays = null;
+        }
+
+        public void Join(uint viewer, (int X, int Y) at) => (replays ??= [])[viewer] = new(at);
+
+        public void WithdrawMoves()
+        {
+            if (replays is not null)
+                foreach (var replay in replays.Values) replay.Withdraw(Binding.Area.Delta);
+        }
+
+        public bool NewerAction => m.SwingGeneration is { } swing && swing != Action
+            || m.QueuedActionGeneration is { } queued && queued != Action;
+
+        public bool Stopping { get; private set; }
+
+        public void Stop(double now)
+        {
+            if (m.Walk.DisplacementHistoryOwner == Action && !m.Walk.SettledSince(now))
+            {
+                Stopping = true;
+                StoppingTravels.GetOrCreateValue(Binding.Area).Add(this);
+            }
+            else StopReplay();
+        }
+
+        public bool SettleStop(double steppedTo)
+        {
+            if (!ReferenceEquals(m.Binding, Binding) || !ReferenceEquals(TravelPath(m), this)) return true;
+            if (m.Walk.ArrivesAt > steppedTo) return false;
+            Stopping = false;
+            StopReplay();
+            return true;
+        }
+
+        // TakeHit and death carry no coordinates. A late viewer that missed the move
+        // needs the checked cell. If unload retired an unsent TakeHit, existing viewers
+        // also need a stop. Address each separately so it waits for that viewer's frame.
+        void StopReplay(bool includeMoving = false)
+        {
+            if (m.WorldHidden || NewerAction || !includeMoving && replays is null) return;
+            var viewers = replays;
+            // A collision can settle while projectile output is still pending.
+            if (PendingFlinch is null) replays = null;
+            var at = m.Walk.Destination;
+            byte[]? packet = null;
+            foreach (var viewer in frames.Players())
+            {
+                if (!InstancePresence.IsInGame(viewer)) continue;
+                var replay = viewers?.GetValueOrDefault(viewer.Id);
+                if (replay is { Moved: false } ? replay.KnownAt == at : !includeMoving) continue;
+                packet ??= MonsterPositionCorrection(Binding.Id, m, at);
+                Binding.Area.Delta.Add(Binding.Id, packet, only: viewer);
+                if (replay is not null) replay.KnownAt = at;
+            }
+        }
+
+        // A pull can replace the path without stunning the attacker. Check the order itself
+        // before replaying movement or applying effects, even at the same destination.
+        public bool Continue(ref Player player, Player? next)
+        {
+            if (!ContinueMonsterAction(ref player, next) || m.ActionGeneration != Action) return false;
+            if (m.Walk.DisplacementAction != Action)
+            {
+                CancelDisplacedTravel(player.Area, m, Action);
+                return false;
+            }
+            if (replays is not null && !m.WorldHidden) Replay(player, replays);
+            return true;
+        }
+
+        // The shared wait follows takeoff and changes of speed. A late viewer gets the
+        // remaining flight, then the actual landing, without restarting the skill.
+        void Replay(Player player, Dictionary<uint, ReplayState> viewers)
+        {
+            double now = AreaTime(player), arrival = m.Walk.ArrivesAt;
+            bool landed = now >= arrival;
+            if (!landed && !m.Walk.Moving(now)) return;
+            var to = m.Walk.Destination;
+            foreach (var viewer in player.Instance.PlayersSnapshot)
+            {
+                if (!viewers.TryGetValue(viewer.Id, out var sent) || !InstancePresence.IsInGame(viewer)
+                    || !ReferenceEquals(viewer.Frames, player.Frames)) continue;
+                // A move ordered in the create frame would start one frame late.
+                if (!landed && (sent.Until == arrival || Binding.Area.Delta.Holds(Binding.Id, viewer))) continue;
+                sent.Withdraw(Binding.Area.Delta);
+                var packet = landed ? MonsterPositionCorrection(Binding.Id, m, to)
+                    : InstanceProtocol.MoveTo(Binding.Id, to.X, to.Y, (float)(arrival - now), InstanceProtocol.FollowTerrain);
+                Binding.Area.Delta.Add(Binding.Id, packet, only: viewer);
+                if (!landed) (sent.Move, sent.Until) = (packet, arrival);
+            }
+            if (landed) replays = null;
+        }
+
+        void Unsubscribe() => Binding.Ended -= OnLeave;
+
+        // Once this module is gone there is no listener to retire the old path on transfer.
+        public void OnUnload(GameArea area)
+        {
+            Unsubscribe();
+            if (!ReferenceEquals(m.Binding, Binding)) return;
+            EndTravel(area.Time, TravelEnd.Unload);
+            Release(area.Time);
+        }
+
+        void OnLeave(bool replaced)
+        {
+            EndTravel(Binding.Area.Time, TravelEnd.Detach);
+            Release(Binding.Area.Time, replaced);
+            Travels.Remove(Binding);
+        }
+
+        public void Finish(double now)
+        {
+            if (!ReferenceEquals(m.Binding, Binding) || !Travels.TryGetValue(Binding, out var current)
+                || !ReferenceEquals(current, this)) return;
+            EndTravel(now, TravelEnd.Wait);
+            Release(now);
+            if (m.Walk.DisplacementHistoryOwner != Action && m.BusyUntil != until)
+            {
+                Unsubscribe();
+                Travels.Remove(Binding);
+            }
+        }
+
+        public virtual void Release(double now, bool replaced = false)
+        {
+            if (m.SharedActionGeneration == Action) m.SharedActionGeneration = null;
+        }
+
+        enum TravelEnd { Wait, Detach, Unload }
+
+        void EndTravel(double now, TravelEnd reason)
+        {
+            WithdrawMoves();
+            bool newerAction = NewerAction;
+            // A stop or replacement order has already taken over the path. A pending
+            // flinch or death owns its own stop frame even before it changes the walk.
+            bool ownsPath = m.Walk.DisplacementAction == Action && !newerAction;
+            bool ownsStop = ownsPath && !projectileInterrupted && !m.Dead && m.Life > 0 && now >= m.FlinchUntil;
+            if (reason == TravelEnd.Wait && (!ownsStop || m.ActionGeneration == Action)) return;
+            // A runner can replace the walker during recovery. Conversely, a newer stationary
+            // swing can leave the old path intact. Retire each only while we still own it.
+            if (!newerAction && m.BusyUntil == until) m.BusyUntil = otherUntil > now ? otherUntil : 0;
+            if (m.SwingGeneration == Action) m.SwingGeneration = null;
+            if (m.QueuedActionGeneration == Action) m.QueuedActionGeneration = null;
+            if (m.Walk.DisplacementHistoryOwner != Action) return;
+            // The last living player can die and still watch the monster. Like a reload,
+            // this cancels contact without a client order to stop the unfinished travel.
+            bool publishStop = reason != TravelEnd.Detach && ownsStop && !m.WorldHidden && !m.Walk.SettledSince(now)
+                && frames.Players().Any(InstancePresence.IsInGame);
+            bool unsent = reason == TravelEnd.Unload && PendingFlinch?.Current(m) == true;
+            var at = GroundedMonsterCell(m, m.Walk.Position(now));
+            m.Walk.Place(at.X, at.Y, 0);
+            if (unsent)
+            {
+                if (!m.WorldHidden && !PositionPublished)
+                {
+                    Binding.Area.Delta.DiscardActions(Binding.Id);
+                    StopReplay(includeMoving: true);
+                }
+                RetireFlinch();
+            }
+            else if (publishStop)
+            {
+                Binding.Area.Delta.DiscardActions(Binding.Id);
+                Binding.Area.Delta.Add(Binding.Id, MonsterPositionCorrection(Binding.Id, m, at));
+            }
+            else if (reason != TravelEnd.Detach && (Stopping || ownsPath && !projectileInterrupted)) StopReplay();
+        }
+    }
+
+    internal static void RetimeTravel(SpawnedMonster m, double now, int actionSpeedPercent)
+    {
+        if (m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)) return;
+        double rate = Math.Max(.01, 1 + actionSpeedPercent / 100d);
+        if (motion is LeapMotion leap) leap.Retime(now, rate);
+        else if (motion is ChargeMotion charge) charge.RetimeWindup(now, rate);
+    }
+
+    sealed class LeapMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames)
+        : TravelMotion(monster, action, binding, frames), IDisposable
+    {
+        public double LandsAt { get; private set; }
+        ActionTimeClock? clock;
+        double contact, duration, tail;
+
+        public bool Begin((int X, int Y) target, double startedAt, double seconds, double leave, double land,
+            double initialRate, double recoveryTail)
+        {
+            // The admitted duration already includes action speed. Settle subsequent changes
+            // in animation time, leaving the network tail in area seconds.
+            double rate = Math.Max(.01, Math.Round(initialRate * 100) / 100);
+            clock = new(startedAt, rate);
+            contact = seconds * land * rate;
+            LandsAt = clock.Deadline(contact);
+            until = m.BusyUntil;
+            tail = recoveryTail;
+            duration = (until - startedAt - tail) * rate;
+            m.ClientActionWalkStop = null;
+            m.Walk.SlideAfter(target.X, target.Y, seconds * leave, seconds * (land - leave), startedAt);
+            // Even a leap in place owns its landing until contact.
+            return OwnPath(startedAt);
+        }
+
+        public void Retime(double now, double rate)
+        {
+            if (clock is null || m.ActionGeneration != Action || m.SwingGeneration != Action
+                || m.Dead || clock.Elapsed(now) >= duration || clock.Rate == rate) return;
+            double scale = clock.Rate / rate;
+            clock.SetRate(now, rate);
+            if (now < LandsAt && m.Walk.DisplacementAction == Action)
+            {
+                m.Walk.RetimeSlide(now, scale);
+                LandsAt = clock.Deadline(contact);
+            }
+            if (m.BusyUntil != until) otherUntil = m.BusyUntil;
+            m.BusyUntil = until = Math.Max(otherUntil, clock.Deadline(duration) + tail);
+        }
+
+        public void Dispose() => Finish(Binding.Area.Time);
+    }
+
+    // ownPct is read at release time: Berserking can grow the speed between a stun ending the run
+    // and the write that restores it.
+    sealed class ChargeMotion(SpawnedMonster monster, int action, SpawnedMonster.AreaBinding binding, AreaFrames frames,
+        double scale, double tail, Func<int> ownPct) : TravelMotion(monster, action, binding, frames)
+    {
+        public double Baseline { get; set; }
+
+        // Berserking can grow the movement percent between admission and the gate, so Charge
+        // refreshes this there; SetSpeed below reads it instead of the admission-time value.
+        public double Scale { get; set; } = scale;
+
+        // Hinder can make the product fractional. Apply the same rounded modifier as
+        // the packet without folding the charge bonus into the ordinary walk factor.
+        public int SetSpeed(int pct, double walk, double now)
+        {
+            int shown = (int)Math.Round((100 + pct) * Scale) - 100;
+            if (walk > 0) m.Walk.SetSpeed(Baseline * walk * MonsterMovementRatio(m, pct, shown), now);
+            else m.WalkSpeedAtZeroFactor = Baseline;
+            return shown;
+        }
+
+        double runsFrom, windupRate, swingUntil;
+
+        public bool Begin(double startedAt, double delay, double rate)
+        {
+            runsFrom = startedAt + delay;
+            windupRate = rate;
+            swingUntil = until = m.BusyUntil;
+            return OwnPath(startedAt);
+        }
+
+        // Only a ChargeStart clip uses action time. The fallback delay is in area
+        // seconds. The walk speed update that follows also refreshes recovery.
+        public void RetimeWindup(double now, double rate)
+        {
+            if (windupRate == 0 || windupRate == rate || now >= runsFrom || m.Dead
+                || m.ActionGeneration != Action || m.Walk.DisplacementAction != Action) return;
+            runsFrom = now + (runsFrom - now) * windupRate / rate;
+            windupRate = rate;
+            m.Walk.RetimeChargeStart(now, runsFrom);
+        }
+
+        // The swing and any independent hold are floors. Only our own travel deadline can
+        // shrink when a slow expires, even if another hold was later overtaken by the charge.
+        public double Retime()
+        {
+            double arrival = Math.Max(runsFrom, m.Walk.ArrivesAt);
+            if (m.BusyUntil != until) otherUntil = m.BusyUntil;
+            m.BusyUntil = until = Math.Max(Math.Max(swingUntil, otherUntil), arrival + tail);
+            return arrival;
+        }
+
+        public override void Release(double now, bool replaced = false)
+        {
+            // A flinch can already have returned the borrowed speed while the stop frame is pending.
+            if (m.SharedActionGeneration != Action || m.SwingGeneration is { } swing && swing != Action) return;
+            bool dead = m.Dead || m.Life == 0;
+            if ((dead || m.ActionGeneration != Action) && m.Walk.DisplacementAction == Action && m.Walk.ChargesThrough)
+            {
+                // Death need not change the generation. Cancel a windup before clearing
+                // ChargesThrough, but keep an active run's speed until the death frame.
+                var frame = m.Walk.FrameOf?.Invoke(now);
+                double at = frame?.Start ?? now;
+                if (m.Walk.Moving(at))
+                {
+                    if (dead && frame.HasValue) return;
+                }
+                else if (at < m.Walk.ArrivesAt) m.Walk.Cancel(now);
+            }
+            m.SharedActionGeneration = null;
+            if (m.ActionGeneration != Action && m.BusyUntil == until)
+                m.BusyUntil = until = Math.Max(swingUntil, otherUntil);
+            if (m.Ailments.WalkFactor > 0)
+                m.Walk.SetSpeed(Baseline * m.Ailments.WalkFactor, now);
+            else m.WalkSpeedAtZeroFactor = Baseline;
+            m.Walk.ChargesThrough = false;
+            if (!m.Dead && !replaced)
+                Binding.Area.Stats.Set(Binding.Id, Stat.MovementVelocityPlusPct,
+                    m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct());
+        }
+    }
+
+    // A stun can be committed a frame before TakeHit. No queued replay should
+    // start in between. A charge also returns its borrowed speed before a new swing.
+    internal static void InterruptTravel(SpawnedMonster m, double now)
+    {
+        if (m.SharedActionGeneration is null || m.Binding is not { } binding
+            || !Travels.TryGetValue(binding, out var motion) || motion.Action == m.ActionGeneration) return;
+        motion.WithdrawMoves();
+        if (motion is ChargeMotion charge) charge.Release(now);
+    }
+
+    internal static int? SyncChargeMovement(SpawnedMonster m, int pct, double walk, double now)
+    {
+        if (!m.Walk.ChargesThrough || m.Binding is not { } binding || !Travels.TryGetValue(binding, out var motion)
+            || motion is not ChargeMotion charge || charge.Action != m.ActionGeneration) return null;
+        int shown = charge.SetSpeed(pct, walk, now);
+        charge.Retime();
+        return shown;
+    }
+
+    /// <summary>The stun threshold reduction of a Shield Charge that ran from one cell to another.</summary>
+    public static int ChargeStunReduction(IReadOnlyDictionary<uint, int>? stats,
+        (int X, int Y) from, (int X, int Y) at) =>
+        (int)Math.Round((stats?.GetValueOrDefault(
+            Stat.ShieldChargeScalingStunThresholdReductionPlusPctAtMaximumRange) ?? 0)
+            * Math.Clamp(Dist(from, at) / ChargeDistance, 0, 1));
+
     /// <summary>A charge (Shield Charge): the client runs it as a walk at the actor's own movement speed (0x141e827a0
     /// reads movement_velocity_+% from its Stats), so its length is the distance over that speed, not the attack time.
     /// The skill's movement bonus goes to the client as the monster's movement_velocity_+% (0xf5) while it runs, the
@@ -1621,15 +2389,20 @@ public static partial class MonsterSkills
     static async Task Charge(Player player, uint id,
         SpawnedMonster m, int action, MonsterAttack a, int bonusPct, int throughDistance, IReadOnlyDictionary<uint, int> stats)
     {
-        int ownPct = m.Mods.Effects.MovementPct;
-        double walkSpeed, chargeSpeed;
-        walkSpeed = m.Walk.Speed;
-        chargeSpeed = walkSpeed / Math.Max(.01, 1 + ownPct / 100.0) * Math.Max(.01, 1 + (ownPct + bonusPct) / 100.0);
+        if (m.Binding is not { } binding) return;
+        uint originalTarget = player.Id;
+        int OwnPct() => m.Mods.Effects.MovementPct
+            + global::Game.MonsterBerserkingStat(m, Stat.BaseMovementVelocityPlusPct);
+        int ownPct = OwnPct();
+        double ChargeScale() => Math.Max(1, 100 + ownPct + bonusPct) / (double)Math.Max(1, 100 + ownPct);
+        var motion = new ChargeMotion(m, action, binding, player.Frames,
+            ChargeScale(), player.LockstepActionTail, OwnPct);
         double startedAt = 0, arrives = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
-        bool sent = await SendMonsterAction(player, id, m, action, () =>
+        byte[]? Order()
         {
+            if (!ReferenceEquals(m.Binding, binding)) return null;
             if (MonsterSwingOrderLocked(player, m, a, action, false, a.Seconds, AreaTime(player), seq) is not { } order) return null;
             (startedAt, seq) = (order.StartedAt, order.Sequence);
             from = order.From;
@@ -1644,40 +2417,73 @@ public static partial class MonsterSkills
             foreach (var cell in GameServer.Core.World.ClientPathfinder.Line(from, target))
                 if (player.Barrier.Contains(cell) || (cell != from && !m.Walk.Floor(cell.X, cell.Y))) return null;
             // Only apply the charge movement bonus once the charge is actually admitted at the gate.
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct + bonusPct)]);
+            ownPct = OwnPct();
+            // Berserking may have grown the percent since admission; rebuild the ratio from the fresh value.
+            motion.Scale = ChargeScale();
+            // Sample the unmodified speed at admission so a slow that changes during the run
+            // is applied to the original walking speed when this action releases it.
+            double walkSpeed = m.Walk.Speed;
+            motion.Baseline = m.Ailments.WalkFactor > 0 ? walkSpeed / m.Ailments.WalkFactor
+                : m.WalkSpeedAtZeroFactor > 0 ? m.WalkSpeedAtZeroFactor : walkSpeed;
+            int movement = m.MaimedMovementShown ? m.MaimedMovementShownPct : ownPct;
+            int shown = motion.SetSpeed(movement, m.Ailments.WalkFactor, startedAt);
             // A lockstep client starts the run later than the order (ten charges, sync trace 2026-11-17: it left its cell
             // and arrived 85 ms after the server's walk on average, 12-169 ms), so the walk and the impact wait for it.
-            double runsFrom = startedAt + (player.Connection.LockstepClient ? ChargeStartDelay : 0);
-            m.Walk.SetSpeed(chargeSpeed, runsFrom);
-            m.Walk.Charge(target.X, target.Y, ChargeDistance, runsFrom);
+            // A Predictive target shares the same path and collision with Lockstep observers.
+            bool lockstep = HasLockstepViewer(player);
+            double delay = lockstep ? ChargeStartDelay : 0, rate = 0;
+            if (lockstep && m.Variety is { } charger
+                && SkillsFor(player).MonsterContact(charger.Id, "ChargeStart", seq) is { LengthMs: > 0 } clip)
+            {
+                rate = Math.Max(.01, Math.Round(MonsterActionFactor(m, startedAt) * 100) / 100);
+                delay = clip.LengthMs / 1000d / rate;
+            }
+            m.ClientActionWalkStop = null;
+            m.Walk.ChargeAfter(target.X, target.Y, ChargeDistance, startedAt, delay);
             // The client runs a monster's charge past other bodies; terrain still ends it (sync traces 2026-11-17, Jonah
             // Unchained: with walk body checks 22 of 23 charges ended 2-25 cells from the client's, run through 15 of 19
             // matched and the rest were within 4 cells but one).
             m.Walk.ChargesThrough = true;
-            arrives = Math.Max(m.Walk.ArrivesAt, runsFrom);
-            m.BusyUntil = Math.Max(m.BusyUntil, arrives + player.LockstepActionTail);
-            NotifyEnemyTravelLocked(player, m, from, runsFrom);
+            if (!motion.Begin(startedAt, delay, rate)) return null;
+            arrives = motion.Retime();
+            SetStats(player, id, [(Stat.MovementVelocityPlusPct, shown)]);
+            NotifyEnemyTravelLocked(player, m, from, startedAt + delay);
             return InstanceProtocol.ActionStarted(id, from.X, from.Y, target.X, target.Y, a.SkillId, seq, player.MonsterOrderFlags);
-        }, $"0x01ab monster 0x{id:x} ({m.Label}) charges with skill 0x{a.SkillId:x4} at {ownPct + bonusPct:+0;-0}% movement speed");
-        if (!sent) return;
-        Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) charge from {from} to {target}: arrives in {arrives - startedAt:0.00} s");
-        bool arrived = await WaitMonsterActionTime(player, id, m, action, arrives);
-        // The step pass runs on frames, so the walk can be a cell or two short at its arrival time; it ends as a charge only
-        // once the pass has stepped past the arrival, or a body next to the end stops its last step (sync traces
-        // 2026-11-17: 2 cells short of the client's beside the player; then, waiting only for the walk's own clock, 1 to 3
-        // cells short a second after 8 of 29 charges, until the next action).
-        for (double until = AreaTime(player) + .25; arrived && !player.Closed;)
-        {
-            if (!MonsterActionCurrent(player, id, m, action) || player.WalkersSteppedTo >= m.Walk.ArrivesAt
-                || AreaTime(player) >= until) break;
-            await AreaWait(PlayerUpdateRole.MonsterAction, 16);
         }
-        m.Walk.SetSpeed(walkSpeed, AreaTime(player)); m.Walk.ChargesThrough = false;
-        if (!player.Closed && !m.Dead)
-            SetStats(player, id, [(Stat.MovementVelocityPlusPct, ownPct)]);
-        if (arrived && !a.Damage.IsZero)
+
+        try
         {
-            double fraction = Math.Clamp(Dist(from, m.Walk.Position(AreaTime(player))) / ChargeDistance, 0, 1);
+            if (!await SendMonsterAction(player, id, m, action, Order,
+                $"0x01ab monster 0x{id:x} ({m.Label}) charges with skill 0x{a.SkillId:x4} at {ownPct + bonusPct:+0;-0}% movement speed"))
+                return;
+            Console.WriteLine($"[gateway] monster 0x{id:x} ({m.Label}) charge from {from} to {target}: arrives in {arrives - startedAt:0.00} s");
+            // Unlike a fixed contact, a slow expiring can bring arrival forward on any frame.
+            // Wake on the next frame, including while waiting for the final step pass.
+            while (true)
+            {
+                double now = AreaTime(player);
+                double until = Math.Min(now + FrameMs / 2000d, now < arrives ? arrives : arrives + .25);
+                if (!motion.Continue(ref player, await WaitSharedMonsterAction(player, id, m, action, until, binding)))
+                    return;
+                arrives = motion.Retime();
+                now = AreaTime(player);
+                if (now < arrives) continue;
+                // In Predictive the monster runner steps the shared path. The living player
+                // hosting this wait may have no movement of their own to advance.
+                var runner = player.Instance?.World.Runner ?? player;
+                if (runner.WalkersSteppedTo >= arrives || now >= arrives + .25) break;
+            }
+        }
+        finally
+        {
+            motion.Finish(AreaTime(player));
+        }
+
+        if (!a.Damage.IsZero && ReferenceEquals(m.Binding, binding) && MonsterActionCurrent(player, id, m, action))
+        {
+            var landing = m.Walk.Position(AreaTime(player));
+            SelectTravelRecipient(ref player, originalTarget, m, landing);
+            double fraction = Math.Clamp(Dist(from, landing) / ChargeDistance, 0, 1);
             double more = Math.Max(0, 1 + stats.GetValueOrDefault(Stat.ShieldChargeDamagePlusPctMaximum) * fraction / 100);
             await MonsterContact(player, id, m, action, seq, a with
             {
@@ -1685,7 +2491,11 @@ public static partial class MonsterSkills
                 Use = null,
                 Damage = a.Damage.Scale(more),
                 StunDurationIncrease = stats.GetValueOrDefault(Stat.ShieldChargeStunDurationPlusPctMaximum) * fraction,
-            });
+                StunThresholdReductionPct = (int)Math.Round(stats.GetValueOrDefault(
+                    Stat.ShieldChargeScalingStunThresholdReductionPlusPctAtMaximumRange) * fraction),
+                // The same stat also removes knockback; a monster's charge hit applies none here.
+                CannotStun = a.CannotStun || stats.GetValueOrDefault(Stat.ShieldChargeRemoveStunAndKnockback) != 0,
+            }, hammerAim: null, binding: binding);
         }
     }
 
@@ -1735,7 +2545,7 @@ public static partial class MonsterSkills
         bool whirl = a.Effect is int spin && IsWhirlingCharge(spin);
         // Whom the spin reaches takes its first blow harder (ESTIMATED: counted for each target, not for the spin).
         int firstMore = CycloneStat(Stat.ComboAttackFirstHitDamagePlusPctFinal);
-        double hitInterval = Math.Clamp(a.Seconds * 0.5, 0.22, 0.5);
+        double hitInterval = Math.Clamp(MonsterBuffedSkillSeconds(m, a, a.Seconds) * 0.5, 0.22, 0.5);
         double startedAt = 0, arrives = 0, baselineSpeed = 0;
         ushort seq = player.NextActionSequence();
         (int X, int Y) from = default, target = default;
@@ -1882,12 +2692,16 @@ public static partial class MonsterSkills
     internal static void ClearMonsterBuffsLocked(GameArea area, uint id, SpawnedMonster monster)
     {
         ClearMonsterArcticArmourLocked(area, id, monster);
+        LanternHeals.Remove(monster);
         if (!MonsterBuffs.TryGetValue(monster, out var buffs)) return;
+        bool webbed = buffs.Active.Exists(b => b.Effect == AtlasSpiderWebEffect);
         foreach (var buff in buffs.Active)
             if (buff.Row > 0 && id != 0) area.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
         buffs.Active.Clear();
         monster.BuffStats = null;
         MonsterBuffs.Remove(monster);
+        if (webbed && id != 0)
+            LivingCollision.PublishPhasing(area, id, monster);
     }
 
     /// <summary>Unload cleanup for self-buffs held in <see cref="MonsterBuffs"/>: removes the rows already sent to
@@ -1900,18 +2714,21 @@ public static partial class MonsterSkills
         {
             if (monster.ActiveArea is { } area && monster.ObjectId is var id && id != 0)
             {
-                void Remove(GameArea world)
-                {
-                    foreach (var buff in buffs.Active)
-                        if (buff.Row > 0) world.Buffs.Clear(id, buff.Row, buff.Caster, tag: buff.Buff);
-                }
-                if (area.Driven && !area.Owned) area.Defer(Remove);
-                else Remove(area);
+                // Copy the rows before the list is cleared below, so the deferred clear still clears what the
+                // monster had; the gateway method defers on a driven, not-owned area (no module delegate stored).
+                var rows = buffs.Active.Where(b => b.Row > 0)
+                    .Select(b => (b.Row, b.Caster, b.Buff)).ToArray();
+                LivingCollision.ClearBuffRows(area, id, rows);
             }
             buffs.Active.Clear();
             monster.BuffStats = null;
+            // A web buff can have expired with its phasing still published (the web's next check does that), so
+            // every monster that held a buff publishes its own value again.
+            if (monster.ActiveArea is { } webArea && monster.ObjectId != 0)
+                LivingCollision.RetirePhasing(webArea, monster.ObjectId, monster);
         }
         MonsterBuffs.Clear();
+        LanternHeals.Clear();
         AnyMonsterBuffs = false;
     }
 
@@ -1996,7 +2813,7 @@ public static partial class MonsterSkills
         BuffNearbyAllies(player, id, source, cryUse, MercenaryBattlemagesCry, radius);
     }
 
-    static void ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
+    static ushort ApplyBuff(Player player, uint id, SpawnedMonster m, uint caster, MonsterSkillUse use, int? effect)
     {
         AnyMonsterBuffs = true;
         var buffs = MonsterBuffs.GetValue(m, _ => new());
@@ -2004,7 +2821,9 @@ public static partial class MonsterSkills
         double until;
         buff = player.NextBuff++;
         until = AreaTime(player) + use.Seconds;
-        buffs.Active.Add((buff, use.BuffRow, caster, use.Stats, until, effect));
+        var held = effect == MinerLanternHeal ? StartLanternHeal(m, use.Stats, AreaTime(player),
+            use.Seconds) : use.Stats;
+        buffs.Active.Add((buff, use.BuffRow, caster, held, until, effect));
         if (LeavesArcticTrail(effect))
         {
             buffs.TrailAt = m.Walk.Position(AreaTime(player));
@@ -2017,6 +2836,7 @@ public static partial class MonsterSkills
             player.Area.Buffs.Set(id, global::BuffRows.Spec(use.BuffRow, caster, use.Stats, use.Seconds, tag: buff));
         if (double.IsFinite(use.Seconds))
             _ = EndBuff(player, id, m, caster, use, buffs, buff, player.Layout);
+        return buff;
     }
 
     static void BuffNearbyAllies(Player player, uint casterId, SpawnedMonster caster, MonsterSkillUse use, int? effect, double radius)

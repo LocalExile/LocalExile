@@ -240,12 +240,12 @@ public sealed partial class AbyssEncounter
 
     static void Rebind(Player player, State state)
     {
-        var used = state.Bodies.Where(b => player.Area.Monsters.ContainsKey(b.Id) || player.Area.DormantMonsters.ContainsKey(b.Id))
+        var used = state.Bodies.Where(b => player.Area.Monsters.ContainsKey(b.Id) || player.Area.DormantRoster.ContainsKey(b.Id))
             .Select(b => b.Id).ToHashSet();
         for (int i = 0; i < state.Bodies.Count; i++)
         {
             var body = state.Bodies[i];
-            if (player.Area.Monsters.ContainsKey(body.Id) || player.Area.DormantMonsters.ContainsKey(body.Id)) continue;
+            if (player.Area.Monsters.ContainsKey(body.Id) || player.Area.DormantRoster.ContainsKey(body.Id)) continue;
             var restored = player.Area.Monsters.FirstOrDefault(p => !used.Contains(p.Key) && p.Value.Variety?.Id == body.Path && !p.Value.Dead
                 && Distance(p.Value.Walk.Position(AreaTime(player)), (body.X, body.Y)) <= 3);
             if (restored.Value is null) continue;
@@ -367,13 +367,7 @@ public sealed partial class AbyssEncounter
     }
 
     /// <summary>The test chance <c>Game_LEAGUE_CHANCES</c> gives the Abyss row, as <see cref="LeagueChances"/> reads it.</summary>
-    public static int? ForcedChance(string? setting)
-    {
-        foreach (var entry in (setting ?? "").Split(',', StringSplitOptions.TrimEntries))
-            if (entry.Split('=') is [var id, var value] && id.Equals("Abyss", StringComparison.OrdinalIgnoreCase) && int.TryParse(value, out int c))
-                return c;
-        return null;
-    }
+    public static int? ForcedChance(string? setting) => LeagueChances.Forced(setting, "Abyss");
 
     // ---- the area ---------------------------------------------------------------------------------------------------------
 
@@ -423,18 +417,27 @@ public sealed partial class AbyssEncounter
         if (AllOf(player).LastOrDefault() is { } final)
         {
             final.Final = true;
+            bool hardMode = LeagueFor(player).HardMode;
             // The last pit actually placed keeps its guaranteed outcome.
             if (map)
                 foreach (var pit in AllOf(player))
                     PlanPitReward(pit, stats);
+            else
+                foreach (var pit in AllOf(player))
+                    PlanCampaignPitReward(pit, stats, hardMode);
             final.Consort = stats.GetValueOrDefault(Stat.MapFinalAbyssPitSpawnAbyssMiniboss) > 0;
             final.Spire = stats.GetValueOrDefault(Stat.MapAbyssLeadsToStygianSpire) > 0;
             if (final.Plan.Chest is not null && AbyssTables.HasScarabChest
                 && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0
                 && RollSkitterlock(stats, rng))
                 final.Plan = final.Plan with { Chest = AbyssTables.ScarabChest };
-            else if (map && final.Plan.Chest != null && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0)
-                final.Plan = final.Plan with { Chest = AbyssTables.RollFinalChest(rng, final.Plan.Family, LeagueFor(player).HardMode) };
+            else if (final.Plan.Chest != null && stats.GetValueOrDefault(Stat.MapContainsAbyssDepths) <= 0)
+                final.Plan = final.Plan with
+                {
+                    Chest = map
+                        ? AbyssTables.RollFinalChest(rng, final.Plan.Family, hardMode)
+                        : AbyssTables.RollCampaignFinalChest(rng, final.Plan.Family, hardMode),
+                };
         }
         Save(player);
         return AllOf(player).Count == wanted ? null : $"{layout.Id}: placed {AllOf(player).Count}/{wanted} Abyss pits";
@@ -877,7 +880,11 @@ public sealed partial class AbyssEncounter
         bool elite = rng.NextDouble() < AbyssTables.EliteChance;
         for (int i = 0; i < count; i++)
             wave.Add(i == 0 && elite ? (family.Elite, true) : (family.Regular[rng.Next(family.Regular.Length)], false));
-        string? chest = AbyssTables.HasRewardChest ? AbyssTables.RewardChestFor(family.Name) : null;
+        string? chest = AbyssTables.HasRewardChest
+            ? (mapStats is null && AbyssTables.HasLesserChest
+                ? AbyssTables.LesserChestFor(family.Name)
+                : AbyssTables.RewardChestFor(family.Name))
+            : null;
         return new Plan(site, shape, rotation, family.Name, chosen, slots, wave, chest);
     }
 
@@ -1247,10 +1254,22 @@ public sealed partial class AbyssEncounter
         state.Plan = state.Plan with { Chest = chest };
     }
 
+    static void PlanCampaignPitReward(State state, IReadOnlyDictionary<uint, int> stats, bool hardMode)
+    {
+        if (state.Final || state.Plan.Chest is null) return;
+        long chance = Math.Clamp(100L - 2L * stats.GetValueOrDefault(Stat.MapAbyssNoRewardChancePlusPct), 0, 300);
+        var rng = new Random(state.Seed ^ 0x54726f76);
+        string? chest = AbyssTables.HasLesserChest && rng.Next(300) < chance
+            ? AbyssTables.RollCampaignPitChest(rng, state.Plan.Family, hardMode)
+            : null;
+        state.Plan = state.Plan with { Chest = chest };
+    }
+
     // Older plans have a greater chest on every pit, but only their final pit rewarded one.
     static bool HasTrove(State state) => state.Plan.Chest is not null
         && (state.Final || state.Plan.Chest == AbyssTables.LesserScarabChest
-            || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family));
+            || state.Plan.Chest == AbyssTables.LesserChestFor(state.Plan.Family)
+            || AbyssTables.IsMagicPitChest(state.Plan.Chest));
 
     async Task ShatterCrystal(Player player, State pit)
     {
@@ -1411,7 +1430,8 @@ public sealed partial class AbyssEncounter
             var at = RewardCell(layout, aim, state.PitCell, player.Walk.Position(AreaTime(player)));
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             placed.Add((player.Instance.Ground.Add(ground, player), ground,
-                $"Abyss chest drops {drops[i].Type.Name} (item level {drops[i].Item.ItemLevel}) at ({at.X}, {at.Y})"));
+                $"Abyss chest drops {ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drops[i].Type.Name} " +
+                    $"(item level {drops[i].Item.ItemLevel}) at ({at.X}, {at.Y})"));
         }
         // The items are on the ground now. Retail (a 3.30 capture, 4 chests) shows the first 10 frames after the lid's
         // 0x1bd, while the open clip (666 ms) still plays, and then one per frame.
@@ -1443,7 +1463,8 @@ public sealed partial class AbyssEncounter
     static List<ItemDrops.Drop> TroveDrops(Player player, State state, int want, int areaIir)
     {
         // Soft diminishing returns on the 15,000% and 25,000% raw chest rarity modifiers.
-        int chestRarity = state.Final ? AbyssTables.ChestRarityPct : AbyssTables.LesserChestRarityPct;
+        int chestRarity = AbyssTables.FinalRow(state.Plan.Chest)?.Rarity
+            ?? (state.Final ? AbyssTables.ChestRarityPct : AbyssTables.LesserChestRarityPct);
         int effectiveChestIir = (int)Math.Round(chestRarity / (1.0 + chestRarity / 450.0)) + areaIir;
         var drops = new List<ItemDrops.Drop>(want + 1);
         var catalog = ItemsFor(player);
@@ -1535,7 +1556,7 @@ public sealed partial class AbyssEncounter
 
     /// <summary>Whether any of the monsters still stands (a dormant one too).</summary>
     static bool Alive(Player player, IReadOnlyList<uint> ids) =>
-        ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantMonsters.ContainsKey(id));
+        ids.Any(id => player.Area.Monsters.TryGetValue(id, out var m) && !m.Dead && m.Life > 0 || player.Area.DormantRoster.ContainsKey(id));
 
     static async Task<uint> Spawn(Player player, State state, string path, MonsterRarity rarity, (int X, int Y) cell, Soul? soul, int consortPriorPits = 0)
     {
@@ -1568,7 +1589,7 @@ public sealed partial class AbyssEncounter
                 stats[Stat.BaseItemFoundQuantityPlusPct] += consortPriorPits * 25;
                 stats[Stat.BaseItemFoundRarityPlusPct] += consortPriorPits * 25;
                 var affixes = MonsterModRolls.Roll(variety, state.Level, MonsterRarity.Rare, state.Random,
-                    alone: true, count: consortPriorPits).Affixes;
+                    alone: true, consortPriorPits, forced: null, "abyss_monster").Affixes;
                 var unique = MonsterModRolls.Roll(variety, state.Level, rarity, state.Random, alone: true);
                 inherited = MonsterModRolls.Create([.. unique.Mods, .. affixes], unique.NameWords, rarity, state.Level);
             }
@@ -1577,17 +1598,18 @@ public sealed partial class AbyssEncounter
         else if (soul is not null)
         {
             rarity = (MonsterRarity)Math.Max((int)rarity, (int)soul.Rarity);
-            var tags = MonsterModRolls.TagsOf(variety, rarity, alone: true);
+            var tags = new HashSet<string>(MonsterModRolls.TagsOf(variety, rarity, alone: true)) { "abyss_monster" };
             var affix = soul.Affixes.Select(MonsterModRolls.Mods.ByHash).FirstOrDefault(mod => mod is not null
                 && mod.Domain == MonsterModCatalog.Domain && mod.GenerationType is MonsterModCatalog.Prefix or MonsterModCatalog.Suffix
                 && mod.Level <= state.Level && mod.WeightFor(tags) > 0 && MonsterModCatalog.SupportOf(mod) != MonsterModCatalog.Support.None);
             // ESTIMATED: carry one eligible native affix until inheritance rates are measured on the reference server.
             if (affix is not null)
-                inherited = MonsterModRolls.Roll(variety, state.Level, rarity, state.Random, alone: true, forced: [affix]);
+                inherited = MonsterModRolls.Roll(variety, state.Level, rarity, state.Random, alone: true, count: null,
+                    [affix], "abyss_monster");
         }
         uint id = await SpawnMonster(player, variety, state.Level, rarity, cell.X, cell.Y,
             mods: inherited, extraMods: new MonsterModSet([], [], new MonsterModEffects(stats)),
-            log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal);
+            log: rarity != MonsterRarity.Normal, alone: rarity != MonsterRarity.Normal, bulk: true);
         // Retail (a 3.30 capture) has every Abyss monster climb out with its Emerge basic action (AbyssTwoBase.ot;
         // abyss_emerge_* clips) aimed at itself, flags 0x0800, and sends it nothing until the clip has played. Retail
         // puts the action in the create; a 3.29 client froze and crashed right after such creates, so the action

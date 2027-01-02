@@ -32,6 +32,7 @@ public sealed class SanctumModule : IModule
     {
         LoadData();
         _hub = new SanctumHub(_encounter);
+        SanctumHub.RegisterFellshrineOverlays(module);
         _airlock = new SanctumAirlock(_encounter);
         _encounter.Airlock = _airlock;
         string id = module.Manifest.Id;
@@ -88,6 +89,7 @@ public sealed class SanctumModule : IModule
         });
         GameEvents.AreaTick.Add(id, player =>
         {
+            if (player.Layout.Id == SanctumHub.FellshrineAreaId) return (p, _) => _hub.SyncFellshrineEntranceAsync(p);
             if (SanctumTables.IsSanctumFoyerArea(player.Layout.Hash)) return (p, _) => _hub.OnTick(p);
             if (SanctumTables.IsSanctumCombatArea(player.Layout.Hash)) return _encounter.OnTick;
             return null;
@@ -98,7 +100,16 @@ public sealed class SanctumModule : IModule
             _encounter.IsDefeated(player) ? _encounter.LeaveDefeated(player, InstanceProtocol.ReadResurrectInTown(bytes))
                 : Task.FromResult(false));
         GameEvents.PlayerDeath.Add(id, _encounter.OnPlayerDeath);
-        GameEvents.PlayerLeaving.Add(id, _encounter.OnPlayerLeaving);
+        GameEvents.PlayerLeaving.Add(id, async (player, why) =>
+        {
+            _hub.OnPlayerLeaving(player);
+            await _encounter.OnPlayerLeaving(player, why);
+        });
+        GameEvents.TransferResolved.Add(id, (player, _, result) =>
+        {
+            _hub.OnTransferResolved(player, result.Ok);
+            return Task.CompletedTask;
+        });
         GameEvents.CharacterAtRest.Add(id, _encounter.OnCharacterAtRest);
         GameEvents.Resurrected.Add(id, _encounter.OnResurrected);
         GameEvents.Kill.Add(id, kill => SanctumTasks.Observe(_encounter.OnKill(kill), "OnKill"));

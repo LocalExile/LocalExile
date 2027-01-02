@@ -21,21 +21,31 @@ public static class MapTierGate
         if (atlas?.ByHash16(opening.Area.Hash16) is not { RequiresSpecificItem: false, Tier: > 0 } layout
             || layout.Id != opening.Area.Id) return;
         var maps = request.Slots.Where(s => s.IsMap).ToList();
-        if (maps.Count != 1 || maps[0].Rarity == ItemRarity.Unique
+        // A Memory Line's map opens the line's area, not the selected node.
+        if (maps.Count != 1 || maps[0].Rarity == ItemRarity.Unique || MemoryTears.IsMemoryMap(maps[0].SourceItem)
             || atlas.TierOf(maps[0].TypeHash) is not int mapTier || atlas.IsSpecialKey(maps[0].TypeHash)) return;
 
-        int required = layout.Tier;
-        if (layout.Region >= 0)
-        {
-            int mask = MapBossFights.CachedVoidstoneMask(PersonalStashOf(request.Player), ItemsFor(request.Player));
-            var slots = new HashSet<int>();
-            for (int slot = 0; slot < 4; slot++)
-                if ((mask & (1 << slot)) != 0) slots.Add(slot);
-            if (AtlasProgress.IsRegionElevated(layout.Region, slots)) required = Math.Max(required, ElevatedTier);
-        }
+        int required = TierOf(request.Player, layout);
         if (mapTier >= required) return;
         request.Opening = null;
         // ClientStrings MapDeviceWarningMapTierMismatch; the refusal path only carries chat text.
         request.Reason = $"Map Item tier is too low for this Map. Requires at least tier {required}";
     }
+
+    /// <summary>The node's tier for this player: its own tier, or 16 when a Voidstone elevates its quadrant.</summary>
+    public static HashSet<int> VoidstoneSlots(Player player)
+    {
+        int mask = MapBossFights.CachedVoidstoneMask(PersonalStashOf(player), ItemsFor(player));
+        var slots = new HashSet<int>();
+        for (int slot = 0; slot < 4; slot++)
+            if ((mask & (1 << slot)) != 0) slots.Add(slot);
+        return slots;
+    }
+
+    public static int TierOf(IReadOnlySet<int> voidstoneSlots, AtlasCatalog.Layout layout) =>
+        layout.Region >= 0 && AtlasProgress.IsRegionElevated(layout.Region, voidstoneSlots)
+            ? Math.Max(layout.Tier, ElevatedTier) : layout.Tier;
+
+    public static int TierOf(Player player, AtlasCatalog.Layout layout) =>
+        layout.Region < 0 ? layout.Tier : TierOf(VoidstoneSlots(player), layout);
 }

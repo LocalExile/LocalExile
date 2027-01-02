@@ -5,6 +5,10 @@ public static partial class Game
 {
     internal const int LightningReprisal = 2370;
     internal const int IceElementalColdThorns = 4675, GrennTempestShield = 1574, MercenaryTempestShield = 1572;
+    internal const int PerandusTempestShield = 1575, MonsterTempestShield = 1576;
+    // Every monster-side Tempest Shield lashes back on a block; only one can stand on a monster.
+    static readonly int[] MonsterTempestShields = [MercenaryTempestShield, GrennTempestShield,
+        MonsterTempestShield, PerandusTempestShield];
     internal const ushort ColdThornsBuffRow = 379;
 
     static bool MonsterBlocksPlayerHit(Player player, SpawnedMonster monster, Random random, bool spell, double now,
@@ -18,13 +22,10 @@ public static partial class Game
 
     static void QueueMonsterTempestShieldLocked(Player player, SpawnedMonster monster, double now)
     {
-        int effect = MercenaryTempestShield;
-        var buff = MonsterSkills.ActiveSkillBuff(monster, effect, now);
-        if (buff is null)
-        {
-            effect = GrennTempestShield;
-            buff = MonsterSkills.ActiveSkillBuff(monster, effect, now);
-        }
+        int effect = 0;
+        IReadOnlyDictionary<uint, int>? buff = null;
+        foreach (int candidate in MonsterTempestShields)
+            if ((buff = MonsterSkills.ActiveSkillBuff(monster, effect = candidate, now)) is not null) break;
         if (buff is null) return;
         int maximum = buff.GetValueOrDefault(Stat.SpellMaximumBaseLightningDamage);
         if (maximum <= 0) return;
@@ -102,7 +103,7 @@ public static partial class Game
         if (targetId == 0) return null;
         foreach (var peer in AreaPlayersIn(instance, area))
         {
-            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer) || peer.RageRetired) continue;
             foreach (var target in MercenaryCombatTargets([peer], area, monster, now))
                 if (target.Id == targetId) return (target, peer);
         }
@@ -118,7 +119,7 @@ public static partial class Game
         double bestDistance = double.MaxValue;
         foreach (var peer in AreaPlayersIn(instance, area))
         {
-            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer)) continue;
+            if (!monster.CanFight(peer) || peer.PlayerLife == 0 || InGracePeriod(peer) || peer.RageRetired) continue;
             foreach (var target in MercenaryCombatTargets([peer], area, monster, now))
             {
                 if (used.Contains(target.Id)) continue;
@@ -138,7 +139,7 @@ public static partial class Game
         (int X, int Y) from, ushort sequence)
     {
         bool Current(Player target) => MonsterAreaAlive(area, source, monster)
-            && target.PlayerLife > 0 && !target.Closed && !target.LeavingArea
+            && target.PlayerLife > 0 && !target.Closed && !target.LeavingArea && !target.RageRetired
             && ReferenceEquals(target.Instance, instance) && ReferenceEquals(target.Area, area)
             && monster.CanFight(target);
         if (targetId != owner.Id)
@@ -177,11 +178,12 @@ public static partial class Game
         if (cold?.GetValueOrDefault(Stat.MaximumColdDamageToReturnWhenHit) is > 0 and var maximum)
         {
             int minimum = Math.Clamp(cold.GetValueOrDefault(Stat.MinimumColdDamageToReturnWhenHit), 0, maximum);
-            EnqueueMonsterThorns(player, DamageType.Cold, minimum, maximum, "Cold Thorns");
+            EnqueueMonsterThorns(player, monster, DamageType.Cold, minimum, maximum, "Cold Thorns");
         }
         // Fire Enrage burns whoever hits the monster while it stands.
         if (monster.Effects.MaxFireThorns is > 0 and var most)
-            EnqueueMonsterThorns(player, DamageType.Fire, Math.Clamp(monster.Effects.MinFireThorns, 0, most), most, "Fire Enrage");
+            EnqueueMonsterThorns(player, monster, DamageType.Fire,
+                Math.Clamp(monster.Effects.MinFireThorns, 0, most), most, "Fire Enrage");
         if (MonsterSkills.ActiveSkillBuff(monster, 2442, now) is not null)
             QueueLightningReprisalLocked(player, monster, now);
     }
@@ -229,7 +231,8 @@ public static partial class Game
             });
     }
 
-    static void EnqueueMonsterThorns(Player player, DamageType type, int minimum, int maximum, string source)
+    static void EnqueueMonsterThorns(Player player, SpawnedMonster monster, DamageType type, int minimum, int maximum,
+        string source)
     {
         int epoch = player.IncomingHitEpoch;
         var session = ProjectilesFor(player);
@@ -243,7 +246,7 @@ public static partial class Game
                 int amount = minimum == maximum ? maximum
                     : (int)player.IncomingHitRandom.NextInt64(minimum, (long)maximum + 1);
                 ApplySelfHitLocked(player, DamagePacket.Of(type, amount, amount),
-                    AreaTime(player), reflectedElemental: true);
+                    AreaTime(player), reflectedElemental: true, source: monster);
             }
             await SendPlayerEnergyShield(player);
             if (player.PlayerMana != manaBefore) await SendPlayerMana(player, $"mana after {source}");

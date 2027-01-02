@@ -680,6 +680,9 @@ public static partial class Game
         ClearAscendedDominanceSunderLocked(golem);
         player.Golems.IncomingHits.RemoveAll(hit => ReferenceEquals(hit.Target, golem));
         golem.Pending = null;
+        GolemActionClocks.Remove(golem);
+        PendingFlinchTeardowns.Remove(golem);
+        PendingMinionSkillRefreshes.Remove(golem);
         foreach (var hazard in golem.Hazards) if (hazard.Object is uint art)
             player.Minions.OutputQueue.Add(new(InstanceProtocol.RemoveObject(art), null, WorldId: art, RemovesObject: true));
         golem.Hazards.Clear(); golem.Pulses.Clear(); golem.ReviveAt = double.PositiveInfinity;
@@ -835,6 +838,7 @@ public static partial class Game
         using (ProjectileMutation(player))
         {
             if (!CurrentGameWork || player.Closed || player.LeavingArea) return;
+            using var planning = player.BeginPlanningBlockers(now);
             GolemIncomingContactsLocked(player, now);
             foreach (var golem in player.Golems.All.Values.ToArray())
                 GolemStepLocked(player, golem, now);

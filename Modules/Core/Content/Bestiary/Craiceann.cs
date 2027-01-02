@@ -142,7 +142,7 @@ static class Craiceann
             return;
         }
         if (cycle.Next == 0) cycle.Next = now + Cooldown(Burrow);
-        if (now < cycle.Next || now < boss.BusyUntil || p.Layout.Level is not { } level) return;
+        if (now < cycle.Next || boss.Busy(now) || p.Layout.Level is not { } level) return;
 
         // ESTIMATED: one burrow per roar cooldown. The four named paths have no ordered waypoint index.
         // Pick a nearby marker on the next path, leaving the generic kit in charge between cycles.
@@ -181,7 +181,7 @@ static class Craiceann
         var skills = SkillsFor(p);
         var stats = skills.EffectStats(Summon, skills.MaxLevelAt(Summon, boss.Level));
         int count = stats.FirstOrDefault(s => s.Item1 == Stat.NumberOfMonstersToSummon).Item2;
-        if (count <= 0 || p.Area.Monsters.Values.Any(Alive) || p.Area.DormantMonsters.Values.Any(Alive)) return;
+        if (count <= 0 || p.Area.Monsters.Values.Any(Alive) || p.Area.DormantRoster.Values.Any(Alive)) return;
         bool Alive(SpawnedMonster child) => child.SummonerId == id && !child.Dead && child.Life > 0;
         // ESTIMATED: SummonedSpecificMonsters 330 has no variety. Use the Cove pack's three spirit boss minions.
         var pack = ClientTables.TableOrEmpty("MonsterPacks").FirstOrDefault(r => r.Text("Id") == "BestiaryLeague_CrabBoss-miscpack");

@@ -1,3 +1,4 @@
+using System.Globalization;
 using GameServer.Core.Protocol.Instance;
 using GameServer.Data.Terrain.Generation;
 using static Game;
@@ -18,21 +19,23 @@ public static partial class Game
         byte OpenState = 2,
         byte FlagSyncState = 2,
         bool ScriptedOnEntry = true,
-        bool CustomComponentOrder = false);
+        bool CustomComponentOrder = false,
+        double OpenDelaySeconds = 0);
 
     static readonly CampaignTransitionSpec[] CampaignTransitionSpecs =
     [
         new("Metadata/QuestObjects/SouthBeachTownEntrance", null, "a1q1-KilledHillock", OpenState: 3, FlagSyncState: 2),
-        new("Metadata/QuestObjects/Act4/AscentTransition", null, "a4q1-QuestComplete"),
-        new("Metadata/QuestObjects/Act4/MineEntranceTransition", null, "a4q2-UsedBanner"),
-        new("Metadata/QuestObjects/Act4/RaptureTransition", null, "a4q1-RaptureActivated"),
-        new("Metadata/QuestObjects/Act4/CoreTransition", null, "a4q5-QuestComplete"),
-        new("Metadata/QuestObjects/Act4/MalachaiDepthsReturn", null, null),
+        new("Metadata/QuestObjects/Act4/AscentTransition", "1_4_town", "a4q1-QuestComplete"),
+        new("Metadata/QuestObjects/Act4/MineEntranceTransition", "1_4_town", "a4q2-UsedBanner"),
+        new("Metadata/QuestObjects/Act4/RaptureTransition", "1_4_3_3", "a4q1-RaptureActivated"),
+        new("Metadata/QuestObjects/Act4/CoreTransition", "1_4_6_3", "a4q5-QuestComplete"),
+        new("Metadata/QuestObjects/Act4/MalachaiDepthsReturn", "1_4_6_3", null),
         new("Metadata/QuestObjects/Act4/MalachaiDeathPortal", MalachaiEncounter.Area, "a4q1-QuestComplete", ScriptedOnEntry: false, CustomComponentOrder: true),
-        new("Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition", null, "a5q1-UsedResonator"),
+        new("Metadata/Terrain/Act4/Area7/Objects/PortalDeviceTransition", "1_4_7", "a5q1-UsedResonator"),
         new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_4_3", "a4q3-KilledKaom"),
         new("Metadata/MiscellaneousObjects/AreaTransitionMapMarkerTR", "1_4_5_2", "a4q4-KilledDaresso"),
-        new("Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse", "1_4_5_2", "a4q4-FinishedArenas"),
+        new("Metadata/QuestObjects/Act7/TempleOfDecayEntrance", "2_7_11", "a7q7-DeliveredItems", OpenDelaySeconds: 9.3),
+        new("Metadata/QuestObjects/Sewers/SewersGrateTransition", "2_8_2_2", Quests.InstanceFlag("SewersGrateOpened")),
     ];
 
     static CampaignTransitionSpec? FindCampaignTransitionSpec(string? type, string? areaId)
@@ -50,12 +53,61 @@ public static partial class Game
         return fallback;
     }
 
-    internal static bool KeepsCampaignTransitionableType(string? type)
+    // Non-campaign transitions kept as their native type so the client's icon, animation and targetable scripts run
+    // instead of collapsing to a plain AreaTransition. Most use Transitionable state 1 as visible/open.
+    // AreaTransitionToggleableReverse is the opposite: create_untransitioned disables targeting, so a usable exit
+    // must be prepared at the transitioned state.
+    static readonly HashSet<string> VisibleTransitionableTypes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "Metadata/Terrain/Leagues/Harvest/Objects/HarvestPortalToggleableReverseReturn",
+        // Also in Act 6's 2_6_13 and MapWorldsArena; Grand Arena's exits must keep their native subtype after
+        // a4q4-FinishedArenas. This is not a campaign gate.
+        "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse",
+        "Metadata/MiscellaneousObjects/PortalToggleableReverse",
+        "Metadata/MiscellaneousObjects/PortalToggleableReverseSmall",
+        "Metadata/MiscellaneousObjects/AreaTransitionToggleable",
+        "Metadata/Terrain/Mountain/Belly/Objects/BellyArenaTransition",
+        "Metadata/Terrain/EndGame/MapTribunal/Objects/BossRoomPortal1",
+        "Metadata/Terrain/EndGame/MapTribunal/Objects/BossRoomPortal3",
+    };
+
+    static bool HasCampaignTransitionSpec(string? type)
     {
         if (type is null) return false;
         foreach (var spec in CampaignTransitionSpecs)
             if (string.Equals(spec.Type, type, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
+    }
+
+    internal static bool KeepsCampaignTransitionableType(string? type) =>
+        type is not null && (VisibleTransitionableTypes.Contains(type) || HasCampaignTransitionSpec(type));
+
+    /// <summary>MinimapIcons override (row + 1) for transition types created as the plain AreaTransition fallback, whose
+    /// own .ot type (when registered) carries the icon or sets it in a client-only script.</summary>
+    static ushort CampaignTransitionMinimapIcon(string? type)
+    {
+        if (type is null) return 0;
+        string? iconId = type switch
+        {
+            "Metadata/Terrain/Leagues/Harvest/Objects/HarvestPortalToggleableReverse"
+                or "Metadata/Terrain/Leagues/Harvest/Objects/HarvestPortalToggleableReverseReturn" => "HarvestPortal",
+            "Metadata/QuestObjects/Labyrinth/LabyrinthTrialPortal"
+                or "Metadata/Terrain/Labyrinth/Objects/MapLabyrinthTrialReturnPortal"
+                or "Metadata/MiscellaneousObjects/PortalToggleable"
+                or "Metadata/MiscellaneousObjects/PortalToggleableSmall"
+                or "Metadata/MiscellaneousObjects/PortalToggleableReverseSmall"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_BossEntrance"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_Pair1"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_Pair2"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_Pair3"
+                or "Metadata/Terrain/EndGame/MapLaboratory/Objects/PortalToggleableSmall_Pair4" => "EntrancePortal",
+            _ => null,
+        };
+        if (iconId is null) return 0;
+        foreach (var row in GameServer.Core.ClientTables.TableOrEmpty("MinimapIcons"))
+            if (string.Equals(row.TextOrNull("Id"), iconId, StringComparison.Ordinal))
+                return (ushort)(row.Index + 1);
+        return 0;
     }
 
     internal static bool AllowsCampaignCustomComponentOrder(string? type)
@@ -71,18 +123,76 @@ public static partial class Game
         object token = new();
         var hooks = AreaTransitionCatalog.HandOverTransitionablePolicy(
             type => { _ = token; return KeepsCampaignTransitionableType(type); },
-            type => { _ = token; return AllowsCampaignCustomComponentOrder(type); });
-        var tick = GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) =>
-            HasPendingCampaignTransitions(player) ? RetryPendingCampaignTransitions(player) : Task.CompletedTask));
-        return new CompositeCampaignTransitionRegistration(hooks, tick);
+            type => { _ = token; return AllowsCampaignCustomComponentOrder(type); },
+            type => { _ = token; return CampaignTransitionMinimapIcon(type); });
+        var tick = GameEvents.AreaTick.Add(ownerId, GameEvents.Always((player, _) => TickCampaignRuntime(player)));
+        var silkSins = GameEvents.AreaTick.Add(ownerId, GameEvents.InArea(SilkSinsArea, CheckSilkSinsIntro));
+        return new CompositeCampaignTransitionRegistration(hooks, tick, silkSins);
     }
 
-    sealed class CompositeCampaignTransitionRegistration(IDisposable hooks, IDisposable tick) : IDisposable
+    static async Task TickCampaignRuntime(Player player)
+    {
+        if (HasPendingCampaignTransitions(player))
+            await RetryPendingCampaignTransitions(player);
+        if (player.Instance is { } instance)
+        {
+            if (instance.HasState(SinPendingAnyFlag))
+                await ReconcilePendingSinEntrances(player);
+            if (instance.HasState(BruteDeath.PendingSpectralFlag))
+                await BruteDeath.ReconcilePendingSpectralDeaths(player);
+        }
+    }
+
+    const string SilkSinsArea = "2_7_5_1";
+    const string SilkSinsNpc = "Metadata/NPC/Act7/SilkSins";
+    const ushort SilkSinsNpcRowFallback = 230;
+    const ushort SilkSinsIntroAudioRowFallback = 1561;
+
+    sealed class SilkSinsIntroStamp { public InstanceState? SpokenInstance; }
+    static readonly RuleTable<Player, SilkSinsIntroStamp> SilkSinsIntroStamps = new();
+
+    static async Task CheckSilkSinsIntro(Player player)
+    {
+        if (player.Closed || player.LeavingArea || !player.Connection.PlayerSent || player.Paused) return;
+        if (player.Instance is not { } instance) return;
+        var stamp = SilkSinsIntroStamps.GetOrCreateValue(player);
+        if (ReferenceEquals(stamp.SpokenInstance, instance)) return;
+        uint silkId = 0;
+        int sx = 0, sy = 0;
+        lock (player.Npcs)
+        {
+            foreach (var (id, npc) in player.Npcs)
+            {
+                if (!string.Equals(npc.Npc.Id, SilkSinsNpc, StringComparison.Ordinal)) continue;
+                silkId = id;
+                sx = npc.X;
+                sy = npc.Y;
+                break;
+            }
+        }
+        if (silkId == 0) return;
+        var at = player.Walk.Position(AreaTime(player));
+        if (Dist(at, (sx, sy)) > Quests.SightRange) return;
+        if (!HasQuestObjectsModule(player)
+            || !ClientHasQuestFlag(player, "a7q3-SpawnSilk")
+            || ClientHasQuestFlag(player, "a7q1-UsedKey")) return;
+        string spokenFlag = Quests.InstanceFlag($"silk-sins-intro:{CharacterName(player)}");
+        stamp.SpokenInstance = instance;
+        if (!instance.SetState(spokenFlag)) return;
+        ushort npcRow = VoiceLines.NpcRow(SilkSinsNpc) ?? SilkSinsNpcRowFallback;
+        ushort audioRow = VoiceLines.Row("SilkIntro") ?? SilkSinsIntroAudioRowFallback;
+        await Send(player, InstanceNpcs.TextAudio(silkId, npcRow, audioRow, delayMs: 0, mode: 2),
+            $"0x01c7 SilkSins intro 0x{silkId:x} (NPCs {npcRow}, NPCTextAudio {audioRow})");
+    }
+
+    sealed class CompositeCampaignTransitionRegistration(
+        IDisposable hooks, IDisposable tick, IDisposable silkSins) : IDisposable
     {
         int disposed;
         public void Dispose()
         {
             if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+            silkSins.Dispose();
             tick.Dispose();
             hooks.Dispose();
         }
@@ -148,6 +258,27 @@ public static partial class Game
         return state;
     }
 
+    static string CampaignTransitionUnlockKey(string characterName, string type) =>
+        $"campaign-transition-unlock:{characterName}:{type}";
+
+    static bool HasActiveTransitionOpenDelay(Player player, CampaignTransitionSpec spec)
+    {
+        if (spec.OpenDelaySeconds <= 0 || player.Instance is not { } instance) return false;
+        string key = CampaignTransitionUnlockKey(CharacterName(player), spec.Type);
+        if (!instance.ContentState.TryGetValue(key, out string? raw)) return false;
+        if (!long.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out long unlockUtcMs))
+        {
+            instance.ContentState.TryRemove(key, out _);
+            return false;
+        }
+        if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() >= unlockUtcMs)
+        {
+            instance.ContentState.TryRemove(key, out _);
+            return false;
+        }
+        return true;
+    }
+
     internal static string CampaignTransitionType(AreaTransitionObject transition) => transition.SourceType ?? transition.Type;
 
     /// <summary>Scripted closed gates keep their Wake=false create flag; ordinary exits stay awake as before.</summary>
@@ -181,16 +312,29 @@ public static partial class Game
         return transition with
         {
             Components = components,
+            Height = CampaignTransitionType(transition) == ResonatorDeviceType + "Transition" ? null : transition.Height,
             TransitionState = state,
             InteractionState = (byte)(hasInteraction && open ? 1 : 0),
             Wake = open,
         };
     }
 
+    // The Grand Arena's wall doors and arena trapdoors keep this native type. The client creates them untransitioned,
+    // which disables targeting, unless the server sends the transitioned state. They are ordinary in-level exits.
+    const string GrandArenaAreaId = "1_4_5_2";
+    const string ReverseArenaExitType = "Metadata/MiscellaneousObjects/AreaTransitionToggleableReverse";
+    const byte ReverseArenaExitOpenState = 2;
+
     static byte InitialCampaignTransitionState(Player player, AreaTransitionObject transition)
     {
         var type = CampaignTransitionType(transition);
-        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { } spec) return 2;
+        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { } spec)
+        {
+            if (string.Equals(player.Layout.Id, GrandArenaAreaId, StringComparison.Ordinal)
+                && string.Equals(type, ReverseArenaExitType, StringComparison.OrdinalIgnoreCase))
+                return ReverseArenaExitOpenState;
+            return transition.TransitionState is byte existing ? existing : (byte)1;
+        }
         if (spec.Flag is null || !HasQuestObjectsModule(player)) return spec.OpenState;
         if (string.Equals(spec.Type, MalachaiEncounter.MalachaiDeathPortalType, StringComparison.OrdinalIgnoreCase))
             return player.Instance?.HasState(MalachaiEncounter.DeathPortalReadyFlag) == true
@@ -222,6 +366,22 @@ public static partial class Game
             if (!KeepsCampaignTransitionableType(CampaignTransitionType(transition))
                 && transition.Components?.Contains("Transitionable") != true)
                 continue;
+            // The same terrain markers occur in maps. Keep the source for gate rules, but use
+            // the ordinary exit on the wire outside the area that owns the script.
+            if (HasCampaignTransitionSpec(transition.Type)
+                && FindCampaignTransitionSpec(transition.Type, player.Layout.Id) is null)
+            {
+                string source = transition.SourceType ?? transition.Type;
+                ushort minimapIcon = transition.MinimapIcon != 0 ? transition.MinimapIcon
+                    : CampaignTransitionMinimapIcon(source);
+                player.ReplaceAreaTransition(id, transition with
+                {
+                    SourceType = source,
+                    Type = AreaTransitionObject.MetadataPath, Components = null, StateMachine = null,
+                    TransitionState = null, MinimapIcon = minimapIcon, Wake = true,
+                });
+                continue;
+            }
             var withComponents = transition.Components is null && AreaTransitionCatalog.ComponentsOf(transition.Type) is { } components
                 ? transition with { Components = components } : transition;
             byte state = runtime.DeliveredStates.TryGetValue(id, out byte stored)
@@ -328,6 +488,19 @@ public static partial class Game
         }
         runtime.DeliveredStates[id] = state;
         runtime.PendingStates.Remove(id);
+        var deliveredSpec = FindCampaignTransitionSpec(CampaignTransitionType(updated), player.Layout.Id);
+        if (deliveredSpec is { OpenDelaySeconds: > 0 } && player.Instance is { } inst)
+        {
+            string unlockKey = CampaignTransitionUnlockKey(CharacterName(player), deliveredSpec.Type);
+            if (before < deliveredSpec.OpenState && state >= deliveredSpec.OpenState)
+            {
+                long unlockUtcMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                    + (long)Math.Round(deliveredSpec.OpenDelaySeconds * 1000);
+                inst.ContentState[unlockKey] = unlockUtcMs.ToString(CultureInfo.InvariantCulture);
+            }
+            else if (state < deliveredSpec.OpenState)
+                inst.ContentState.TryRemove(unlockKey, out _);
+        }
         player.ReplaceAreaTransition(id, updated);
         return true;
     }
@@ -350,7 +523,7 @@ public static partial class Game
     {
         if (!HasQuestObjectsModule(player)) return true;
         var type = CampaignTransitionType(transition);
-        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { ScriptedOnEntry: true }) return true;
+        if (FindCampaignTransitionSpec(type, player.Layout.Id) is not { ScriptedOnEntry: true } spec) return true;
         // Re-derive the flag requirement instead of trusting the cached state: a removed quest flag closes the exit
         // even if no 0x02bc update reached the client yet.
         if (!CampaignTransitionFlagOpen(player, transition)) return false;
@@ -360,7 +533,8 @@ public static partial class Game
             : transition.TransitionState is byte layoutState
                 ? AreaTransitionObject.NormalizeTransitionState(layoutState)
                 : (byte)1;
-        return CampaignTransitionIsOpen(transition, state, player.Layout.Id);
+        if (!CampaignTransitionIsOpen(transition, state, player.Layout.Id)) return false;
+        return !HasActiveTransitionOpenDelay(player, spec);
     }
 
     static bool IsFlagDeferredByTalk534(Player player, string flag)
@@ -408,14 +582,26 @@ public static partial class Game
     }
 
 
+    static readonly RuleTable<(uint Id, TransitionEffect Effect)[], HashSet<uint>> CraterEffects = new();
+
+    static HashSet<uint> CachedSlavePensCraterEffectIds(Player player)
+    {
+        if (player.Layout.Id != "1_5_1") return [];
+        return CraterEffects.GetValue(player.Layout.Effects, FindCraterEffects);
+    }
+
     /// <summary>The specifically placed Slave Pens crater effect instances (one GlowyFX + one SlavePensIntroGround
     /// closest to each other). Other effects of those types in the area keep TransitionEffect.FinalState.</summary>
-    public static HashSet<uint> SlavePensCraterEffectIds(Player player)
+    public static HashSet<uint> SlavePensCraterEffectIds(Player player) =>
+        [.. CachedSlavePensCraterEffectIds(player)];
+
+    static HashSet<uint> FindCraterEffects((uint Id, TransitionEffect Effect)[] effects)
     {
         var ids = new HashSet<uint>();
-        if (player.Layout.Id != "1_5_1") return ids;
-        var glows = player.Layout.Effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/GlowyFX").ToArray();
-        var grounds = player.Layout.Effects.Where(e => e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/SlavePensIntroGround").ToArray();
+        var glows = effects.Where(e =>
+            e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/GlowyFX").ToArray();
+        var grounds = effects.Where(e =>
+            e.Effect.Type == "Metadata/MiscellaneousObjects/AreaTransitionEffects/SlavePensIntroGround").ToArray();
         if (glows.Length == 0 || grounds.Length == 0) return ids;
         (uint Id, int Dist) best = (0, int.MaxValue);
         uint bestGround = 0;
@@ -436,7 +622,7 @@ public static partial class Game
     public static byte TransitionEffectInitialState(Player player, uint id, TransitionEffect effect)
     {
         if (player.Layout.Id != "1_5_1") return TransitionEffect.FinalState;
-        if (!SlavePensCraterEffectIds(player).Contains(id)) return TransitionEffect.FinalState;
+        if (!CachedSlavePensCraterEffectIds(player).Contains(id)) return TransitionEffect.FinalState;
         if (player.Instance is { } instance && instance.ContentState.TryGetValue("slave_pens_intro_state", out var text)
             && byte.TryParse(text, out byte state)) return state;
         return 1;
@@ -475,6 +661,9 @@ public static partial class Game
         }
         await RetryPendingCampaignTransitions(player, "quest flags " + string.Join(", ", effective));
     }
+
+    const string ResonatorDeviceType = "Metadata/Terrain/Act4/Area7/Objects/PortalDevice";
+    const string ResonatorLeverType = ResonatorDeviceType + "Lever";
 
     sealed class ResonatorAttemptState
     {
@@ -530,18 +719,16 @@ public static partial class Game
                 Console.WriteLine($"[gateway] {player.Connection.Remote} ResonatorLever: already used");
                 return;
             }
-            const string leverType = "Metadata/Terrain/Act4/Area7/Objects/PortalDeviceLever";
-            const string deviceType = "Metadata/Terrain/Act4/Area7/Objects/PortalDevice";
             uint? leverId = null, deviceId = null;
             lock (player.QuestObjects)
                 foreach (var (id, value) in player.QuestObjects)
                 {
-                    if (value.Rule.ObjectType == leverType) leverId = id;
-                    else if (value.Rule.ObjectType == deviceType) deviceId = id;
+                    if (value.Rule.ObjectType == ResonatorLeverType) leverId = id;
+                    else if (value.Rule.ObjectType == ResonatorDeviceType) deviceId = id;
                 }
-            int leverIa = AreaTransitionCatalog.ComponentIndex(leverType, "InteractionAction");
-            int leverTr = AreaTransitionCatalog.ComponentIndex(leverType, "Transitionable");
-            int deviceTr = AreaTransitionCatalog.ComponentIndex(deviceType, "Transitionable");
+            int leverIa = AreaTransitionCatalog.ComponentIndex(ResonatorLeverType, "InteractionAction");
+            int leverTr = AreaTransitionCatalog.ComponentIndex(ResonatorLeverType, "Transitionable");
+            int deviceTr = AreaTransitionCatalog.ComponentIndex(ResonatorDeviceType, "Transitionable");
             long attemptToken = NextResonatorAttempt(player, instance, out var attemptState);
             bool startedSpinUp = false;
             bool committed = false;

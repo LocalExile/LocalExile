@@ -228,11 +228,14 @@ public static class Charges
         public (int Before, int After) Lose(ChargeType type, int count, Limits limits)
         {
             int before = Effective(type, limits);
-            if (count <= 0) return (before, before);
+            // A raised minimum can exceed the timed count. Never turn that floor into held charges.
+            int minimum = Math.Max(0, limits.Minimum);
+            if (count <= 0 || before <= minimum) return (before, before);
             int i = (int)type;
-            held[i] = Math.Clamp(before - count, 0, Math.Max(0, limits.Maximum));
+            int after = Math.Max(minimum, before - count);
+            held[i] = after > minimum ? after : 0;
             if (held[i] == 0) expiresAt[i] = double.NegativeInfinity;
-            return (before, Effective(type, limits));
+            return (before, after);
         }
 
         /// <summary>Sets a type's charges directly (the /charges command): <paramref name="count"/> held, lasting their

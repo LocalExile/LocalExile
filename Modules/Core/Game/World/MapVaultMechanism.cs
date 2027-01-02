@@ -302,7 +302,7 @@ public static class MapVaultMechanism
             }
             else if (now >= hide.CastAt && player.AiEnabled && boss.Aggro && !boss.Asleep && !boss.WorldHidden
                 && MonsterActionFactor(boss, now) > 0
-                && now >= boss.BusyUntil && now >= boss.FlinchUntil && !boss.StageRunning
+                && !boss.Busy(now) && now >= boss.FlinchUntil && !boss.StageRunning
                 && !RuntimeFor(world).Cadence.SwingPending(boss)
                 && Members(player).Any(member => InstancePresence.IsInGame(member) && member.PendingTransfer is null
                     && !member.Paused && !member.Immune && member.PlayerLife > 0 && !InGracePeriod(member)
@@ -366,7 +366,7 @@ public static class MapVaultMechanism
                         if (instance.World.Frames.View is { } viewer)
                             _ = SetWorldHidden(viewer, id, boss, false);
                         else
-                            boss.WorldHidden = false;
+                            SetWorldHiddenField(boss, false);
                     }
                 });
             }
@@ -390,8 +390,7 @@ public static class MapVaultMechanism
         foreach (uint id in ids.ToArray())
         {
             player.RemoveBlocker(id);
-            dirty |= player.DoorBarriers.Remove(id);
-            dirty |= player.SightDoorBarriers.Remove(id);
+            dirty |= player.RemoveDoorBarrier(id);
         }
         if (dirty) player.UpdateBarrier();
     }
@@ -578,7 +577,7 @@ public static class MapVaultMechanism
         if (string.IsNullOrEmpty(model)) return;
         var cells = ServerLevels.ModelWalkCells(model, obj.X, obj.Y, obj.Rotation, obj.Scale);
         if (cells.Count == 0) return;
-        player.DoorBarriers[obj.Id] = cells;
+        player.SetDoorBarrier(obj.Id, cells);
         player.UpdateBarrier();
         Barriers.GetOrCreateValue(player).Add(obj.Id);
     }
@@ -605,8 +604,7 @@ public static class MapVaultMechanism
         if (opened)
         {
             player.RemoveBlocker(door.Id);
-            bool removed = player.DoorBarriers.Remove(door.Id);
-            removed |= player.SightDoorBarriers.Remove(door.Id);
+            bool removed = player.RemoveDoorBarrier(door.Id);
             if (removed) player.UpdateBarrier();
             if (Barriers.TryGetValue(player, out var tracked)) tracked.Remove(door.Id);
             return;
@@ -618,11 +616,8 @@ public static class MapVaultMechanism
             player.RemoveBlocker(door.Id);
         if (barrier.Count > 0)
         {
-            player.DoorBarriers[door.Id] = barrier;
-            if (!string.IsNullOrEmpty(door.Model) && HasGameFiles() && ServerLevels.HasModelHull(door.Model))
-                player.SightDoorBarriers[door.Id] = ServerLevels.ModelSightCells(door.Model, door.X, door.Y, door.Rotation, door.Scale);
-            else
-                player.SightDoorBarriers.Remove(door.Id);
+            player.SetDoorBarrier(door.Id, barrier, !string.IsNullOrEmpty(door.Model) && HasGameFiles() && ServerLevels.HasModelHull(door.Model)
+                ? ServerLevels.ModelSightCells(door.Model, door.X, door.Y, door.Rotation, door.Scale) : null);
             player.UpdateBarrier();
         }
         Barriers.GetOrCreateValue(player).Add(door.Id);
@@ -843,7 +838,7 @@ public static class MapVaultMechanism
             if (m.Dead || m.Life <= 0) area.KilledBossRows.Add(v.Row);
             else alive = true;
         }
-        foreach (var pair in player.Area.DormantMonsters)
+        foreach (var pair in player.Area.DormantRoster)
         {
             var m = pair.Value;
             if (!m.Hostile || m.Variety is not { } v || !bossRows.Contains(v.Row)) continue;
@@ -956,7 +951,7 @@ public static class MapVaultMechanism
         var league = LeagueFor(player);
         var rules = league.Rules;
         var mapRun = MapRunOf(player);
-        string cardArea = mapRun?.Area.DivinationCardArea ?? areaId;
+        string cardArea = AtlasKeystoneMechanics.ResolveDivinationCardArea(player, mapRun, mapMods, rng);
         string? secondaryCardArea = mapRun?.Area.SecondaryDivinationCardArea;
         var context = DropContext.Container(areaId: areaId, leagueId: league.Id, hardMode: league.HardMode);
 
@@ -982,7 +977,8 @@ public static class MapVaultMechanism
             var at = player.Layout.Near((pile.X + rng.Next(-3, 4), pile.Y + rng.Next(-3, 4)));
             var ground = new WorldItemObject(at.X, at.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
-            await SendGroundItem(player, id, ground, $"vault treasure pile drops {drop.Type.Name}", justDropped: true);
+            string name = ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name;
+            await SendGroundItem(player, id, ground, $"vault treasure pile drops {name}", justDropped: true);
         }
     }
 }

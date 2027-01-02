@@ -116,15 +116,31 @@ public static class BeyondCatalog
         return All[^1];
     }
 
-    /// <summary>Picks one weighted Tainted currency item eligible for <paramref name="level"/>.</summary>
-    public static string? PickTainted(ItemCatalog items, int level, Random random)
+    /// <summary>Picks one weighted Tainted currency item eligible for <paramref name="level"/>.
+    /// <paramref name="allowVolatileVaalOrb"/> admits the Volatile Vaal Orb only for Beyond bosses
+    /// spawned in a Mirage.</summary>
+    public static string? PickTainted(ItemCatalog items, int level, Random random) =>
+        PickTainted(items, level, random, allowVolatileVaalOrb: false);
+
+    public static string? PickTainted(ItemCatalog items, int level, Random random, bool allowVolatileVaalOrb)
     {
-        int total = 0;
+        // Fallback weight matches the world.db beyond_tainted_currency row's 25/525.5 share
+        // relative to this compiled pool's 138 total weight.
+        const int volatileWeight = 7;
+        bool volatileEligible = allowVolatileVaalOrb
+            && items.Find(VaalCorruption.VolatileOrb) is { Supported: true } volatileOrb
+            && volatileOrb.DropLevel <= level;
+        int total = volatileEligible ? volatileWeight : 0;
         for (int i = 0; i < TaintedPool.Length; i++)
             if (items.Find(TaintedPool[i].Id) is { Supported: true } t && t.DropLevel <= level)
                 total += TaintedPool[i].Weight;
         if (total <= 0) return null;
         int roll = random.Next(total);
+        if (volatileEligible)
+        {
+            if (roll < volatileWeight) return VaalCorruption.VolatileOrb;
+            roll -= volatileWeight;
+        }
         for (int i = 0; i < TaintedPool.Length; i++)
             if (items.Find(TaintedPool[i].Id) is { Supported: true } t && t.DropLevel <= level
                 && (roll -= TaintedPool[i].Weight) < 0)

@@ -19,11 +19,20 @@ public sealed partial class UniqueCatalog
     sealed record RegisteredOverlay(long Id, string Owner, Definition Definition, double? DropWeight, double? RuthlessDropWeight);
     sealed record UniqueSnapshot(
         long DataRevision,
+        long ItemRevision,
         long LocalRevision,
         long SharedRevision,
         IReadOnlyList<Definition> All,
         Dictionary<string, (double? Normal, double? Ruthless)> OverlayWeights,
-        HashSet<string> OverlayNames);
+        HashSet<string> OverlayNames,
+        Dictionary<string, Definition[]> ByNameKey,
+        Dictionary<(uint BaseHash, uint WordHash), Definition> ByBaseAndWord,
+        Dictionary<uint, Definition[]> ByWordHash);
+
+    sealed record StockNameIndex(long Revision, HashSet<string> Names);
+
+    static readonly Lock _stockNameLock = new();
+    static StockNameIndex? _stockNames;
 
     static ImmutableArray<RegisteredOverlay> _sharedOverlays = [];
     static long _sharedNextId;
@@ -53,7 +62,7 @@ public sealed partial class UniqueCatalog
     public static IDisposable RegisterOverlay(string owner, Definition definition, double? dropWeight = null, double? ruthlessDropWeight = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        ValidateOverlay(definition);
+        definition = ValidateOverlay(definition);
         long id = Interlocked.Increment(ref _sharedNextId);
         double? normalWeight = dropWeight ?? definition.DropWeight;
         double? hardWeight = ruthlessDropWeight ?? definition.RuthlessDropWeight ?? normalWeight;
@@ -71,7 +80,7 @@ public sealed partial class UniqueCatalog
     public IDisposable Register(string owner, Definition definition, double? dropWeight = null, double? ruthlessDropWeight = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
-        ValidateOverlay(definition);
+        definition = ValidateOverlay(definition);
         long id = Interlocked.Increment(ref _localNextId);
         double? normalWeight = dropWeight ?? definition.DropWeight;
         double? hardWeight = ruthlessDropWeight ?? definition.RuthlessDropWeight ?? normalWeight;
@@ -84,7 +93,10 @@ public sealed partial class UniqueCatalog
         }));
     }
 
-    static void ValidateOverlay(Definition definition)
+    /// <summary>Checks a runtime definition and returns the copy to store: its mods and roll groups are snapshotted first, so
+    /// the caller changing its arrays afterwards cannot bypass what was checked. An option's modifier may be registered after
+    /// the unique, so only a weight of 0 or less (never drawn) takes an option out of a group's capacity.</summary>
+    static Definition ValidateOverlay(Definition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         if (string.IsNullOrWhiteSpace(definition.Name))
@@ -92,7 +104,72 @@ public sealed partial class UniqueCatalog
         if (string.IsNullOrWhiteSpace(definition.BaseTypeId))
             throw new ArgumentException("Unique definition BaseTypeId must be non-empty.", nameof(definition));
         ArgumentNullException.ThrowIfNull(definition.Mods);
+        var groups = new RollGroup[definition.RollGroups?.Length ?? 0];
+        for (int i = 0; i < groups.Length; i++)
+        {
+            var group = definition.RollGroups![i];
+            if (group is null || group.Options is null)
+                throw new ArgumentException("Unique definition RollGroups must not hold a null group or Options.", nameof(definition));
+            if (group.Options.Any(string.IsNullOrWhiteSpace))
+                throw new ArgumentException("Unique definition roll group Options must not hold a null or blank modifier id.", nameof(definition));
+            groups[i] = group with { Options = [.. group.Options], Weights = group.Weights is null ? null : [.. group.Weights] };
+        }
+        definition = definition with { Mods = [.. definition.Mods], RollGroups = definition.RollGroups is null ? null : groups };
+        bool repeats = definition.Name == "Precursor's Emblem";
+        foreach (var group in groups)
+        {
+            if (!ValidCount(group.Count) || group.HighLevelCount is int more && !ValidCount(more))
+                throw new ArgumentException($"Unique definition roll group counts must be 0 to {MaxRollCount}.", nameof(definition));
+            if (group.HighLevel is < 1 or > 100)
+                throw new ArgumentException("Unique definition roll group HighLevel must be an item level from 1 to 100.", nameof(definition));
+            // A group draws without replacement (Precursor's Emblem's repeats), so it needs that many options to draw from:
+            // the options that can be drawn (a weight above 0), at the most it draws at a reachable level.
+            if (!repeats && ReachableMax(group) > Eligible(group))
+                throw new ArgumentException("Unique definition roll group counts must not exceed its number of Options.", nameof(definition));
+        }
+        // One item draws from the groups of no variant and of its own variant: the total at every level stays bounded. The
+        // total only changes at a group's HighLevel, so level 1 and each HighLevel are all there is to check.
+        var shared = groups.Where(g => g.Variant is null).ToArray();
+        var sharedLevels = Levels(shared);
+        var sharedAt = sharedLevels.ToDictionary(level => level, level => DrawsAt(shared, level));
+        long SharedAt(int level) => sharedAt[sharedLevels.Last(l => l <= level)];
+        foreach (var variant in groups.Where(g => g.Variant is not null).GroupBy(g => g.Variant).Select(g => g.ToArray()).DefaultIfEmpty([]))
+            foreach (int level in sharedLevels.Concat(Levels(variant)).Distinct())
+                if (SharedAt(level) + DrawsAt(variant, level) > MaxRollCount)
+                    throw new ArgumentException($"Unique definition roll groups must draw at most {MaxRollCount} rows in total.", nameof(definition));
+        return definition;
     }
+
+    /// <summary>The item levels at which these groups' total can change: 1 and each group's HighLevel, in order.</summary>
+    static int[] Levels(IEnumerable<RollGroup> groups) => [.. groups.Select(g => g.HighLevel ?? 1).Append(1).Distinct().Order()];
+
+    /// <summary>The most a group draws at a level an item can have (1 to 100): a rise at level 1 leaves its base count unreachable.</summary>
+    static int ReachableMax(RollGroup group)
+    {
+        int high = group.HighLevelCount ?? group.Count;
+        return group.HighLevel is int from ? (from <= 1 ? high : Math.Max(group.Count, high)) : group.Count;
+    }
+
+    static int Eligible(RollGroup group)
+    {
+        int eligible = 0;
+        for (int i = 0; i < group.Options.Length; i++)
+        {
+            int weight = group.Weights is { } weights && i < weights.Length ? weights[i] : 1;
+            if (weight > 0) eligible++;
+        }
+        return eligible;
+    }
+
+    /// <summary>The most random rows one roll group can draw, and one item in total: a custom definition above either
+    /// is rejected at registration rather than summed.</summary>
+    internal const int MaxRollCount = 1000;
+
+    static bool ValidCount(int count) => count is >= 0 and <= MaxRollCount;
+
+    /// <summary>The rows <paramref name="groups"/> draw at item level <paramref name="level"/>.</summary>
+    static long DrawsAt(IEnumerable<RollGroup> groups, int level) =>
+        groups.Sum(g => (long)(g.HighLevel is int from && level >= from ? g.HighLevelCount ?? g.Count : g.Count));
 
     sealed class Undo(Action undo) : IDisposable
     {
@@ -193,22 +270,26 @@ public sealed partial class UniqueCatalog
     UniqueSnapshot CurrentSnapshot()
     {
         long dataRev = GameDataCatalog.Revision;
+        long itemRev = items.Revision;
         long localRev = Volatile.Read(ref _localRevision);
         long sharedRev = Volatile.Read(ref _sharedRevision);
         var current = Volatile.Read(ref _snapshot);
         if (current is not null
             && current.DataRevision == dataRev
+            && current.ItemRevision == itemRev
             && current.LocalRevision == localRev
             && current.SharedRevision == sharedRev)
             return current;
         lock (_snapshotLock)
         {
             dataRev = GameDataCatalog.Revision;
+            itemRev = items.Revision;
             localRev = Volatile.Read(ref _localRevision);
             sharedRev = Volatile.Read(ref _sharedRevision);
             current = _snapshot;
             if (current is not null
                 && current.DataRevision == dataRev
+                && current.ItemRevision == itemRev
                 && current.LocalRevision == localRev
                 && current.SharedRevision == sharedRev)
                 return current;
@@ -216,50 +297,112 @@ public sealed partial class UniqueCatalog
             var stock = GameDataCatalog.Uniques;
             var shared = _sharedOverlays;
             var local = _localOverlays;
+            IReadOnlyList<Definition> allList;
+            Dictionary<string, (double? Normal, double? Ruthless)> weights;
+            HashSet<string> overlayNames;
             if (shared.IsEmpty && local.IsEmpty)
             {
-                var stockSnap = new UniqueSnapshot(dataRev, localRev, sharedRev, stock,
-                    new Dictionary<string, (double?, double?)>(StringComparer.OrdinalIgnoreCase),
-                    new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-                Volatile.Write(ref _snapshot, stockSnap);
-                return stockSnap;
+                allList = stock;
+                weights = new Dictionary<string, (double?, double?)>(StringComparer.OrdinalIgnoreCase);
+                overlayNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+            else
+            {
+                var merged = new List<Definition>(stock.Length + shared.Length + local.Length);
+                merged.AddRange(stock);
+                var indexByKey = new Dictionary<(string Name, string Base), int>(merged.Count);
+                for (int i = 0; i < merged.Count; i++)
+                    indexByKey[(NameKey(merged[i].Name).ToUpperInvariant(), merged[i].BaseTypeId.ToUpperInvariant())] = i;
+                weights = new Dictionary<string, (double? Normal, double? Ruthless)>(StringComparer.OrdinalIgnoreCase);
+                overlayNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                void Apply(ImmutableArray<RegisteredOverlay> entries)
+                {
+                    for (int i = 0; i < entries.Length; i++)
+                    {
+                        var e = entries[i];
+                        string nameKey = NameKey(e.Definition.Name);
+                        overlayNames.Add(nameKey);
+                        var key = (nameKey.ToUpperInvariant(), e.Definition.BaseTypeId.ToUpperInvariant());
+                        if (indexByKey.TryGetValue(key, out int idx))
+                            merged[idx] = e.Definition;
+                        else
+                        {
+                            indexByKey[key] = merged.Count;
+                            merged.Add(e.Definition);
+                        }
+                        if (e.DropWeight is not null || e.RuthlessDropWeight is not null)
+                            weights[nameKey] = (e.DropWeight, e.RuthlessDropWeight);
+                    }
+                }
+
+                Apply(shared);
+                Apply(local);
+                allList = merged;
             }
 
-            var merged = new List<Definition>(stock.Length + shared.Length + local.Length);
-            merged.AddRange(stock);
-            var indexByKey = new Dictionary<(string Name, string Base), int>(merged.Count);
-            for (int i = 0; i < merged.Count; i++)
-                indexByKey[(NameKey(merged[i].Name).ToUpperInvariant(), merged[i].BaseTypeId.ToUpperInvariant())] = i;
-            var weights = new Dictionary<string, (double? Normal, double? Ruthless)>(StringComparer.OrdinalIgnoreCase);
-            var overlayNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-
-            void Apply(ImmutableArray<RegisteredOverlay> entries)
+            var byNameLists = new Dictionary<string, List<Definition>>(allList.Count, StringComparer.OrdinalIgnoreCase);
+            var byBaseAndWord = new Dictionary<(uint BaseHash, uint WordHash), Definition>(allList.Count);
+            var byWordLists = new Dictionary<uint, List<Definition>>(allList.Count);
+            for (int i = 0; i < allList.Count; i++)
             {
-                for (int i = 0; i < entries.Length; i++)
+                var d = allList[i];
+                string nk = NameKey(d.Name);
+                if (!byNameLists.TryGetValue(nk, out var nList)) byNameLists[nk] = nList = new List<Definition>(1);
+                nList.Add(d);
+
+                if (items.Find(d.BaseTypeId) is { } baseType
+                    && IdentityWithOverlays(d, baseType, overlayNames) is { } id)
                 {
-                    var e = entries[i];
-                    string nameKey = NameKey(e.Definition.Name);
-                    overlayNames.Add(nameKey);
-                    var key = (nameKey.ToUpperInvariant(), e.Definition.BaseTypeId.ToUpperInvariant());
-                    if (indexByKey.TryGetValue(key, out int idx))
-                        merged[idx] = e.Definition;
-                    else
-                    {
-                        indexByKey[key] = merged.Count;
-                        merged.Add(e.Definition);
-                    }
-                    if (e.DropWeight is not null || e.RuthlessDropWeight is not null)
-                        weights[nameKey] = (e.DropWeight, e.RuthlessDropWeight);
+                    byBaseAndWord.TryAdd((baseType.Hash, id.Word), d);
+                    if (!byWordLists.TryGetValue(id.Word, out var wList)) byWordLists[id.Word] = wList = new List<Definition>(1);
+                    wList.Add(d);
                 }
             }
+            var byNameKey = new Dictionary<string, Definition[]>(byNameLists.Count, StringComparer.OrdinalIgnoreCase);
+            foreach (var (k, v) in byNameLists) byNameKey[k] = [.. v];
+            var byWordHash = new Dictionary<uint, Definition[]>(byWordLists.Count);
+            foreach (var (k, v) in byWordLists) byWordHash[k] = [.. v];
 
-            Apply(shared);
-            Apply(local);
-
-            var built = new UniqueSnapshot(dataRev, localRev, sharedRev, merged, weights, overlayNames);
+            var built = new UniqueSnapshot(dataRev, itemRev, localRev, sharedRev, allList, weights, overlayNames,
+                byNameKey, byBaseAndWord, byWordHash);
             Volatile.Write(ref _snapshot, built);
             return built;
         }
+    }
+
+    UniqueName? IdentityWithOverlays(Definition definition, ItemCatalog.BaseType? baseType, HashSet<string> overlayNames)
+    {
+        bool overlay = overlayNames.Contains(NameKey(definition.Name))
+            || definition.NameWordHash is not null
+            || definition.VisualIdentityHash is not null
+            || definition.CustomName is { Length: > 0 };
+
+        string key = NameKey(definition.Name);
+        if (!overlay && definition.VisualIdentityId is not { Length: > 0 })
+            return _names.GetValueOrDefault(key);
+
+        UniqueName? stock = _names.GetValueOrDefault(key);
+        ushort? visual = definition.VisualIdentityHash is > 0 ? definition.VisualIdentityHash : null;
+        if (visual is null && definition.VisualIdentityId is { Length: > 0 } visualId)
+            visual = items.Visual(visualId) is > 0 and var v ? v : null;
+        if (visual is null && stock is { VisualIdentity: > 0 })
+            visual = stock.VisualIdentity;
+        if (visual is null && overlay && (baseType ?? items.Find(definition.BaseTypeId)) is { VisualIdentity: > 0 } resolvedBase)
+            visual = resolvedBase.VisualIdentity;
+        if (visual is null or 0)
+            return null;
+
+        uint? word = definition.NameWordHash ?? stock?.Word;
+        if (word is null && _uniqueWords.TryGetValue(key, out uint foundWord))
+            word = foundWord;
+        bool syntheticWord = false;
+        if (word is null && overlay)
+        {
+            word = ItemCatalog.ComputeHash32(definition.Name);
+            syntheticWord = true;
+        }
+        return word is null ? null : new(word.Value, visual.Value, syntheticWord);
     }
 
     public IReadOnlyList<Definition> All => CurrentSnapshot().All;
@@ -285,18 +428,31 @@ public sealed partial class UniqueCatalog
             ? (hardMode ? weight.Ruthless ?? weight.Normal : weight.Normal)
             : null;
 
-    bool IsOverlayUnique(Definition definition) =>
-        CurrentSnapshot().OverlayNames.Contains(NameKey(definition.Name));
-
     internal bool HasStockDefinition(string name)
     {
-        string key = NameKey(name);
-        var stock = GameDataCatalog.Uniques;
-        for (int i = 0; i < stock.Length; i++)
-            if (NameKey(stock[i].Name).Equals(key, StringComparison.OrdinalIgnoreCase))
-                return true;
-        return false;
+        long rev = GameDataCatalog.Revision;
+        var current = Volatile.Read(ref _stockNames);
+        if (current is null || current.Revision != rev)
+        {
+            lock (_stockNameLock)
+            {
+                rev = GameDataCatalog.Revision;
+                current = _stockNames;
+                if (current is null || current.Revision != rev)
+                {
+                    var stock = GameDataCatalog.Uniques;
+                    var set = new HashSet<string>(stock.Length, StringComparer.OrdinalIgnoreCase);
+                    for (int i = 0; i < stock.Length; i++) set.Add(NameKey(stock[i].Name));
+                    current = new StockNameIndex(rev, set);
+                    Volatile.Write(ref _stockNames, current);
+                }
+            }
+        }
+        return current.Names.Contains(NameKey(name));
     }
+
+    internal Definition? FindExactByNameKey(string nameKey) =>
+        CurrentSnapshot().ByNameKey.TryGetValue(nameKey, out var defs) && defs.Length > 0 ? defs[0] : null;
 
     /// <summary>Creatable collection entries include the named-map catalogue as well as equipment and jewels.</summary>
     public IReadOnlyList<(string Name, Item? Item)> CollectionItems(Random random)
@@ -319,36 +475,63 @@ public sealed partial class UniqueCatalog
     {
         // The catalogue's unique map (world.db unique_items) carries its fixed explicit mods; the named-map stock is the
         // bare identity, for a map the catalogue does not list.
-        if (All.FirstOrDefault(d => d.BaseTypeId.StartsWith("Metadata/Items/Maps/", StringComparison.Ordinal)
-                && NameKey(d.Name).Equals(NameKey(name), StringComparison.OrdinalIgnoreCase)) is { } definition
-            && Create(definition, random ?? Random.Shared) is { } created)
-            return created with { Identified = true };
+        string key = NameKey(name);
+        if (CurrentSnapshot().ByNameKey.TryGetValue(key, out var defs))
+        {
+            for (int i = 0; i < defs.Length; i++)
+            {
+                var d = defs[i];
+                if (d.BaseTypeId.StartsWith("Metadata/Items/Maps/", StringComparison.Ordinal)
+                    && Create(d, random ?? Random.Shared) is { } created)
+                    return created with { Identified = true };
+            }
+        }
         return items.MapStock.FirstOrDefault(e => e.Item.Rarity == ItemRarity.Unique
-            && NameKey(e.Name).Equals(NameKey(name), StringComparison.OrdinalIgnoreCase)) is { } entry ? entry.Item : null;
+            && NameKey(e.Name).Equals(key, StringComparison.OrdinalIgnoreCase)) is { } entry ? entry.Item : null;
     }
 
     public Definition? Find(string name)
     {
+        var snap = CurrentSnapshot();
         int variantStart = name.LastIndexOf(" (", StringComparison.Ordinal);
         if (variantStart > 0 && name.EndsWith(')'))
         {
             string parent = NameKey(name[..variantStart]), wanted = name[(variantStart + 2)..^1];
             // The bases of one unique can have different variants (Grand Spectrum).
-            var named = All.Where(d => d.Variants is not null && NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)).ToArray();
-            foreach (var definition in named)
-                if (definition.Variants!.FirstOrDefault(v => v.Name.Equals(wanted, StringComparison.OrdinalIgnoreCase)) is { } selected)
-                    return definition with { CreationVariant = selected.Name };
-            if (named.Length > 0) return null;
-            // "Forbidden Flame (Witch)" / "Forbidden Flame (Uber)" / "Forbidden Flame (Uber Shadow)": the class or
-            // Uber Eldritch pool whose ascendancy notable the jewel rolls.
-            if (ForbiddenJewels.Is(parent) && (ForbiddenJewels.IsClass(wanted) || ForbiddenJewels.IsUberVariant(wanted, out _))
-                && All.FirstOrDefault(d => d.Name == parent) is { } forbidden)
-                return forbidden with { CreationVariant = wanted };
+            if (snap.ByNameKey.TryGetValue(parent, out var named))
+            {
+                bool anyVariants = false;
+                for (int i = 0; i < named.Length; i++)
+                {
+                    var definition = named[i];
+                    if (definition.Variants is null) continue;
+                    anyVariants = true;
+                    for (int v = 0; v < definition.Variants.Length; v++)
+                        if (definition.Variants[v].Name.Equals(wanted, StringComparison.OrdinalIgnoreCase))
+                            return definition with { CreationVariant = definition.Variants[v].Name };
+                }
+                if (anyVariants) return null;
+                // "Forbidden Flame (Witch)" / "Forbidden Flame (Uber)" / "Forbidden Flame (Uber Shadow)": the class or
+                // Uber Eldritch pool whose ascendancy notable the jewel rolls.
+                if (ForbiddenJewels.Is(parent) && (ForbiddenJewels.IsClass(wanted) || ForbiddenJewels.IsUberVariant(wanted, out _)))
+                {
+                    for (int i = 0; i < named.Length; i++)
+                        if (named[i].Name == parent) return named[i] with { CreationVariant = wanted };
+                }
+            }
         }
-        return All.FirstOrDefault(d => NameKey(d.Name).Equals(NameKey(name), StringComparison.OrdinalIgnoreCase))
-            ?? All.FirstOrDefault(d => name.StartsWith(d.Name + " ", StringComparison.OrdinalIgnoreCase)
+        if (snap.ByNameKey.TryGetValue(NameKey(name), out var exact) && exact.Length > 0) return exact[0];
+        var all = snap.All;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var d = all[i];
+            if (name.StartsWith(d.Name + " ", StringComparison.OrdinalIgnoreCase)
                 && items.Find(d.BaseTypeId)?.Name.Equals(name[(d.Name.Length + 1)..], StringComparison.OrdinalIgnoreCase) == true)
-            ?? All.FirstOrDefault(d => d.Name.Contains(name, StringComparison.OrdinalIgnoreCase));
+                return d;
+        }
+        for (int i = 0; i < all.Count; i++)
+            if (all[i].Name.Contains(name, StringComparison.OrdinalIgnoreCase)) return all[i];
+        return null;
     }
 
     /// <summary><see cref="Find(string)"/> restricted to the definition whose base type Id or name is
@@ -358,16 +541,24 @@ public sealed partial class UniqueCatalog
     {
         var wanted = BaseCandidates(baseType);
         if (wanted.Count == 0) return null;
-        bool MatchesBase(Definition d, string? variantBase) =>
-            wanted.Any(id => id.Equals(variantBase ?? d.BaseTypeId, StringComparison.OrdinalIgnoreCase));
+        bool MatchesBase(Definition d, string? variantBase)
+        {
+            string target = variantBase ?? d.BaseTypeId;
+            for (int i = 0; i < wanted.Count; i++)
+                if (wanted[i].Equals(target, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
 
+        var snap = CurrentSnapshot();
         int variantStart = name.LastIndexOf(" (", StringComparison.Ordinal);
         if (variantStart > 0 && name.EndsWith(')'))
         {
             string parent = NameKey(name[..variantStart]), wantedVariant = name[(variantStart + 2)..^1];
+            if (!snap.ByNameKey.TryGetValue(parent, out var named)) return null;
             Definition? found = null;
-            foreach (var definition in All.Where(d => NameKey(d.Name).Equals(parent, StringComparison.OrdinalIgnoreCase)))
+            for (int i = 0; i < named.Length; i++)
             {
+                var definition = named[i];
                 if (definition.Variants is { Length: > 0 } variants
                     && variants.FirstOrDefault(v => v.Name.Equals(wantedVariant, StringComparison.OrdinalIgnoreCase)) is { } selected
                     && MatchesBase(definition, selected.BaseTypeId))
@@ -386,12 +577,29 @@ public sealed partial class UniqueCatalog
             }
             return found;
         }
-        var matches = All.Where(d => NameKey(d.Name).Equals(NameKey(name), StringComparison.OrdinalIgnoreCase) && MatchesBase(d, null)).ToList();
-        if (matches.Count > 0) return matches.Count == 1 ? matches[0] : null;
-        matches = All.Where(d => name.StartsWith(d.Name + " ", StringComparison.OrdinalIgnoreCase)
-            && MatchesBase(d, null)
-            && items.Find(d.BaseTypeId)?.Name.Equals(name[(d.Name.Length + 1)..], StringComparison.OrdinalIgnoreCase) == true).ToList();
-        return matches.Count == 1 ? matches[0] : null;
+        if (snap.ByNameKey.TryGetValue(NameKey(name), out var exactDefs))
+        {
+            Definition? single = null;
+            int count = 0;
+            for (int i = 0; i < exactDefs.Length; i++)
+                if (MatchesBase(exactDefs[i], null)) { single = exactDefs[i]; count++; }
+            if (count > 0) return count == 1 ? single : null;
+        }
+        Definition? prefixed = null;
+        int prefixedCount = 0;
+        var all = snap.All;
+        for (int i = 0; i < all.Count; i++)
+        {
+            var d = all[i];
+            if (name.StartsWith(d.Name + " ", StringComparison.OrdinalIgnoreCase)
+                && MatchesBase(d, null)
+                && items.Find(d.BaseTypeId)?.Name.Equals(name[(d.Name.Length + 1)..], StringComparison.OrdinalIgnoreCase) == true)
+            {
+                prefixed = d;
+                prefixedCount++;
+            }
+        }
+        return prefixedCount == 1 ? prefixed : null;
     }
 
     IReadOnlyList<string> BaseCandidates(string query)
@@ -426,8 +634,8 @@ public sealed partial class UniqueCatalog
     {
         if (Find(name) is not { } definition) return null;
         string key = NameKey(name);
-        var exact = All.Where(d => NameKey(d.Name).Equals(key, StringComparison.OrdinalIgnoreCase)).ToArray();
-        if (exact.Length > 1) definition = exact[random.Next(exact.Length)];
+        if (CurrentSnapshot().ByNameKey.TryGetValue(key, out var exact) && exact.Length > 1)
+            definition = exact[random.Next(exact.Length)];
         return Create(definition, random);
     }
 
@@ -530,7 +738,7 @@ public sealed partial class UniqueCatalog
             item = item with { Synthesised = true };
         }
         // A radius jewel's tree circle and Radius line are client-drawn from local_jewel_effect_base_radius, which some
-        // conversion jewels (The Light of Meaning, The Perandus Pact, The Red/Blue/Green Nightmare) omit from their
+        // conversion jewels (The Perandus Pact, The Red/Blue/Green Nightmare) omit from their
         // unique_item_mods rows. Gate on an active conversion effect and an exact fixed mod range so retired threshold
         // jewels receive no spurious circle and Divine Orbs cannot drift the radius.
         if (type.Class == "Jewel")
@@ -710,10 +918,12 @@ public sealed partial class UniqueCatalog
         return new(section, mod.Hash, values);
     }
 
-    /// <summary>The definition's roll of one stat. A range for the mod in world.db's mod_stat_overrides comes first.</summary>
+    /// <summary>The definition's roll of one stat, or an overlay's of a Foulborn modifier
+    /// (<see cref="MutatedUniqueCatalog.RegisterOverlay"/>). A range for the mod in world.db's mod_stat_overrides comes first.</summary>
     internal static (int Min, int Max)? RollOf(Definition definition, ModCatalog.Mod mod, ModSection section, int stat) =>
         !mod.RangeOverridden(stat) && definition.Ranges?.FirstOrDefault(range => range.Mod == mod.Id && range.Stat == stat
-            && range.Implicit == (section == ModSection.Implicit)) is { } own ? (own.Min, own.Max) : null;
+            && range.Implicit == (section == ModSection.Implicit)) is { } own ? (own.Min, own.Max)
+        : section == ModSection.Explicit && !definition.Mods.Contains(mod.Id) ? MutatedUniqueCatalog.RangeFor(definition.Name, mod, stat) : null;
 
     /// <summary>The mod list a unique puts <paramref name="mod"/> in when a spec omits its section: its roll group's
     /// list, explicit, implicit or hidden as the definition uses it, otherwise the mod's own default.</summary>
@@ -735,20 +945,41 @@ public sealed partial class UniqueCatalog
     public StatRoll? RollsOf(Item item) =>
         DefinitionOf(item) is { } definition ? (mod, section, stat) => RollOf(definition, mod, section, stat) : null;
 
-    /// <summary>Legacy base type of saved Eyes of the Greatwolf items from before the 3.29 TalismanGreatwolf move. The
-    /// client still ships Talisman4, so saved items keep that base and are resolved to the moved definition here.</summary>
-    const string LegacyEyesOfTheGreatwolfBaseId = "Metadata/Items/Amulets/Talismans/Talisman4";
+    /// <summary>Uniques whose definition moved to another base type, with the base their saved items still have. The client
+    /// ships the old bases too, so saved items keep them and are resolved to the moved definition here.</summary>
+    static readonly Dictionary<string, string> LegacyBaseIds = new(StringComparer.Ordinal)
+    {
+        ["Eyes of the Greatwolf"] = "Metadata/Items/Amulets/Talismans/Talisman4",
+        ["Drillneck"] = "Metadata/Items/Quivers/Quiver12",
+    };
 
-    bool IsLegacyEyesOfTheGreatwolfBase(Definition definition, uint itemType) =>
-        definition.Name == "Eyes of the Greatwolf"
-        && items.ByHash(itemType)?.Id == LegacyEyesOfTheGreatwolfBaseId;
+    bool IsLegacyBase(Definition definition, uint itemType) =>
+        LegacyBaseIds.TryGetValue(definition.Name, out var id) && items.ByHash(itemType)?.Id == id;
 
     /// <summary>The definition a unique item was made from (its base type and name word), or null.</summary>
-    public Definition? DefinitionOf(Item item) =>
-        item.Rarity == ItemRarity.Unique ? All.FirstOrDefault(d => items.Find(d.BaseTypeId) is { } baseType
-            && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash)
-                || IsLegacyEyesOfTheGreatwolfBase(d, item.TypeHash))
-            && Identity(d, baseType) is { } id && item.NameWords.Contains(id.Word)) : null;
+    public Definition? DefinitionOf(Item item)
+    {
+        if (item.Rarity != ItemRarity.Unique || item.NameWords.Count == 0) return null;
+        var snap = CurrentSnapshot();
+        var words = item.NameWords;
+        for (int i = 0; i < words.Count; i++)
+            if (snap.ByBaseAndWord.TryGetValue((item.TypeHash, words[i]), out var direct))
+                return direct;
+        // Fallback for unique maps (catalogued on tier-1 key, dropped on any MapKey tier) and uniques on a legacy base.
+        for (int i = 0; i < words.Count; i++)
+        {
+            if (!snap.ByWordHash.TryGetValue(words[i], out var defs)) continue;
+            for (int j = 0; j < defs.Length; j++)
+            {
+                var d = defs[j];
+                if (items.Find(d.BaseTypeId) is { } baseType
+                    && (baseType.Hash == item.TypeHash || SameMapKeyClass(baseType, item.TypeHash)
+                        || IsLegacyBase(d, item.TypeHash)))
+                    return d;
+            }
+        }
+        return null;
+    }
 
     // A unique map is catalogued on the tier-1 key but drops on the key of any tier.
     bool SameMapKeyClass(ItemCatalog.BaseType catalogued, uint itemType) =>

@@ -18,6 +18,8 @@ public static partial class Game
         RecentShatteredEnemy,
         RecentConsumedCorpse,
         RecentDetonatedMine,
+        RecentTriggeredTrap,
+        TotemShield,
         RecentChangedStance,
         RecentVaalUses,
         ElementalOverloadWindows,
@@ -48,6 +50,10 @@ public static partial class Game
         TraumaStacks,
         PlayerBurning,
         AuraSummary,
+        LifetapActive,
+        ArcaneSurge,
+        FireDotInspiration,
+        TotemShieldAndFire,
         Count
     }
 
@@ -200,12 +206,18 @@ public static partial class Game
             SkillDynamicKey.RecentShatteredEnemy => player.RecentEvents.Happened(StatConditions.ShatteredEnemy, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentConsumedCorpse => player.RecentEvents.Happened(StatConditions.ConsumedCorpse, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentDetonatedMine => player.RecentEvents.Happened(StatConditions.DetonatedMine, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.RecentTriggeredTrap => player.RecentEvents.Happened(TriggeredTrapEvent, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.TotemShield => PreviewTotemDefences(player, AreaTime(player)).MaxEnergyShield,
+            SkillDynamicKey.TotemShieldAndFire => TotemPreviewKey(PreviewTotemDefences(player, AreaTime(player))),
             SkillDynamicKey.RecentChangedStance => player.RecentEvents.Happened(StatConditions.ChangedStance, AreaTime(player)) ? 1 : 0,
             SkillDynamicKey.RecentVaalUses => RecentVaalUseCount(player),
             SkillDynamicKey.ElementalOverloadWindows => player.RecentEvents.ActiveSkillCritFingerprint(AreaTime(player)),
             SkillDynamicKey.CombatRush => CombatRushToken(player, AreaTime(player)),
             SkillDynamicKey.Bladestorm => BladestormToken(player),
             SkillDynamicKey.InspirationCharges => player.SupportGems.InspirationCharges,
+            SkillDynamicKey.LifetapActive => Lifetap.ActiveAt(player, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.ArcaneSurge => ArcaneSurgeActive(player, AreaTime(player)) ? 1 : 0,
+            SkillDynamicKey.FireDotInspiration => ActiveInspirationCharges(player, AreaTime(player)),
             SkillDynamicKey.ElusiveActive => ElusiveFactor(player) > 0 ? 1 : 0,
             SkillDynamicKey.NightbladeElusive => NightbladeElusiveMultiplier(player),
             SkillDynamicKey.LivingSpectres => LivingSummons(player, "Spectre", AreaTime(player)),
@@ -290,6 +302,7 @@ public static partial class Game
             map = stats as Dictionary<uint, int>;
         }
         public IReadOnlyDictionary<uint, int> Inner => stats;
+        public SkillStatMap Overlay() => new(stats, tracker);
         public int this[uint key] { get { tracker.Read(key); return map is not null ? map[key] : stats[key]; } }
         public bool TryGetValue(uint key, out int value)
         {
@@ -305,6 +318,123 @@ public static partial class Game
         public IEnumerable<int> Values { get { tracker.ReadAll(); return stats.Values; } }
         public int Count { get { tracker.ReadAll(); return stats.Count; } }
         public IEnumerator<KeyValuePair<uint, int>> GetEnumerator() { tracker.ReadAll(); return stats.GetEnumerator(); }
+        IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
+    /// <summary>Shared immutable player final-stat snapshot referenced by all unaffected skills on a tick.</summary>
+    internal sealed class SkillBaseStats(Dictionary<uint, int> map, (uint Key, int Value)[] pairs,
+        Dictionary<uint, int>? prevMap, uint[]? changedKeys)
+    {
+        public readonly Dictionary<uint, int> Map = map;
+        public readonly (uint Key, int Value)[] Pairs = pairs;
+        public readonly Dictionary<uint, int>? PrevMap = prevMap;
+        public readonly uint[]? ChangedKeys = changedKeys;
+    }
+
+    /// <summary>A gem skill's local overrides and removals over the shared player base stats.</summary>
+    internal sealed class SkillStatOverlay(Dictionary<uint, int> written, (uint Key, int Value)[] writtenOrder,
+        HashSet<uint>? removed)
+    {
+        public readonly Dictionary<uint, int> Written = written;
+        public readonly (uint Key, int Value)[] WrittenOrder = writtenOrder;
+        public readonly HashSet<uint>? Removed = removed;
+
+        public bool ContainsLocal(uint key) => Written.ContainsKey(key) || (Removed is not null && Removed.Contains(key));
+    }
+
+    /// <summary>Zero-clone view of one skill's wire stat list: shared player base + per-skill overlay, preserving
+    /// exact insertion/wire order while allowing O(changed) 0x1b4 diffs without cloning 350-element arrays.</summary>
+    internal sealed class OverlaySkillStats(SkillBaseStats baseStats, SkillStatOverlay overlay)
+        : IReadOnlyList<(uint Key, int Value)>
+    {
+        public readonly SkillBaseStats Base = baseStats;
+        public readonly SkillStatOverlay Overlay = overlay;
+        int _count = -1;
+        (uint Key, int Value)[]? _materialized;
+
+        public bool TryGetEffective(uint key, out int value)
+        {
+            if (Overlay.Written.TryGetValue(key, out value)) return true;
+            if (Overlay.Removed is not null && Overlay.Removed.Contains(key)) { value = 0; return false; }
+            return Base.Map.TryGetValue(key, out value);
+        }
+
+        public int Count
+        {
+            get
+            {
+                int c = _count;
+                if (c >= 0) return c;
+                int extra = 0, removedBase = 0;
+                var map = Base.Map;
+                var order = Overlay.WrittenOrder;
+                for (int i = 0; i < order.Length; i++)
+                    if (!map.ContainsKey(order[i].Key)) extra++;
+                if (Overlay.Removed is { Count: > 0 } rem)
+                    foreach (uint key in rem)
+                        if (map.ContainsKey(key)) removedBase++;
+                return _count = Base.Pairs.Length - removedBase + extra;
+            }
+        }
+
+        (uint Key, int Value)[] Materialize()
+        {
+            var pairs = new (uint Key, int Value)[Count];
+            int i = 0;
+            var basePairs = Base.Pairs;
+            var written = Overlay.Written;
+            var rem = Overlay.Removed;
+            for (int j = 0; j < basePairs.Length; j++)
+            {
+                var p = basePairs[j];
+                if (rem is not null && rem.Contains(p.Key)) continue;
+                pairs[i++] = (p.Key, written.TryGetValue(p.Key, out int own) ? own : p.Value);
+            }
+            var order = Overlay.WrittenOrder;
+            var map = Base.Map;
+            for (int j = 0; j < order.Length; j++)
+            {
+                var p = order[j];
+                if (!map.ContainsKey(p.Key)) pairs[i++] = p;
+            }
+            return pairs;
+        }
+
+        (uint Key, int Value)[] GetOrMaterialize()
+        {
+            if (Volatile.Read(ref _materialized) is { } cached) return cached;
+            var arr = Materialize();
+            Volatile.Write(ref _materialized, arr);
+            return arr;
+        }
+
+        public (uint Key, int Value) this[int index] => GetOrMaterialize()[index];
+
+        public IEnumerator<(uint Key, int Value)> GetEnumerator()
+        {
+            if (Volatile.Read(ref _materialized) is { } arr)
+            {
+                for (int i = 0; i < arr.Length; i++) yield return arr[i];
+                yield break;
+            }
+            var basePairs = Base.Pairs;
+            var written = Overlay.Written;
+            var rem = Overlay.Removed;
+            for (int j = 0; j < basePairs.Length; j++)
+            {
+                var p = basePairs[j];
+                if (rem is not null && rem.Contains(p.Key)) continue;
+                yield return (p.Key, written.TryGetValue(p.Key, out int own) ? own : p.Value);
+            }
+            var order = Overlay.WrittenOrder;
+            var map = Base.Map;
+            for (int j = 0; j < order.Length; j++)
+            {
+                var p = order[j];
+                if (!map.ContainsKey(p.Key)) yield return p;
+            }
+        }
+
         IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
     }
 
@@ -394,6 +524,22 @@ public static partial class Game
         public (uint Key, int Value)[] PairsUntracked() => !reAdded
             ? FastPairs()
             : Replay(player, Log);
+
+        /// <summary>Returns an overlay-backed stat list sharing <paramref name="baseStats"/> whenever no key was
+        /// removed-and-readded (99.9% of skills), avoiding copying the ~350 player base stats per skill.</summary>
+        public IReadOnlyList<(uint Key, int Value)> StatsListUntracked(SkillBaseStats? baseStats, out SkillStatOverlay? overlay)
+        {
+            if (reAdded || baseStats is null)
+            {
+                overlay = null;
+                return PairsUntracked();
+            }
+            var order = new (uint Key, int Value)[written.Count];
+            int i = 0;
+            foreach (var (key, value) in written) order[i++] = (key, value);
+            overlay = new SkillStatOverlay(written, order, removed.Count == 0 ? null : removed);
+            return new OverlaySkillStats(baseStats, overlay);
+        }
 
         public Dictionary<uint, int> ToDictionaryUntracked()
         {

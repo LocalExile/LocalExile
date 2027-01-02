@@ -100,7 +100,8 @@ public sealed partial class DeepwaterModule
         uint id = await SpawnProp(module, player, at, null, null, null);
         if (id == 0) return;
         var info = QuestObjectTypes.Find(CollectionChest);
-        if (info is { Blocking: true }) player.SetObjectBlocker(id, at.X, at.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info is { Blocking: true }) player.SetObjectBlocker(id, at.X, at.Y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: true);
         (state.Chest, state.ChestAt, state.ChestReach) = (id, (at.X, at.Y), (info?.Size ?? 1) + 2);
     }
 
@@ -111,7 +112,7 @@ public sealed partial class DeepwaterModule
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
-        player.BenchOpen = false;
+        global::Game.CloseBenchState(player);
         player.ModuleWindow = DeepwaterExtraction.CollectionWindow;
         player.ModuleWindowAnchor = (DeepwaterExtraction.CollectionWindow, state.ChestAt.X, state.ChestAt.Y);
         await PlayerOf(player).Send(InstanceWaypoints.OpenUi(CollectionUi, state.Chest),

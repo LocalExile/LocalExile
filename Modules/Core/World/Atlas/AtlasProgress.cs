@@ -27,6 +27,10 @@ public static class AtlasProgress
         public bool IsUniqueMap { get; init; }
         public bool RequiresSpecificItem { get; init; }
         public bool IsNightmareMap { get; init; }
+        /// <summary>The node has a bonus objective (<c>AtlasNode.__col29</c>, the 100 regular maps). The client counts
+        /// every node in its bonus set as an Atlas Objective (0x1409938b0), so only these are sent as
+        /// bonus-completed.</summary>
+        public bool HasBonusObjective { get; init; }
         /// <summary>True when Maven can witness this Atlas node for Atlas1..5 invitations (<c>AtlasNode.__col28</c>).</summary>
         public bool IsWitnessable { get; init; }
         public int Region { get; init; } = -1;
@@ -71,7 +75,7 @@ public static class AtlasProgress
         if (!CompletesMap(node, monster)) return false;
         if (area is null) return true;
         if (monster.VarietyId == BossForms.PortLast && BossForms.PortShellRemaining(area)) return false;
-        foreach (var remaining in area.Monsters.Values.Concat(area.DormantMonsters.Values))
+        foreach (var remaining in area.Monsters.Values.Concat(area.DormantRoster.Values))
         {
             if (!remaining.Hostile || remaining.Dead || remaining.Life <= 0) continue;
             if (monster.ObjectId != 0 && remaining.ObjectId == monster.ObjectId) continue;
@@ -90,12 +94,19 @@ public static class AtlasProgress
     public static IReadOnlySet<string> BonusCompleted(ISavedData data) =>
         ReadIds(data.Get(BonusKey) ?? data.Get(CompletedKey));
 
+    /// <summary>Completed bonus objectives as the client counts them: bonus-completed nodes with
+    /// <see cref="Node.HasBonusObjective"/> (at most 100). Unique and Nightmare maps have their own lines.</summary>
+    public static int BonusObjectives(ISavedData data)
+    {
+        var bonus = BonusCompleted(data);
+        return Maps.Count(node => node.HasBonusObjective && bonus.Contains(node.Id));
+    }
+
     internal static void ApplyCompletionQuantity(MapOpening request)
     {
         if (request.Campaign || request.Opening is not { Area.UsesAtlas: true } opening
             || OfArea(opening.Area.Id) is not { IsNormalMap: true, RequiresSpecificItem: false }) return;
-        var bonus = BonusCompleted(Program.WorldOf(Program.PlayerOf(request.Player)).AccountData);
-        int count = Maps.Count(node => node.IsNormalMap && !node.RequiresSpecificItem && bonus.Contains(node.Id));
+        int count = BonusObjectives(Program.WorldOf(Program.PlayerOf(request.Player)).AccountData);
         if (count < 4) return;
 
         uint key = Stat.MapUnscaledItemDropQuantityPlusPct;
@@ -320,6 +331,11 @@ public static class AtlasProgress
             ? [0x01, 0xa3, tangleCount, cleansingCount, voidstones, 0x07, 0, .. new byte[MaskBytes], .. new byte[MaskBytes], 0]
             : [0x01, 0xa3, tangleCount, cleansingCount, voidstones, 0x03, 0, .. new byte[MaskBytes], .. new byte[MaskBytes]];
 
+    internal static bool IsPastMasks(Node node) => node.Row >= MaskRows;
+
+    internal static IEnumerable<Node> CompletionsPastMasks(IReadOnlySet<string> completed) =>
+        Maps.Where(n => IsPastMasks(n) && completed.Contains(n.Id));
+
     static void SetBit(byte[] mask, int row)
     {
         if ((uint)row < MaskRows) mask[row >> 3] |= (byte)(1 << (row & 7));
@@ -360,7 +376,7 @@ public static class AtlasProgress
         foreach (var node in Maps)
         {
             if (completed.Contains(node.Id)) SetBit(revealed, node.Row);
-            if (bonusCompleted.Contains(node.Id)) SetBit(done, node.Row);
+            if (node.HasBonusObjective && bonusCompleted.Contains(node.Id)) SetBit(done, node.Row);
         }
         // The client draws each quadrant extension only when its Voidstone socket is in the first mask.
         foreach (var corner in Loaded.VoidstoneCorners)
@@ -481,10 +497,11 @@ public static class AtlasProgress
     public const byte NodePointFlag = 0x01;
 
     /// <summary>S→C 0x1a4: u16 BE AtlasNode HASH16, u8 tangleCount (+0xc408), u8 cleansingCount (+0xc409),
-    /// u8 flags (bit 0: <see cref="NodePointFlag"/>, bit 1: bonus completed, bit 2: Maven witnessed).</summary>
+    /// u8 flags (bit 0: <see cref="NodePointFlag"/>, bit 1: bonus completed, only on a
+    /// <see cref="Node.HasBonusObjective"/> node, bit 2: Maven witnessed).</summary>
     public static byte[] NodeMessage(Node node, bool bonus = true, bool witnessed = false, byte tangleCount = 0, byte cleansingCount = 0) =>
         [0x01, 0xa4, (byte)(node.Hash16 >> 8), (byte)node.Hash16, tangleCount, cleansingCount,
-            (byte)((bonus ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
+            (byte)((bonus && node.HasBonusObjective ? 0x02 : 0) | (witnessed ? 0x04 : 0))];
 
     static (IReadOnlyList<Node> Maps, IReadOnlySet<int> OnAtlas, IReadOnlyDictionary<string, Node> ByArea,
         IReadOnlyList<(int Row, int Region, int[] Connections)> VoidstoneCorners) Load(string folder)
@@ -501,7 +518,7 @@ public static class AtlasProgress
         var byRow = new Dictionary<int, (string Id, ushort Hash16, string Name, HashSet<int> Areas)>();
         void Add(int r, string id, ushort hash, string name, IEnumerable<int> areaIndexes)
         {
-            if (r < 0 || r >= MaskRows) return;
+            if (r < 0) return;
             if (!byRow.TryGetValue(r, out var cur))
                 byRow[r] = cur = (id, hash, name, []);
             foreach (int i in areaIndexes)
@@ -516,10 +533,11 @@ public static class AtlasProgress
             foreach (var row in atlas)
             {
                 int r = index++;
-                if (r >= MaskRows) continue;
                 if (row.Bool("NotOnAtlas")) continue;
-                onAtlas.Add(r);
-                if (row.IntOrNull("VoidstoneSlot") is >= 0 and < 4)
+                // Above the masks, stock anomalies are tracked by AtlasAnomalies through league quest flags.
+                if (r >= MaskRows && row.IntOrNull("__col37") is > 0 and <= Quests.League.Count) continue;
+                if (r < MaskRows) onAtlas.Add(r);
+                if (r < MaskRows && row.IntOrNull("VoidstoneSlot") is >= 0 and < 4)
                     voidstoneCorners.Add((r, row.IntOrNull("Region") ?? -1,
                         [.. row.Ints("Connections").Where(connection => (uint)connection < MaskRows)]));
                 bool map = row.Bool("IsNormalMap") || row.Bool("IsUniqueMap");
@@ -537,9 +555,11 @@ public static class AtlasProgress
                 foreach (var row in ClientTables.Table("MapDeviceRecipes"))
                 {
                     if (row.IntOrNull("AtlasNode") is not int r || row.IntOrNull("WorldArea") is not int areaIndex) continue;
-                    if (r < 0 || r >= atlas.Count || r >= MaskRows || areaIndex <= 0 || areaIndex >= areaRows.Count) continue;
+                    if (r < 0 || r >= atlas.Count || areaIndex <= 0 || areaIndex >= areaRows.Count) continue;
                     var atlasRow = atlas[r];
                     if (atlasRow.Bool("NotOnAtlas")) continue;
+                    // Above the masks, stock anomaly recipes are tracked by AtlasAnomalies through league quest flags.
+                    if (r >= MaskRows && atlasRow.IntOrNull("__col37") is > 0 and <= Quests.League.Count) continue;
                     Add(r, atlasRow.Text("Id") ?? "", (ushort)atlasRow.Int("HASH16"),
                         areaRows[areaIndex].Name is { Length: > 0 } named ? named : atlasRow.Text("Id") ?? "",
                         [areaIndex]);
@@ -601,6 +621,7 @@ public static class AtlasProgress
                 IsUniqueMap = isUnique,
                 RequiresSpecificItem = requiresSpecific,
                 IsNightmareMap = isNightmare,
+                HasBonusObjective = isNormalBonus,
                 IsWitnessable = isWitnessable,
                 Region = atlasRow.IntOrNull("Region") ?? -1,
                 ConnectionRows = [.. atlasRow.Ints("Connections")],

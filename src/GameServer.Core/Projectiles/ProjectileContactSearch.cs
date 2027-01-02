@@ -1,7 +1,8 @@
 namespace GameServer.Core.Projectiles;
 
-/// <summary>Optional broad phase for a world with its own spatial index. A sweep needs all actors whose
-/// motion can enter the supplied circle, expanded by their own radius (or size times the size factor).
+/// <summary>Optional broad phase for a world with its own spatial index. Both <see cref="CollectSweepActors"/> and
+/// <see cref="IOrderedProjectileWorld.CollectActorsNear"/> / <see cref="IProjectileWorld.ActorsNear"/> must include all
+/// actors whose body radius/size can overlap the supplied circle (expanding by each actor's radius or max actor size).
 /// Return false without writing to request ordinary collection. Positions must be stable within a single Take.</summary>
 public interface IProjectileSweepWorld : IOrderedProjectileWorld
 {
@@ -23,17 +24,17 @@ public sealed partial class ProjectileRuntime
     }
 
     // Bound the union of flight segments, including both endpoints. A square contact can reach a
-    // corner sqrt(2) times as far as its half-width. Continuations that search around another actor,
-    // walls and repeat contacts (which also forget distant actors) retain the full ordered snapshot.
+    // corner sqrt(2) times as far as its half-width. Continuations (Split, Chain, ForceWall) query
+    // sweepWorld.CollectActorsNear around their contact point when a sweep is active, and Repeat != Once checks
+    // world.Actor for forgotten contacts that left the sweep region.
     bool CollectSweep(IProjectileSweepWorld host, long from, long until, List<ProjectileActor> actors)
     {
-        if (Interactions.Count != 0 || areaInteractions is { Count: > 0 }) return false;
         double left = double.PositiveInfinity, top = left, right = double.NegativeInfinity, bottom = right;
         double factor = 1;
         double seconds = (until - from) / (double)QuantaPerSecond;
-        foreach (var p in moving)
+        for (int i = 0; i < moving.Count; i++)
         {
-            if (p.Split > 0 || p.Chain > 0 || DirectHitRule(p).Repeat != ProjectileRepeat.Once) return false;
+            var p = moving[i];
             if (p.WaitUntil > from || !p.Profile.DirectDamage || p.Profile is { Lobbed: true, LobbedEnemyContacts: false })
                 continue;
             double reach = p.Profile.Radius;
@@ -74,15 +75,21 @@ public sealed partial class ProjectileRuntime
         public const double Slack = .01;
 
         readonly List<ProjectileActor> orderedActors = [];
+        public readonly List<ProjectileActor> ContinuationScratch = [];
         bool stablePositions;
+        public bool UsedSweep { get; private set; }
         public IReadOnlyList<ProjectileActor> Actors(IProjectileWorld world, long from, long until)
         {
+            UsedSweep = false;
             if (world is not IOrderedProjectileWorld ordered) return world.Actors(from, until);
             orderedActors.Clear();
             stablePositions = ordered is IProjectileSweepWorld;
             if (ordered is IProjectileSweepWorld host && ReferenceEquals(host.Runtime.activeSearch, this)
                 && host.Runtime.CollectSweep(host, from, until, orderedActors))
+            {
+                UsedSweep = true;
                 return orderedActors;
+            }
             ordered.CollectActors(from, until, orderedActors);
             return orderedActors;
         }
@@ -273,15 +280,18 @@ public sealed partial class ProjectileRuntime
 
         // Spawn adds every new flight to Pending, including children created during a contact.
         // A count mismatch now means a callback consumed some other flight from the queue.
-        public void Prepare(SortedDictionary<long, ProjectileEntity> projectiles, long now)
+        public void Prepare(List<ProjectileEntity> flights, long now)
         {
-            if (reuseFlights && changed.Count == 0 && Deferred.Count + Pending.Count == projectiles.Count)
+            if (reuseFlights && changed.Count == 0 && Deferred.Count + Pending.Count == flights.Count)
                 return;
             Deferred.Clear();
             Pending.Clear();
-            foreach (var p in projectiles.Values)
+            for (int i = 0; i < flights.Count; i++)
+            {
+                var p = flights[i];
                 if (reuseFlights && p.SweepFrom >= now && !NeedsSweep(p)) Deferred.Enqueue(p, (p.SweepFrom, p.Id));
                 else Pending.Add(p);
+            }
         }
 
         bool NeedsSweep(ProjectileEntity p)
@@ -308,6 +318,8 @@ public sealed partial class ProjectileRuntime
             Deferred.Clear();
             Pending.Clear();
             orderedActors.Clear();
+            ContinuationScratch.Clear();
+            UsedSweep = false;
             Array.Clear(previous, 0, saved);
             saved = 0;
             TrackFlights = false;

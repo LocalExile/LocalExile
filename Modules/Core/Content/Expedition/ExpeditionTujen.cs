@@ -146,13 +146,13 @@ public static class ExpeditionTujen
         return new(InstanceExpedition.TujenHaggleCounter, counterPrice, countered);
     }
 
-    internal static async Task SendMoodBitmaskAsync(Player player, IEnumerable<(int SlotIndex, byte MoodNibble)> slots)
+    internal static async Task SendMoodBitmaskAsync(Player player, IEnumerable<(int SlotIndex, byte MoodNibble)> slots, Func<bool> still)
     {
         if (player.Closed || player.LeavingArea) return;
         ulong mask = BuildMoodBitmask(slots);
         await Send(player,
             InstanceExpedition.TujenMoodBitmask(mask),
-            $"0x0176 Tujen mood bitmask 0x{mask:x16}");
+            $"0x0176 Tujen mood bitmask 0x{mask:x16}", still: still);
     }
 
     /// <summary>Handles C→S <c>0x0177</c> (Tujen haggle offer): evaluates offer against hidden target &amp; patience,
@@ -376,7 +376,7 @@ public static class ExpeditionTujen
 
     /// <summary>Generates Tujen's Black Scythe stock (13–16 slots normal, 4–6 Ruthless, matching <c>ExpeditionNPCs</c>
     /// row 1): currencies, Stacked Decks, Essences, Blight Oils, Scarabs, Vaal Fragments,
-    /// Delirium/Breach/Ritual Splinters, Gems, Maps, and standard Jewels (NO retired Incubators, Timeless Splinters,
+    /// Delirium/Ritual Splinters, Gems, Maps, and standard Jewels (NO retired Incubators, Timeless Splinters,
     /// or Abyss Jewels per PR #1949 3.29 parity). Fossils from the historical table are now Delve-only.</summary>
     internal static List<Item> RollStock(Player player, int level, bool hardMode, Random rng)
     {
@@ -460,14 +460,8 @@ public static class ExpeditionTujen
             }
             else if (roll < 86)
             {
-                // Non-retired splinters: Delirium, Breach, Ritual (NO Legion/Timeless splinters per PR #1949).
-                int pick = rng.Next(3);
-                ItemCatalog.BaseType? splinter = pick switch
-                {
-                    0 => pools.DeliriumSplinter,
-                    1 => pools.RitualSplinter,
-                    _ => pools.BreachSplinters.Length > 0 ? pools.BreachSplinters[rng.Next(pools.BreachSplinters.Length)] : null,
-                };
+                // The splinters Tujen still sells in 3.29: Breach Splinters are gone and Timeless Splinters come only from Legion.
+                var splinter = rng.Next(2) == 0 ? pools.DeliriumSplinter : pools.RitualSplinter;
                 if (splinter is not null)
                 {
                     int maxStack = Math.Max(1, Math.Min((int)splinter.MaxStack, hardMode ? 5 : 20));

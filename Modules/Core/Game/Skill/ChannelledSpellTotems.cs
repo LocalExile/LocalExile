@@ -140,23 +140,16 @@ public static partial class Game
         }
     }
 
-    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
-        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
-        double sourceDamageMore = 1) =>
-        PulseTotemScorchingRayLocked(player, sourceId, origin, own, caster, aim, now, sourceDamageMore, totem: null);
-
-    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
-        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
-        double sourceDamageMore, TotemState.Totem? totem)
+    static double TotemScorchingRayDps(Player player, IReadOnlyDictionary<uint, int> own,
+        IReadOnlyDictionary<uint, int> caster, IReadOnlyDictionary<uint, int> stats, double duration, double sourceDamageMore, double now)
     {
-        var stats = MergeSkillStats(caster, own);
         int Get(uint stat) => stats.GetValueOrDefault(stat);
         double increased = DamageStats.GlobalDamageIncrease(Get) + Get(Stat.FireDamagePlusPct) + Get(Stat.ElementalDamagePlusPct)
             + Get(Stat.DamageOverTimePlusPct) + Get(Stat.FireDamageOverTimePlusPct) + Get(Stat.BurnDamagePlusPct)
             + Get(Stat.FireBeamDamagePlusPct) + Get(Stat.DamageOverTimePlusPctWithSpells);
         double more = DamageStats.ElementalMore(Get(Stat.CombinedElementalDamagePlusPctFinal))
             * Math.Max(0, 1 + own.GetValueOrDefault(Stat.SupportTotemDamagePlusPctFinal) / 100d)
-            * InspirationElementalDamageFactor(player, own);
+            * FireDotInspirationFactor(player, now, own);
         if (Get(Stat.SpellDamageModifiersApplyToSkillDot) != 0)
         {
             increased += DamageStats.SpellIncrease(Get);
@@ -168,12 +161,26 @@ public static partial class Game
             more *= Math.Max(0, 1 + own.GetValueOrDefault(key) / 100d);
         double multiplier = Math.Max(0, 1 + ((double)Get(Stat.DotMultiplierPlus) + Get(Stat.FireDotMultiplierPlus)
             + Get(Stat.DamageOverTimeMultiplierPlusWithSpells)) / 100d);
-        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
-            caster.GetValueOrDefault, own.GetValueOrDefault);
         double dps = own.GetValueOrDefault(Stat.BaseFireDamageToDealPerMinute) / 60d
             * Math.Max(0, 1 + increased / 100d) * more * multiplier
             * Game.SupportedDotMore(DamageType.Fire, Get) * sourceDamageMore;
-        dps = new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
+        return new SkillDamageContext(SkillHitKind.Spell, stats).OverTime(new(DamageType.Fire, dps, duration)).DamagePerSecond;
+    }
+
+    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
+        double sourceDamageMore = 1) =>
+        PulseTotemScorchingRayLocked(player, sourceId, origin, own, caster, aim, now, sourceDamageMore, totem: null);
+
+    public static void PulseTotemScorchingRayLocked(Player player, uint sourceId, (int X, int Y) origin,
+        IReadOnlyDictionary<uint, int> own, IReadOnlyDictionary<uint, int> caster, (int X, int Y) aim, double now,
+        double sourceDamageMore, TotemState.Totem? totem)
+    {
+        var stats = MergeSkillStats(caster, own);
+        int Get(uint stat) => stats.GetValueOrDefault(stat);
+        double duration = SkillDurationModifiers.Seconds(own.GetValueOrDefault(Stat.BaseSkillEffectDuration),
+            caster.GetValueOrDefault, own.GetValueOrDefault);
+        double dps = TotemScorchingRayDps(player, own, caster, stats, duration, sourceDamageMore, now);
         double length = RayBaseLength * Math.Max(0, 1 + Get(Stat.FireBeamLengthPlusPct) / 100d);
         int rawExposure = own.GetValueOrDefault(Stat.BaseFireDamageResistancePct);
         int exposure = rawExposure < 0 ? InflictedExposure(Get, DamageType.Fire, rawExposure) : 0;

@@ -65,8 +65,14 @@ sealed class Seams(TerrainCache files, LevelRandom rng, TileGrid grid, int offse
 
     // 0x142024050 on the tile's own key (tile data +0x40, grounds left out of keys included): no edge types but
     // wildcard ones (.et +0x48 bit 7) and one ground on every corner.
-    internal static bool PlainFill(TerrainCache files, TileDef tile) =>
-        tile.Key.Edges.All(e => e is null || files.Edge(e)?.Wildcard == true) && tile.KeyGrounds.Distinct().Count() == 1;
+    internal static bool PlainFill(TerrainCache files, TileDef tile)
+    {
+        var edges = tile.Key.Edges;
+        for (int i = 0; i < 4; i++)
+            if (edges[i] is { } e && files.Edge(e)?.Wildcard != true) return false;
+        var g = tile.KeyGrounds;
+        return g[1] == g[0] && g[2] == g[0] && g[3] == g[0];
+    }
 
     /// <summary><c>0x14202c6b0</c>: some entry of the area belongs to a tilised room.</summary>
     bool InRoom(int x, int y, int w, int h)
@@ -80,7 +86,7 @@ sealed class Seams(TerrainCache files, LevelRandom rng, TileGrid grid, int offse
     /// <summary><c>0x14202dec0</c>.</summary>
     void Repair(int x, int y, TileEntry e, int direction, TileEntry neighbour)
     {
-        var key = e.Tile.Key.Rotate(e.Orientation);
+        var key = e.Tile.RotatedKey(e.Orientation);
         var list = new List<(TileDef Tile, int Orientation, int Weight)>();
         foreach (var c in store.Candidates("", key))
         {
@@ -158,7 +164,7 @@ sealed class Seams(TerrainCache files, LevelRandom rng, TileGrid grid, int offse
                 if (r < c.Weight) { ch = c; break; }
                 r -= c.Weight;
             }
-            var chKey = ch.Tile.Key.Rotate(ch.Orientation);
+            var chKey = ch.Tile.RotatedKey(ch.Orientation);
             int cv = (ch.Side & 1) == 0 ? chKey.Width : chKey.Height;
             var (dx, dy) = Orientation.Directions[ch.Side];
             int nx = x + dx * w, ny = y + dy * h;

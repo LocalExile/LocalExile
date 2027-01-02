@@ -58,7 +58,7 @@ public sealed partial class BestiaryEncounter
         foreach (var saved in kept.Beasts)
         {
             object body = (object?)player.Area.Monsters.GetValueOrDefault(saved.Id)
-                ?? player.Area.DormantMonsters.GetValueOrDefault(saved.Id) ?? (object)saved.Id;
+                ?? player.Area.DormantRoster.GetValueOrDefault(saved.Id) ?? (object)saved.Id;
             var beast = run.Add(saved.Id, body, saved.Red);
             beast.Variety = saved.Variety;
             beast.Captured = saved.Captured;

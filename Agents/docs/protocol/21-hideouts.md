@@ -10,7 +10,8 @@ editing, logging in to the hideout, where the player arrives in a map.
 `/hideout` works only from a town, a hideout or a non-combat hub (such as The Rogue Harbour), as in retail. The client
 sends typed `/hideout <name>` as the same 0x16 command 45 (robot 2026-12-10), so it is refused too; inside a hub its
 argument resolves the target like 0x17a (an online character in the same league that the player may visit). Elsewhere
-the client shows ClientStrings `CommandMustBeUsedInTownOrHideout` (S→C 0x0018 ClientStrings, row + 1). The Gateway
+the client shows `BackendErrors` 333 (`0x014d`, `CantChangeToHideoutFromHere`, "You can't go to this area from here.",
+S→C 0x0018). The Gateway
 accepts 0x17a only while the area's waypoint object (0x2f00) is in walk-up range.
 
 ```mermaid
@@ -112,8 +113,11 @@ always use seed 1, also where other areas get random seeds (`WorldAreaHideouts`)
 
 | Message | Bytes | Meaning |
 |---|---|---|
-| C→S 0x16 command 45 | `0016 2D 0000` | `/hideout`: Commands.dat row 44 `WarpToHideout` + 1 (`SendsGenericCommandPacket`); the client never sends it as chat |
+| C→S 0x16 command 45 | `0016 2D 0000` | `/hideout`: Commands.dat row 44 `WarpToHideout` + 1 |
 | C→S 0x17a | `017A 0008 446576576974636800 002F00 00` | the World panel's Hideout button: u16 n + n bytes UTF-8 character name (whose hideout), u32 BE the waypoint object the panel was opened from, u8 (0) |
+
+Chat `/hideout [name]` shares the same handler (`SendsGenericCommandPacket`) and emits `BackendErrors 333` (`0x014d`)
+outside a non-combat hub or before town.
 
 Both change area to the character's hideout with the waypoint arrival (`PendingTransfer.AtWaypoint`): the player
 appears next to the hideout's waypoint. The hideout's waypoint opens the World panel as any other (16-waypoints.md).
@@ -163,11 +167,19 @@ instance + 8, so its +0xd068 is +0xd070:
   The node is added to +0xd030, with bit 0x2 also to +0xd070 (bonus completed), with bit 0x4 its area to +0xcff0 (Maven
   witnessed).
 
+The Atlas Skill Points panel (`0x1409938b0`) and Kirac's shop (`0x140755a00`) count every +0xd070 node as an Atlas
+Objective (size at +0xd080, out of the `AtlasNode.__col29` rows), so the server puts only `__col29` nodes (the 100
+regular maps) in +0xd070; a unique or Nightmare map there showed "107/100". Unique and Nightmare Maps lines count
++0xd030 instead (`IsUniqueMap`, `__col36`). The Vault Pass count (0x012a `mapCompletionCount`) sends the same
+`__col29` count, out of `BattlePasses.MapCompletionCount` (100).
+
 The Atlas module (`AtlasProgress.cs`) saves completed, bonus-completed, Maven-witnessed, Memory Line, and Shaped Region
-state per character. Area entry sends one filled 0x1a3 with the 0x3d presets, before 0x21, so the HUD is not up and does
-not announce them (live 2026-11-01: a filled 0x1a3 or a 0x1a4 after 0x21 listed every saved map as completed). A kill,
-in an AtlasNode's Area1/Area2, of its WorldAreas `Bosses_MonsterVarietiesKeys` or of any unique monster sends 0x1a4
-(flags 0x02 bonus, 0x04 witnessed) and refreshes 0x1a3. `/atlas_complete <one map>` sends 0x1a4 like a first completion;
+state per character. Area entry sends one filled 0x1a3 with the 0x3d presets, before 0x21, followed by 0x1a4 replays
+for saved completions past the stock masks (`row >= 170`), so the HUD is not up and does not announce them (live
+2026-11-01: a filled 0x1a3 or a 0x1a4 after 0x21 listed every saved map as completed). A kill, in an AtlasNode's
+Area1/Area2, of its WorldAreas `Bosses_MonsterVarietiesKeys` or of any unique monster sends 0x1a4 (flags 0x02 bonus,
+0x04 witnessed) and refreshes 0x1a3 for stock nodes; for a first completion or Maven witness past the stock masks,
+the server refreshes 0x1a3 (with the other past-mask 0x1a4 replays) before sending that node's 0x1a4. `/atlas_complete <one map>` sends 0x1a4 like a first completion;
 `/atlas_complete all` only saves; `/atlas_reset` sends an empty 0x1a3. Method: [re/013](../re/013-atlas-progress.md).
 
 ## 5. The map device: slots, Activate, portals
@@ -231,6 +243,16 @@ HideoutEditing module emits it on hideout entry for the placed Delirium/Ritual/E
 The window's button handler `0x140c284f0` sends 0x00d8 in mode 0xd (`Map1`, row 13), **C→S 0x0297** (3 bytes: u8 boss
 option) in mode 0x5e (`MemoryLineMaps1`, row 94), and **C→S 0x0298** (3 bytes: u8 invitation slot 0..10) in mode 0x56
 (`MavenInvitations`, row 86).
+Row 94 holds the active Memory Line's next map: before UI `0x42` opens, the server puts a map of the line type's tier
+(`MemoryLineType.Tier`) into its first free cell with 0xbf, and the item's map-key word names the step's WorldAreas
+`HASH16`. It is crafted in place. 0x0297 checks it, its scarabs and a Divine Vessel against that area, whatever node is
+selected (`GameEvents.MapItemArea`), and uses them up together. Picking the map up, displacing it, offering it in a
+trade or a sale, copying it and making it unique are refused. With all four cells taken the map is not placed, and
+0x0297 refuses the items without using them, also when they would open a map of their own. A refusal of 0x0297 is final
+(`MapOpening.Refuse`): no other module opens something else with these items. [ESTIMATE] The map starts as a normal,
+identified map without an implicit mod.
+Ctrl + click sends 0x00e4 / 0x00e5 for this window as for the hideout device's, so the open window decides whether the
+item moves to or from row 94 or row 13.
 The server checks the slots itself (`MapDevice.Check`): only maps and map fragments, and exactly one map. Otherwise
 nothing is consumed and a chat line (S→C 0x17) gives the reason. Then the slots are emptied (0xbf), the map's area
 opens (Maps.dat `BaseItemTypesKey` → `Regular_WorldAreasKey`), and six portals appear around the device (where they
@@ -631,9 +653,17 @@ When local guild storage is spawned, its block_league_flag HaveGuild (native id 
 league flags through the ordinary Player component update. GuildStash's native collision predicate checks this
 flag even though the local storage is per-account and no real guild membership is implemented. Disabling the
 Positioned blocking flag through 0x2b2 is incorrect: it also removes the stash from blocking spatial buckets.
-Blocking objects use object_size minus one (Heist Locker 2, Harvest station 7); static nonblocking objects use
-their model hull (ordinary crafting bench about 9.273 cells). Interaction approaches use the registered clearance.
-A nonblocking object has editor size -1, distinct from a blocking object whose size is 0.
+Blocking objects use object_size minus one (Heist Locker 2, Harvest station 7); static objects with a non-empty
+default unnamed model Hull section (`Sections[0]`, matching `0x141e06e40`) also attach a rasterized distance-field
+`HullMask` (`0x141d8ad70` → `0x141d8b430`, stored in `hideout_collision_hulls`) with rotation and mirroring applied.
+Blocking ones keep `max(0, object_size - 1)` alongside the mask; nonblocking ones use size `-1`.
+None of the 162 extracted models set `disable_rotation`; the `ServerLevels.ModelHull` fallback preserves it.
+`hideout_collision_radii` likewise covers `Sections[0]` only as fallback for objects without a mask.
+Interaction approaches use `max(max(0, size), StampedExtent)` (or the ceiling of the fallback circle radius).
+Live 2026-12-22 (3.29.3d): moving and rotating the crafting bench re-rasterized its `HullMask` (`17x22` → `21x24` →
+`23x24` → `24x25`), saved across area re-entry via `EnterAreaFixtures`, and opened stash and bench with zero snaps.
+A nonblocking object has editor size -1 without a hull or fallback radius (0 with one), distinct from a blocking
+object whose size is 0.
 Waypoints and dropped loot remain traversable; built-in scenery remains governed by the area's terrain walk grid.
 The complete stationary scene is registered before arrival collision correction, in addition to regular tick checks.
 Live checks covered all nine functional hideout objects (Nessa, Niko, Helena, Kirac, both stashes, both benches
@@ -922,10 +952,15 @@ exact population, reward-tier and exclusive drop weights are server policy, not 
 
 S→C `0x226` carries two BE u16 values: previous and current sulphite.
 The native gauge updates its fill fraction on this event; full `0x228` state alone refreshes its values and capacity.
-After a full-state capacity refresh, an unchanged-value `0x226` refreshes the fill without changing the saved balance.
+After a full-state capacity refresh, a `0x226` refreshes the fill; the saved balance does not change.
+The HUD shows a "+N Sulphite" gain for a `0x226` whose current is not below its previous (an equal pair shows "+0"),
+so a refresh sends the previous one above the balance, which shows no popup while the balance is below the u16 maximum
+65,535 (the shipped capacity tops out at 65,000; at 65,535 an equal pair is still sent).
 `/sulphite` sends both, so 500 with capacity 1200 targets a fill fraction of 5/12.
 The paused chart does not advance the progress bar's interpolation normally.
-Two unchanged-value events synchronize previous/target while retaining the old current value until the next UI tick.
+Two identical events for an unchanged saved balance synchronize previous/target while retaining the old current value
+until the next UI tick. Their two fields differ below the maximum: at 500 both carry (501, 500), at 65,535 both carry
+(65,535, 65,535).
 That tick raises the fill-change event and moves the numeric label to the fill edge even while paused. A third event
 overwrites current too and suppresses this invalidation (0x1404304d0, 0x1418cb100). Verified with 300 -> 301 -> 300.
 Area entry, chart opening and `/sulphite` synchronize this way; travelling resource changes can use single deltas.
@@ -1063,9 +1098,11 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   so its angle is atan2(dx,-dy) + pi, unlike the character. Native Wheels follow actual displacement; the lamp is bone-attached.
   Powered DelveLight lamps every 30 cells carry the preceding lamp id; the native client joins and lights
   their cable. Trails belong to the current visit, not the durable checkpoint graph.
-  The native `DelveRobotTrigger` uses `circles_of_virtue/aoe_circle.ao` at scale 43: its ~509-world-unit
-  mesh radius corresponds to 20 cells. The start marker uses that model through PermanentServerEffect;
-  the raw trigger's client scripts crashed during entry (3.29.3c, fault 0x141df0e19).
+  The native `DelveRobotTrigger` uses `circles_of_virtue/aoe_circle.ao` at scale 43.
+  On new-instance trips it sits about 30 cells ahead along the rail and triggers when the player steps within 10 cells
+  (inside the 30-cell `delve_immunity` aura, `DelveDarkness.BaseLightRadius`; native `DelveLight.light_radius` is 60);
+  in-place trips start immediately without spawning a trigger.
+  The old 3.29.3c crash at `0x141df0e19` happened before `Awake = true` was set on the trigger object.
   `DelveWaypointObject_paua.ao` plays `Audio/Sound Effects/Skills/DelveLeague/RobotCart/End` at time zero
   of `Waypoint_rig` clip 0 (`activate`, 966 ms); the ordinary waypoint AO has no completion sound.
   Replacing DelveRobot with the clickable DelveMapViewer removes the robot's own light. A powered static
@@ -1115,14 +1152,29 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
     HideoutDoodads row. Capped at 750 custom decorations per hideout. A pet (no HideoutDoodads row) is its Pet.dat object
     with PetAi owner 0, at its saved facing. A type the server cannot write gets a chat line instead.
   - `C→S 0x5c` (6 bytes, the generic u32 class `0x1431767e8`): the editor's Delete key (`0x140204210`, VK_DELETE) on
-    the selected object, u32 BE its object id. It and `C→S 0x5d` (6 bytes, u32 BE object id) reclaim a custom
-    decoration (core stations, NPCs, and occupied Item Display Cases are protected); on a map device variant or its
-    button they bring back the template's device.
+    the selected object, u32 BE its world object id. `C→S 0x5d` (6 bytes, `0x140916590` / `0x140915fe0`) carries the
+    owned MTX **record id** (u32 BE) instead of an object id. Both reclaim a custom decoration (core stations, NPCs,
+    and occupied Item Display Cases are protected); on a map device variant (or its button via `0x5c`) they bring back
+    the template's device.
+  - Variation updates, mirroring, and singleton stations (3.29.3c): `S→C 0x02bc` updates `HideoutDoodad` in place
+    (6 bytes: `u32 LE hash`, `u8 variation`, `u8 applyModel = 1`, slot 20 `0x1415dbbe0` → `0x1415dd7a0` →
+    `0x141e1fbb0`), which also applies the exported `"variation"` state without overwriting other live shared states;
+    `HideoutDoodads.__col10` (`+0x5c`) overrides the variation count when positive. `Positioned` mirroring uses
+    `flags0 & 1` on create (`0x141e323f0`) and in-place `S→C 0x01bf` (13 bytes, `0x141fe6e00` / `0x141e33fd0` case 7),
+    sent only for objects with `HideoutDoodad`. `FixedHideoutDoodadTypes` and `HideoutNPCs` singletons placed from the
+    Decorations menu reposition or replace the existing station/skin (respecting unlock flags) rather than duplicating.
   - `C→S 0x5e` (3 bytes, writer `0x140e27920`, sender `0x140213f10`): u8 mode (0 reclaims all custom decorations, 1 also
     resets saved station placements; refused while any Item Display Case holds a stored item).
-  - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0xffff` = default);
-    persisted in the hideout save and reported by `/save_hideout`. 3.29.3c has no `S→C 0x255` handler because the
-    client starts local track playback in `0x140bb7f57` before sending (re-entry replay is not wired).
+  - `C→S 0x255` (4 bytes, writer `0x141f99160`, sender `0x140bb8010`): u16 BE `Music.dat` row (`0` or `0xffff` = default);
+    persisted in the hideout save and reported by `/save_hideout`. Selecting a new row in `0x140bb7f10` only updates
+    UI highlight and sends `0x255` (only re-clicking the already-selected `Random` row, `HASH16 0xb027`, calls
+    `0x14102d540` directly). Playback is driven by `World::UpdateMusic` (`0x141658e10`, ticked from `0x141659a87`),
+    which reads primary area stat `map_music_override` (`0x21e5` / `8677`, `Stat.MapMusicOverride`) from `[rdi + 0x120]`,
+    indexes `Music.dat[val]` (`0` = default environment music, `1` = Silence, `2` = Random, `> 2` = track row), and calls
+    `MusicManager::SetMusic` (`0x14102d230`) on change. The server broadcasts `S→C 0x019e` (`AreaStatUpdate`) for
+    `Stat.MapMusicOverride` to everyone in the hideout on `0x255`, on `0x0213` import when `layout.MusicHash` resolves
+    to an available hideout row (or `0` for default), and replays it on `PlayerEntered` when the saved override is
+    non-zero.
   - Item Display Case (`Metadata/MiscellaneousObjects/Hideout/ItemDisplayCase`): its `ItemDisplayCase` component is
     read by `0x141e6bf30` (vtable `0x1435b39c8` slots 17 and 20 thunk to slot 22; `ClientItemDisplayCase`'s
     `0x1400ecff0` is the empty one): `u8 flags`, bit0 an unframed `Item` payload follows (reader `0x1421f2d00`), bit1 a
@@ -1152,8 +1204,10 @@ the exported SulphiteEnrage rows do not disclose the official daemon's radius or
   - `C→S 0x0075` (12 bytes: `u32 BE inventoryId`, `u32 BE itemId`, `u16 BE nodeHash16`) and `C→S 0x0076` (17 bytes: `u32 BE typeHash`, `u32 BE inventoryId`, `u16 BE tabIndex`, `u16 BE subIndex`, `u8 flags`, `u16 BE nodeHash16`) apply currency items to Atlas nodes.
     The 3.29.3d client sends `0x0075` for a carried Scrying Orb and for consecutive applications from a carried Orb of Scouring stack while Shift is held. The type-based form has no individual Scrying Orb origin.
     The ScryingOrb item component carries its source WorldAreas HASH16 as a little-endian u16 (reader `0x14250a320`). The destination comes from the Atlas click. An Orb of Scouring removes the connection from either endpoint.
-  - `Rulesets.dat` row `99` (`AtlasPrimordialBossInfluenceRules`, `0x141750170` / `0x141e4c7e0`): `S→C 0x001f` + `S→C 0x02c9` sub-id `0` carries 6 lists of `(u8 count, count × (u16 LE Mods.HASH16, compact-int stat values))` for the Primordial Altar HUD tracker.
-  - Eldritch Altars (`TangleAltar` / `CleansingFireAltar`): area stat `0x2a03` (`map_atlas_primordial_boss_influence`: `1` Tangle, `2` Cleansing Fire, `0x140c78279`) chooses frame art; altar choices sit in `0x02bb` `BaseData` (`0x140c78140`: 12 `int32[]` keys, `values[0] = Mods.HASH32`, `values[1..] = statValues`); clicking an option sends `C→S 0x028e` (7 bytes, `0x141f96e50`: `u32 BE altarEntityId`, `u8 choice` `1|2`).
+  - `Rulesets.dat` row `99` (`AtlasPrimordialBossInfluenceRules`, `0x141750170` / `0x141e4c7e0`):
+    `S→C 0x001d` header + pre-`0x0021` `S→C 0x02c9` sub-id `0` carries 6 lists of
+    `(u8 count, count × (u16 LE Mods.HASH16, compact-int stat values))` for the Primordial Altar HUD tracker.
+  - Eldritch Altars (`TangleAltar` / `CleansingFireAltar`): area stat `0x2a03` (`map_atlas_primordial_boss_influence`: `1` Tangle, `2` Cleansing Fire, `0x140c78279`) chooses frame art; altar choices sit in `0x02bb` `BaseData` (`0x140c78140`: 12 `int32[]` keys, `values[0] = Mods.HASH32`, `values[1..] = statValues`); clicking the altar from any distance opens its choice UI (`0x140cafac0` → `0x140c7b170`, no range test) and clicking an option sends `C→S 0x028e` (7 bytes, `0x141f96e50`: `u32 BE altarEntityId`, `u8 choice` `1|2`), which the server accepts from any distance. The Memory Altar (`Memories_of_Zana/MemoryAltar`) has its own UI (`0x140c9c500`) that reads only `0xa65b6ae2` (top, choice 1) and `0xde45464e` (bottom, choice 2), with the same values; with other keys both halves show no text.
   - `S→C 0x007b` Atlas/device screens (`0x142169dd0`): kind `0x42` (`MemoryLinesMapDeviceScreen`, `0x140dcba80`, `C→S 0x0297`), kind `0x52` (`MavenInvitationMapDeviceScreen`, `0x140dcbb20`, `u8 invSlot 0..10`, `C→S 0x0298`), and kind `0x1e` (`KiracMissionUI`, no-op in 3.29 — Kirac missions are replaced by Astrolabe Shaped Regions via `0x01a3` `0x10`, while `KiracLevels` drives Kirac's shop level/reroll at `0x140755a00`).
   - In 3.29, `S→C 0x02c9` row 112 (`MavenBossFightRules`, `0x141731a60`) sub-id 0 carries a state byte
     and four LE floats for angle, speed, zero acceleration and elapsed seconds. Sub-ids 1 and 2 stop and start

@@ -42,12 +42,33 @@ public static class FlaskCharges
     static readonly string[] s_flaskMaxChargesInputs = ["base_max", "local_extra"];
     static readonly string[] s_flaskChargesPerUseInputs = ["base_used", "local_used", "character_used"];
 
-    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct)
+    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct) =>
+        KillCharges(rarity, mods, grantedPct, 0);
+
+    /// <param name="speciesPct">The monster variety's own <see cref="SpeciesKillIncrease"/>: the same stat as the
+    /// rarity mod's, so the two add.</param>
+    public static double KillCharges(MonsterRarity rarity, ModCatalog mods, int grantedPct, int speciesPct)
     {
-        int rarityIncrease = rarity == MonsterRarity.Normal ? 0 : RarityIncrease(rarity, mods);
+        int rarityIncrease = (rarity == MonsterRarity.Normal ? 0 : RarityIncrease(rarity, mods)) + speciesPct;
         double code = KillBase * (100 + rarityIncrease) / 100.0 * Math.Max(0, 100.0 + grantedPct) / 100.0;
         return !Quantities.HasOverrides ? code
             : Quantities.OfDouble("flask_kill_charges", code, s_flaskKillChargesInputs, [KillBase, rarityIncrease, grantedPct]);
+    }
+
+    /// <summary>A variety's own increase from monster_slain_flask_charges_granted_+% on its Mods.dat rows
+    /// (KaomArcherEmerge +200, the Elder guardians' minions +100 and +150). The two negative rows (TalismanT2Rat -95,
+    /// ElderGuardian3Clone -700) are not applied.</summary>
+    public static int SpeciesKillIncrease(IReadOnlyList<int> rows, ModCatalog mods)
+    {
+        int pct = 0;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            if (mods.Row(rows[i]) is not { } mod) continue;
+            for (int s = 0; s < mod.Stats.Count; s++)
+                if (mod.Stats[s].Id == Stat.MonsterSlainFlaskChargesGrantedPlusPct)
+                    pct += Math.Max(0, mod.Stats[s].Min);
+        }
+        return pct;
     }
 
     static int RarityIncrease(MonsterRarity rarity, ModCatalog mods) =>
@@ -91,37 +112,122 @@ public static class FlaskCharges
     /// Nothing while
     /// the shared cooldown runs (<see cref="Carry.TryCrit"/>, which starts it only when some source exists).
     /// <paramref name="roll"/>: a number below its argument.</summary>
-    public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, bool Full)> flasks, (int Chance, int Sure) character,
-        Carry carry, double now, Func<int, int> roll)
+    public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, bool Full)> flasks,
+        (int Chance, int Sure) character, Carry carry, double now, Func<int, int> roll)
     {
-        var adapted = new (uint Id, int Chance, int Sure, bool Full)[flasks.Count];
+        bool charSource = character.Chance > 0 || character.Sure > 0;
+        bool hasEligible = false;
         for (int i = 0; i < flasks.Count; i++)
-            adapted[i] = (flasks[i].Id, flasks[i].Chance, 0, flasks[i].Full);
-        return OnCrit(adapted, character, carry, now, roll);
+        {
+            var f = flasks[i];
+            if (!f.Full && (charSource || f.Chance > 0)) { hasEligible = true; break; }
+        }
+        if (!hasEligible || !carry.TryCrit(now)) return [];
+        uint? localRecipient = null, firstEligible = null;
+        long localCharges = 0;
+        for (int i = 0; i < flasks.Count; i++)
+        {
+            var f = flasks[i];
+            if (f.Full) continue;
+            firstEligible ??= f.Id;
+            if (f.Chance > 0 && roll(100) < f.Chance)
+            {
+                localRecipient = f.Id;
+                localCharges = 1;
+                break;
+            }
+        }
+        return FinishCrit(localRecipient, localCharges, firstEligible, character, roll);
     }
 
-    public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, int Sure, bool Full)> flasks, (int Chance, int Sure) character,
-        Carry carry, double now, Func<int, int> roll)
+    public static Dictionary<uint, double> OnCrit(
+        IReadOnlyList<(uint Id, int Chance, int Sure, bool Full, bool TriggerFull)> flasks,
+        (int Chance, int Sure) character, Carry carry, double now, Func<int, int> roll)
     {
-        var gains = new Dictionary<uint, double>();
-        if (!flasks.Any(f => !f.Full && (character.Chance > 0 || character.Sure > 0 || f.Chance > 0 || f.Sure > 0))) return gains;
-        if (!carry.TryCrit(now)) return gains;
-        uint? localRecipient = null;
-        long localCharges = 0;
-        foreach (var f in flasks)
+        bool charSource = character.Chance > 0 || character.Sure > 0;
+        bool hasNonFull = false, hasTriggerFull = false;
+        for (int i = 0; i < flasks.Count; i++)
         {
-            if (f.Full || localRecipient is not null) continue;
+            var f = flasks[i];
+            if (!charSource && f.Chance <= 0 && f.Sure <= 0) continue;
+            if (!f.Full) { hasNonFull = true; break; }
+            if (f.TriggerFull) hasTriggerFull = true;
+        }
+        if ((!hasNonFull && !hasTriggerFull) || !carry.TryCrit(now)) return [];
+        uint? localRecipient = null, firstEligible = null;
+        long localCharges = 0;
+        if (hasNonFull)
+        {
+            for (int i = 0; i < flasks.Count; i++)
+            {
+                var f = flasks[i];
+                if (f.Full) continue;
+                firstEligible ??= f.Id;
+                long gain = (f.Chance > 0 && roll(100) < f.Chance ? 1L : 0) + Math.Max(0, f.Sure);
+                if (gain > 0)
+                {
+                    localRecipient = f.Id;
+                    localCharges = gain;
+                    break;
+                }
+            }
+        }
+        if (localRecipient is uint nonFullId)
+            return FinishCrit(nonFullId, localCharges, firstEligible, character, roll);
+        long charCharges = (character.Chance > 0 && roll(100) < character.Chance ? 1L : 0)
+            + Math.Max(0, character.Sure);
+        if (charCharges > 0 && firstEligible is uint nonFullFallback)
+            return new Dictionary<uint, double> { [nonFullFallback] = charCharges };
+        for (int i = 0; i < flasks.Count; i++)
+        {
+            var f = flasks[i];
+            if (!f.Full || !f.TriggerFull) continue;
+            firstEligible ??= f.Id;
+            long gain = (f.Chance > 0 && roll(100) < f.Chance ? 1L : 0) + Math.Max(0, f.Sure);
+            if (gain > 0)
+                return new Dictionary<uint, double> { [f.Id] = gain + charCharges };
+        }
+        return charCharges > 0 && firstEligible is uint fullFallback
+            ? new Dictionary<uint, double> { [fullFallback] = charCharges }
+            : [];
+    }
+
+    public static Dictionary<uint, double> OnCrit(IReadOnlyList<(uint Id, int Chance, int Sure, bool Full)> flasks,
+        (int Chance, int Sure) character, Carry carry, double now, Func<int, int> roll)
+    {
+        bool charSource = character.Chance > 0 || character.Sure > 0;
+        bool hasEligible = false;
+        for (int i = 0; i < flasks.Count; i++)
+        {
+            var f = flasks[i];
+            if (!f.Full && (charSource || f.Chance > 0 || f.Sure > 0)) { hasEligible = true; break; }
+        }
+        if (!hasEligible || !carry.TryCrit(now)) return [];
+        uint? localRecipient = null, firstEligible = null;
+        long localCharges = 0;
+        for (int i = 0; i < flasks.Count; i++)
+        {
+            var f = flasks[i];
+            if (f.Full) continue;
+            firstEligible ??= f.Id;
             long gain = (f.Chance > 0 && roll(100) < f.Chance ? 1L : 0) + Math.Max(0, f.Sure);
             if (gain > 0)
             {
                 localRecipient = f.Id;
                 localCharges = gain;
+                break;
             }
         }
+        return FinishCrit(localRecipient, localCharges, firstEligible, character, roll);
+    }
+
+    static Dictionary<uint, double> FinishCrit(uint? localRecipient, long localCharges, uint? firstEligible,
+        (int Chance, int Sure) character, Func<int, int> roll)
+    {
+        var gains = new Dictionary<uint, double>();
         long charges = (character.Chance > 0 && roll(100) < character.Chance ? 1L : 0) + Math.Max(0, character.Sure);
-        if (localRecipient is uint localId) gains[localId] = gains.GetValueOrDefault(localId) + localCharges + charges;
-        else if (charges > 0 && flasks.Where(f => !f.Full).Select(f => (uint?)f.Id).FirstOrDefault() is uint id)
-            gains[id] = gains.GetValueOrDefault(id) + charges;
+        if (localRecipient is uint localId) gains[localId] = localCharges + charges;
+        else if (charges > 0 && firstEligible is uint id) gains[id] = charges;
         return gains;
     }
 

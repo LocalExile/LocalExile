@@ -36,6 +36,7 @@ public static class ClusterJewelLayout
     {
         public int EntryOffset { get; init; }
         public IReadOnlyDictionary<int, int> ChildSockets { get; init; } = new Dictionary<int, int>();
+        public IReadOnlyDictionary<int, int> KeystoneOrders { get; init; } = new Dictionary<int, int>();
     }
 
     sealed record Template(int[] Small, int[] Notable, int[] Socket, int Total);
@@ -58,16 +59,33 @@ public static class ClusterJewelLayout
         return templates;
     }
 
-    /// <summary>The cell's id block base: the six tree sockets take <c>39 * ClusterIndex</c> (cell 20, index 5, uses
-    /// 195), a child of a tree socket adds <c>9 * its ClusterIndex + 12</c> (cell 51 -> 207, cell 53 -> 225) and a
-    /// grandchild adds 6.</summary>
+    /// <summary>The cell's id block base: the six stock character tree sockets take <c>39 * ClusterIndex</c>
+    /// (indices 0..5; cell 20, index 5, uses 195). Mod-added Atlas size-2 sockets must use <c>ClusterIndex &gt;= 6</c>
+    /// so their 39-id blocks never overlap stock character sockets. A child of a tree socket adds
+    /// <c>9 * its ClusterIndex + 12</c> (cell 51 -> 207, cell 53 -> 225) and a grandchild adds 6.</summary>
+    static bool ValidParentIndex(int index) =>
+        index >= 0 && index <= (ushort.MaxValue - PassiveTree.ClusterBlockSize) / PassiveTree.ClusterBlockSize;
+
     static int? Base(int cell)
     {
-        if (Program.Passives.IsLargeJewelSlot(cell)) return 39 * Program.Passives.ClusterIndex(cell);
+        bool isAtlasRoot = Program.Passives.AtlasJewelNodeForSlot(cell) is not null;
+        if (Program.Passives.IsLargeJewelSlot(cell) || isAtlasRoot)
+        {
+            int index = Program.Passives.ClusterIndex(cell);
+            if (!ValidParentIndex(index) || (isAtlasRoot && index < 6)) return null;
+            return PassiveTree.ClusterBlockSize * index;
+        }
         if (Program.Passives.ClusterParent(cell) is not int parent) return null;
-        if (Program.Passives.IsLargeJewelSlot(parent))
-            return 39 * Program.Passives.ClusterIndex(parent) + 9 * Program.Passives.ClusterIndex(cell) + 12;
-        return Base(parent) is int up ? up + 6 : null;
+        bool isAtlasParent = Program.Passives.AtlasJewelNodeForSlot(parent) is not null;
+        if (Program.Passives.IsLargeJewelSlot(parent) || isAtlasParent)
+        {
+            int parentIndex = Program.Passives.ClusterIndex(parent);
+            int childIndex = Program.Passives.ClusterIndex(cell);
+            if (!ValidParentIndex(parentIndex) || (isAtlasParent && parentIndex < 6)) return null;
+            if (childIndex < 0 || childIndex > 2) return null;
+            return PassiveTree.ClusterBlockSize * parentIndex + 9 * childIndex + 12;
+        }
+        return Base(parent) is int up && up <= ushort.MaxValue - 6 ? up + 6 : null;
     }
 
     // The layouts already worked out, by the jewel (an Item never changes: a crafted or rerolled jewel is a new one) and
@@ -77,39 +95,46 @@ public static class ClusterJewelLayout
     sealed class Built
     {
         public object? Tree, Shapes, Catalogue;
-        public long Mods = -1, ExtraMods = -1;
-        public readonly Dictionary<int, Layout?> ByCell = [];
-        public bool For(object tree, object shapes, object catalogue, long mods, long extraMods) => ReferenceEquals(Tree, tree)
-            && ReferenceEquals(Shapes, shapes) && ReferenceEquals(Catalogue, catalogue) && Mods == mods && ExtraMods == extraMods;
+        public long Mods = -1, ExtraMods = -1, SpecialSkills = -1, MarkerStat = -1;
+        public readonly Dictionary<(int Cell, AtlasPassives? Atlas), Layout?> ByCell = [];
+        public bool For(object tree, object shapes, object catalogue, long mods, long extraMods, long specialSkills, long markerStat) =>
+            ReferenceEquals(Tree, tree) && ReferenceEquals(Shapes, shapes) && ReferenceEquals(Catalogue, catalogue)
+            && Mods == mods && ExtraMods == extraMods && SpecialSkills == specialSkills && MarkerStat == markerStat;
     }
     static readonly RuleTable<Item, Built> Layouts = new();
 
     /// <summary>The layout of the cluster jewel in this pane cell, or null when the cell's block is not known or the
     /// jewel's shape is not measured yet (the caller falls back to the count-based estimate). The layout is shared:
     /// callers only read it.</summary>
-    public static Layout? For(int cell, Item jewel)
+    public static Layout? For(int cell, Item jewel) => For(cell, jewel, atlasCatalog: null, itemCatalog: null);
+
+    public static Layout? For(int cell, Item jewel, AtlasPassives? atlasCatalog, ItemCatalog? itemCatalog = null)
     {
-        object tree = Program.Passives, shapes = Templates, catalogue = Program.Items;
-        long mods = Program.Items.Mods.Revision, extraMods = GameEvents.ItemExtraMods.Revision;
+        var resolvedItems = itemCatalog ?? Program.Items;
+        object tree = Program.Passives, shapes = Templates, catalogue = resolvedItems;
+        long mods = resolvedItems.Mods.Revision, extraMods = GameEvents.ItemExtraMods.Revision,
+            specialSkills = ClusterJewelStats.SpecialSkillsRevision, markerStat = AtlasClusterPassives.MarkerStatRevision;
+        var key = (cell, atlasCatalog);
         var built = Layouts.GetValue(jewel, static _ => new Built());
         lock (built)
         {
-            if (!built.For(tree, shapes, catalogue, mods, extraMods))
+            if (!built.For(tree, shapes, catalogue, mods, extraMods, specialSkills, markerStat))
             {
                 built.ByCell.Clear();
-                (built.Tree, built.Shapes, built.Catalogue, built.Mods, built.ExtraMods) = (tree, shapes, catalogue, mods, extraMods);
+                (built.Tree, built.Shapes, built.Catalogue, built.Mods, built.ExtraMods, built.SpecialSkills, built.MarkerStat) =
+                    (tree, shapes, catalogue, mods, extraMods, specialSkills, markerStat);
             }
-            if (built.ByCell.TryGetValue(cell, out var known)) return known;
+            if (built.ByCell.TryGetValue(key, out var known)) return known;
         }
-        var layout = Build(cell, jewel);
+        var layout = Build(cell, jewel, atlasCatalog, resolvedItems);
         lock (built)
         {
-            if (built.For(tree, shapes, catalogue, mods, extraMods)) built.ByCell[cell] = layout;
+            if (built.For(tree, shapes, catalogue, mods, extraMods, specialSkills, markerStat)) built.ByCell[key] = layout;
         }
         return layout;
     }
 
-    static Layout? Build(int cell, Item jewel)
+    static Layout? Build(int cell, Item jewel, AtlasPassives? atlasCatalog, ItemCatalog itemCatalog)
     {
         if (Game.ClusterSize(jewel) is not int size || !Templates.TryGetValue(size, out var template)) return null;
         // The jewel keeps its own template; the cell only supplies the block base and whether the ring is compressed.
@@ -124,11 +149,11 @@ public static class ClusterJewelLayout
         int total = template.Total;
         if (total <= 0) return null;
 
-        var entries = ClusterJewelStats.Entries(jewel);
-        int sockets = Math.Min(Game.ClusterSocketCount(jewel), template.Socket.Length);
-        int notables = entries.Count(e => Program.Stats.Name(e.Stat).StartsWith("local_affliction_notable_", StringComparison.Ordinal));
-        int keystones = entries.Count(e => Program.Stats.Name(e.Stat).StartsWith("local_jewel_expansion_keystone_", StringComparison.Ordinal));
-        int nodes = Game.ClusterNodeBudget(jewel);
+        int sockets = Math.Min(Game.ClusterSocketCount(jewel, itemCatalog), template.Socket.Length);
+        var specialSkills = ClusterJewelStats.SpecialSkills(jewel, itemCatalog);
+        int keystones = specialSkills.Count(s => s.IsKeystone);
+        int specials = specialSkills.Count;
+        int nodes = Game.ClusterNodeBudget(jewel, atlasCatalog, itemCatalog);
         // Only a large cell (a tree socket) keeps the full 12-slot ring; the expansion cells are compressed onto half
         // of it, whatever the jewel's own size.
         bool compressed = cellSize != 2;
@@ -138,24 +163,34 @@ public static class ClusterJewelLayout
             int position = ((index + start) % total + total) % total;
             return compressed ? position / 2 : position;
         }
-        // A single-keystone small cluster creates its only node at index zero, rotated by the cell start.
-        if (size == 0 && keystones == 1 && nodes == 1)
-            return new Layout(block, compressed ? total / 2 : total, new() { [Offset(0)] = Kind.Keystone }, [])
-                { EntryOffset = Offset(0) };
+        // Match stock ClusterGraph_Build (0x141F16A00): when the only special skill is a single keystone (any jewel
+        // size), place it alone at orbit 0, offset 0, with no small nodes or child sockets.
+        int layoutTotal = compressed ? Math.Max(1, total / 2) : total;
+        if (specials == 1 && keystones == 1)
+        {
+            int entry = Offset(0);
+            return new Layout(block, layoutTotal, new() { [entry] = Kind.Keystone }, [])
+                { EntryOffset = entry, KeystoneOrders = new Dictionary<int, int> { [entry] = 0 } };
+        }
 
         var kinds = new Dictionary<int, Kind>();
         var orders = new Dictionary<int, int>();
+        var keystoneOrders = new Dictionary<int, int>();
         void Put(int index, Kind kind, int order = -1)
         {
             int offset = Offset(index);
             kinds[offset] = kind;
-            if (order >= 0) orders[offset] = order;
+            if (order >= 0)
+            {
+                if (kind == Kind.Keystone) keystoneOrders[offset] = order;
+                else orders[offset] = order;
+            }
         }
 
         // Medium clusters use the template priorities with the client's four/five-node remapping. In particular,
         // a five-node medium without notables still has a real ring and can bridge a Split Personality socket.
         int NotablePosition(int index) => size != 1 ? index
-            : sockets == 0 && notables == 2 ? index switch { 6 => 4, 10 => 8, _ => index }
+            : sockets == 0 && specials == 2 ? index switch { 6 => 4, 10 => 8, _ => index }
             : nodes == 4 ? index switch { 10 => 9, 2 => 3, _ => index } : index;
         int SmallPosition(int index) => size != 1 ? index
             : nodes == 4 ? index switch { 8 => 9, 4 => 3, _ => index }
@@ -170,32 +205,83 @@ public static class ClusterJewelLayout
             used.Add(socket);
             Put(socket, Kind.Socket);
         }
-        var notablePositions = template.Notable.Select(NotablePosition).Where(i => !used.Contains(i))
-            .Take(notables).Order().ToArray();
-        for (int i = 0; i < notablePositions.Length; i++)
+        // When specials >= 2 (e.g., Large cluster with Notables + Keystone), place all special skills on NotableIndices.
+        var specialPositions = template.Notable.Select(NotablePosition).Where(i => !used.Contains(i))
+            .Take(specials).Order().ToArray();
+        int notableOrder = 0, keystoneOrder = 0;
+        for (int i = 0; i < specialPositions.Length; i++)
         {
-            used.Add(notablePositions[i]);
-            Put(notablePositions[i], Kind.Notable, i);
+            used.Add(specialPositions[i]);
+            bool isKeystone = specialSkills[i].IsKeystone;
+            Put(specialPositions[i], isKeystone ? Kind.Keystone : Kind.Notable, isKeystone ? keystoneOrder++ : notableOrder++);
         }
-        int smalls = Math.Max(0, nodes - sockets - notablePositions.Length - keystones);
+        int smalls = Math.Max(0, nodes - sockets - specialPositions.Length);
         foreach (int index in template.Small.Select(SmallPosition).Where(i => !used.Contains(i)).Take(smalls))
             Put(index, Kind.Small);
 
         var children = new Dictionary<int, int>();
-        foreach (int child in Program.Passives.ClusterSlots(cell))
+        if (size < cellSize && sockets > 0 && template.Socket.Length > 0)
         {
-            int index = Program.Passives.ClusterIndex(child);
-            // Large jewels open the two outer sockets before the middle one. Pane indexes run left/middle/right,
-            // while PassiveTreeExpansionJewels.SocketIndices is ordered left/right/middle (4,8,6).
-            int order = size == 2 ? index switch { 1 => 2, 2 => 1, _ => index } : index;
-            if (middleOnly)
+            // A smaller cluster jewel in a larger socket (medium in an outer large tree socket): the client
+            // (0x141f16a00) attaches its socket to the middle child's grandchild cell (ClusterIndex 1 -> 0,
+            // e.g. 17 -> 46 -> 49) so the opened socket carries the jewel's own smaller size.
+            foreach (int child in Program.Passives.ClusterSlots(cell))
             {
-                if (index == 1) children[child] = Offset(template.Socket[2]);
+                if (Program.Passives.ClusterIndex(child) != 1) continue;
+                foreach (int grandchild in Program.Passives.ClusterSlots(child))
+                    if (Program.Passives.ClusterIndex(grandchild) == 0)
+                    {
+                        children[grandchild] = Offset(template.Socket[0]);
+                        break;
+                    }
+                break;
             }
-            else if (order >= 0 && order < sockets && order < template.Socket.Length)
-                children[child] = Offset(template.Socket[order]);
         }
-        return new Layout(block, compressed ? total / 2 : total, kinds, orders)
-            { EntryOffset = Offset(0), ChildSockets = children };
+        else
+        {
+            foreach (int child in Program.Passives.ClusterSlots(cell))
+            {
+                int index = Program.Passives.ClusterIndex(child);
+                // Large jewels open the two outer sockets before the middle one. Pane indexes run left/middle/right,
+                // while PassiveTreeExpansionJewels.SocketIndices is ordered left/right/middle (4,8,6).
+                int order = size == 2 ? index switch { 1 => 2, 2 => 1, _ => index } : index;
+                if (middleOnly)
+                {
+                    if (index == 1) children[child] = Offset(template.Socket[2]);
+                }
+                else if (order >= 0 && order < sockets && order < template.Socket.Length)
+                    children[child] = Offset(template.Socket[order]);
+            }
+        }
+        return new Layout(block, layoutTotal, kinds, orders)
+            { EntryOffset = Offset(0), ChildSockets = children, KeystoneOrders = keystoneOrders };
+    }
+
+    /// <summary>Finds the parent layout whose <see cref="Layout.ChildSockets"/> opens <paramref name="cell"/>,
+    /// checking the direct <see cref="PassiveTree.ClusterParent"/> first and then the grandparent for a medium cluster
+    /// jewel placed directly in an outer large tree socket.</summary>
+    internal static bool TryFindParent(PassiveTree tree, IReadOnlyDictionary<int, Layout> layouts, int cell,
+        out Layout parentLayout, out int parentOffset)
+    {
+        if (tree.ClusterParent(cell) is int parent)
+        {
+            if (layouts.TryGetValue(parent, out var direct))
+            {
+                if (direct.ChildSockets.TryGetValue(cell, out parentOffset))
+                {
+                    parentLayout = direct;
+                    return true;
+                }
+            }
+            else if (tree.ClusterParent(parent) is int grandparent
+                && layouts.TryGetValue(grandparent, out var skipped) && skipped.ChildSockets.TryGetValue(cell, out parentOffset))
+            {
+                parentLayout = skipped;
+                return true;
+            }
+        }
+        parentLayout = null!;
+        parentOffset = 0;
+        return false;
     }
 }

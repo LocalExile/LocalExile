@@ -70,7 +70,7 @@ public static class RadiusJewelCatalogue
         item.Mods.Any(mod =>
         {
             string? id = mods.ByHash(mod.Hash)?.Id;
-            return EntryHasMod(entry, id) || FoulbornReplaces(entry, id);
+            return EntryHasMod(entry, id) || FoulbornReplaces(entry, id, mods);
         });
 
     static bool EntryHasMod(Entry entry, string? id) =>
@@ -108,8 +108,9 @@ public static class RadiusJewelCatalogue
     // A Foulborn jewel carries the MutatedUnique* row paired with the original mod in world.db's
     // unique_item_foulborn_mods. Match the entry through the original so its quantity limit and identity checks
     // keep working for Foulborn copies (for example, Foulborn Unnatural Instinct is still limited to one).
-    static bool FoulbornReplaces(Entry entry, string? id) =>
-        id is not null && OriginalFoulbornMod(id) is { } original && EntryHasMod(entry, original);
+    static bool FoulbornReplaces(Entry entry, string? id, ModCatalog mods) =>
+        id is not null && (OriginalFoulbornMod(id) is { } original && EntryHasMod(entry, original)
+            || MutatedUniqueCatalog.OverlayOriginals(id).Any(own => EntryHasMod(entry, mods.ById(own)?.Id ?? own)));
 
     public static bool IsSameEntry(Item item, Item other, ModCatalog mods) =>
         EntryOf(item, mods) is { } a && EntryOf(other, mods) is { } b && a.Name == b.Name;

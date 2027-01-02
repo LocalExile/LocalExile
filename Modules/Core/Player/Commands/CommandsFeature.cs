@@ -1,5 +1,6 @@
 using GameServer.Core;
 using GameServer.Core.Accounts;
+using GameServer.Core.Protocol.Instance;
 using GameServer.Modules.M_commands;
 
 /// <summary>The chat commands GGG's servers have. The development and testing commands are the gm-commands mod
@@ -65,16 +66,30 @@ public static class CommandsFeature
         {
             await SendResync(player, "/oosme");
             await player.Commands!.Reply("Resynced.");
-        });
+        })
+        .Add("hideout", "/hideout [name] (travel to your hideout or another player's hideout)", async args =>
+            await HandleHideoutCommand(player, string.Join(' ', args)))
+        .Add("bug", "/bug <message> | confirm [code] | list (capture or submit a bug report)", async args =>
+            await BugReportService.Default.HandleCommandAsync(player, string.Join(' ', args), player.Commands!.Reply));
     }
 
     internal static async Task ReplyRemaining(Player player)
     {
-        string reply = DescribeRemaining(player);
         await SendRemainingMonsters(player, force: true);
-        await player.Commands!.Reply(reply);
+        int count = InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null ? 0 : LivingMonstersLocked(player);
+        if (count == 1)
+            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                InstanceProtocol.BackendErrorId.MonsterRemaining1), "0x0018 1 monster remains");
+        else if (count <= 50)
+            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                InstanceProtocol.BackendErrorId.MonstersRemainingN, numericArgs: [(0, Math.Max(0, count))]),
+                $"0x0018 {Math.Max(0, count)} monsters remain");
+        else
+            await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
+                InstanceProtocol.BackendErrorId.MonstersRemainingMoreThan50), "0x0018 more than 50 monsters remain");
     }
 
+    [Obsolete("ReplyRemaining now sends localized BackendErrorId 0x0018 notices directly.")]
     public static string DescribeRemaining(Player player)
     {
         if (InTown(player) || HideoutCatalog.ByArea(player.Layout.Hash) is not null)
@@ -117,8 +132,9 @@ public static class CommandsFeature
     {
         string targetName = rawTarget.Trim();
         if (targetName.Length == 0) return "Usage: /whois <character name>";
+        targetName = OnlineName(targetName);
         var online = InGame.Keys.FirstOrDefault(c => c.Listed && !c.Closed
-            && string.Equals(CharacterName(c), targetName, StringComparison.OrdinalIgnoreCase));
+            && Saves.SaveNames.Equals(CharacterName(c), targetName));
         if (online is not null)
         {
             string area = AreaNames.GetValueOrDefault(online.Layout.Id) ?? AreaTransitionCatalog.NameOf(online.Layout.Hash) ?? online.Layout.Id;
@@ -143,10 +159,10 @@ public static class CommandsFeature
         var onlineByName = InGame.Keys
             .Where(c => c.Listed && !c.Closed && !c.LeavingArea
                 && string.Equals(string.IsNullOrWhiteSpace(c.Character.League) ? "Standard" : c.Character.League, league, StringComparison.OrdinalIgnoreCase))
-            .GroupBy(CharacterName, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+            .GroupBy(CharacterName, Saves.SaveNames)
+            .ToDictionary(g => g.Key, g => g.First(), Saves.SaveNames);
 
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(Saves.SaveNames);
         var entries = new List<(string Name, int Level, string Class, uint Exp, bool Dead)>();
         foreach (var s in CharacterSaves.TopLeagueCharacters(league, limit))
         {

@@ -501,7 +501,9 @@ public static partial class MapHarbinger
                         await SummonWave(player, area, h, profile, level, players, pulseCount);
                         changed = true;
                     }
-                    area.ActorBusyUntil[h.Monster] = area.Time + WaveRepeatInterval / cdScale;
+                    // A pulse never shortens the busy window a cast set (a cascade with repeats still to come).
+                    area.ActorBusyUntil[h.Monster] = Math.Max(area.ActorBusyUntil.GetValueOrDefault(h.Monster),
+                        area.Time + WaveRepeatInterval / cdScale);
                     if (h.PendingWaveRepeats > 0) h.WaveRepeatDelay = WaveRepeatInterval / cdScale;
                     else h.WaveCooldown = profile.CooldownSeconds / cdScale;
                 }
@@ -512,7 +514,8 @@ public static partial class MapHarbinger
                 int pulses = 1 + Math.Max(0, profile.RepeatCount);
                 int firstPulse = (totalWant + pulses - 1) / pulses;
                 await SummonWave(player, area, h, profile, level, players, firstPulse);
-                area.ActorBusyUntil[h.Monster] = area.Time + WaveRepeatInterval / cdScale;
+                area.ActorBusyUntil[h.Monster] = Math.Max(area.ActorBusyUntil.GetValueOrDefault(h.Monster),
+                    area.Time + WaveRepeatInterval / cdScale);
                 if (profile.RepeatCount > 0)
                 {
                     h.PendingWaveRepeats = profile.RepeatCount;
@@ -598,7 +601,7 @@ public static partial class MapHarbinger
                 (int)Math.Round(center.Y + spreadDist * Math.Sin(spreadAngle))));
 
             uint id = await SpawnMonster(player, variety, level, rarity,
-                cell.X, cell.Y, alone: true, unrisen: false, owned: (_, m) => m.Aggro = true);
+                cell.X, cell.Y, alone: true, unrisen: false, bulk: true, owned: (_, m) => m.Aggro = true);
             if (id == 0) continue;
 
             h.Minions.Add(id);
@@ -660,7 +663,7 @@ public static partial class MapHarbinger
         // Empowered Obelisks are immobile totems (LifeMultiplier = 1000, ModelSizeMultiplier = 200) that drop only
         // their HarbingerCurrencyShardsObelisk payout on death.
         uint id = await SpawnMonster(player, variety, level, MonsterRarity.Normal,
-            cell.X, cell.Y, name: null, alone: true, unrisen: false,
+            cell.X, cell.Y, name: null, alone: true, unrisen: false, bulk: true,
             owned: (_, m) => m.NoRewards = true, scripted: true,
             ownedSkills: BuildOwnedSkills(player, variety, level));
         if (id == 0) return;
@@ -790,6 +793,8 @@ public static partial class MapHarbinger
             body.Life = 0;
             body.Dead = true;
             ++body.ActionGeneration;
+            using (ProjectileMutation(player, advance: false))
+                MonsterSoulEaterDeathLocked(player.Area, h.Monster, body, AreaTime(player));
         }
         player.Instance.World.MonsterOrigins.TryRemove(h.Monster, out _);
 
@@ -892,7 +897,8 @@ public static partial class MapHarbinger
             var ground = new WorldItemObject(cell.X, cell.Y, drop.Item);
             uint id = player.Instance.Ground.Add(ground, player);
             await SendGroundItem(player, id, ground,
-                $"harbinger: {label} drops {drop.Item.StackSize}x {drop.Type.Name}", justDropped: true);
+                $"harbinger: {label} drops {ground.Item.StackSize}x " +
+                    $"{ItemsFor(player).ByHash(ground.Item.TypeHash)?.Name ?? drop.Type.Name}", justDropped: true);
         }
     }
 

@@ -76,6 +76,13 @@ The NPC's native `in_area` state shows choices, hides him during combat and rest
 Confirmed `0x016b` choices start a wave. Early withdrawal uses `0x016a`. The last wave pays automatically
 because the client disables the decision buttons without a next reward.
 Leaving or dying during a started trial forfeits that challenger's rewards; survivors continue the shared trial.
+Monster loot is held during a fighting round and drops stacked around the altar when the round succeeds; a failed round forfeits it.
+The client sinks a dead trial member by itself (1 s wait, then the 10 s `corpse_sink_time_ms` of
+`UltimatumMonsterBase.ot`); a removal cuts the sink short, so the corpse is removed 12 s after its kill work and death
+message settle. Members still alive when a round or the trial ends are disintegrated and removed; that state
+does not sink (`SetPreventCorpseSinking`). Hostile monsters that came from a member (summons, on-death spawns, revived
+monsters, Desecrate corpses, and theirs) are treated as the trial's (whether their often non-Ultimatum types sink is
+not seen).
 
 The client binds the HUD during area entry. Include ruleset 114 in the initial area message.
 `0x016d` names two manager-1 inventories, next reward first and earned rewards second. An absent inventory
@@ -86,7 +93,8 @@ The objective bar reads the big-endian float sent in `0x0164` kind 3. The handle
 writes to instance +0xd7d4, read at `0x14069cd3b`. Clear it for spectators and after the fight.
 `UltimatumRules` (row 114) sub 0 binds the preview inventory at decision boundaries (`0xffffffff` on teardown);
 sub 3 carries one signed byte (`0x141760b30`), sent as `[0x03, 0x00]` once on entry (including ongoing trials)
-and once on personal or trial exit. Wave ends send `0x0163` type 9 with zero. Rune arrows are sent only when
+and once on personal or trial exit. Leaving the ring sends `0x0163` type 9 with 5 s remaining; re-entry, forfeiture,
+and wave end clear it to zero. Rune arrows are sent only when
 their cells change; exit sends one empty list. Survival base durations grow by round (15 to 24 s over waves
 1-7, +2 s thereafter) before the map time stat. Row 12 (`TimedSurvivalWavesGolems`) uses the elemental Golem
 population (excluded under Ruinous Wager until elemental Ruin Golems are supported).
@@ -99,9 +107,22 @@ The numeric choices include wave life/damage rows; Lethal Rare Monsters adds two
 The resistance choice projects the legacy `resist_all_%` into the monster combat model's elemental resistance stat.
 Escalating Monster Speed adds five percent per second alive, capped at fifty, using each monster's retained birth time.
 
+Waves and refills spawn anywhere in the trial's radius that can be walked to from the altar, evenly over the area.
+The guards notice players from 105 cells or more (`MinAgroRange`), so one at the edge still joins the fight.
+
+The guard types go out with S→C 0x20 as the first player enters, with a preload count that loads all of them at once.
+Named at their first spawn, up to nine models loaded in the middle of the first wave. A client that enters later gets
+them with the area's other types, which have preload 0: it registers them and loads the models when they appear.
+
 Survival advances on the instance clock; clearing a wave does not complete it. Survival and circles refill below
 half capacity and retire living trial monsters at completion. Circles keep separate progress while unoccupied and
-through module reload. The native CaptureRune uses the pinned rig's charge/charged/end animations and rune arrows.
+through module reload. The HUD bar adds the seconds held in every circle. The native CaptureRune has
+no `Render` component, so the client shows only its minimap icon, whatever clip it is told to play. The circle itself is
+two effects of MiscAnimated: `UltimatumCaptureRuneRing` (`koh_altar_zone01.ao`) on the ground, drawn at 20/21 of the
+capture radius (the rune arrow turns off within 20 cells and back on from 21), and `UltimatumCaptureRuneEdgePoint`
+(`koh_altar01.ao`) pillars on its edge, which light up one after another (`light_up`, clip 3 of `koh_altar/rig.amd`) as
+the capture advances. A captured circle plays `fade_out` (clip 1) and is removed a second later, as both `.ao` files do
+on `completed`. The eight pillars are our number.
 Altar defence uses native actor life and damaged states. All Vaal Guard varieties choose supported kit attacks, with
 death, interruption, freeze, range, taunt and the altar-damage veto checked. Ranged contacts use the ordinary projectile
 runtime; interception and terrain can end a flight before the altar. Released shots survive their caster's death,
@@ -121,7 +142,8 @@ Reload restores each challenger's Ruin count. Check for seven stacks again after
 and before banking the round. A final hit can land during cleanup.
 The Ruin archer's Blast Rain (5292) times five impacts from arrow release. Each checks nearby
 challengers independently, even if the original target has left the area.
-Native votes use `0x0170`. A choice holds the instance clock and sends the client pause and Ultimatum stop-time flags;
+Native votes use `0x0170`. Round 1 choice leaves the world unpaused; Rounds 2+ hold the instance clock and send the
+client pause (`0x01d3`). The `0x016f` Trialmaster override byte is set when `live.Run.BossRound` is true;
 Escape-menu unpause cannot release the module hold. Reload restores participants and their individual entitlements.
 Several players can capture separate circles; standing together never multiplies one circle's progress.
 
@@ -168,9 +190,16 @@ The ground spear starts pulsing after impact and stops when retrieval begins.
 The spike mortar already launches six projectiles per trigger. Its association with the spike slam, the two melee
 cone timings from the AO damage windows and the spear pulse interval from the nova duration are inferred.
 
-The 18 reward categories use the client chance modifiers. Map rewards use tiered MapKeys and the fragment pool
-draws pieces of working device sets. Within each category, enabled item weights come from the server drop catalog
-where available. Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
+Rounds give currency with Rogue's Markers, Divination Cards, Offering to the Goddess, catalysts, Inscribed
+Ultimatums and corrupted maps, rares and uniques. The client's chance modifiers multiply each kind; its stats for
+gems, essences, Legion, Blight and other kinds belong to earlier versions. Waves 4 and 8 always give catalysts, the
+only reward scaled by map item quantity. Valuable currency and Inscribed Ultimatums start at wave 8. Rares and
+uniques carry one Vaal implicit, or from wave 5 sometimes two. Uniques with one leave out tier 5 from wave 5 and
+tier 4 from wave 9. Waves past 10 count as 10, and bonus reward tiers bring all of these waves forward. Map tiers 6,
+10, 13 and 16 allow Inscribed Ultimatums with 30%, 70%, 120% and 200% more monster life. These rules follow poewiki.
+The weights between kinds, the stack sizes and the chances of a second implicit (25%) and of valuable currency (15%)
+are our estimates. Item weights come from the server drop catalog where available.
+Catalysing and Inscription apply to the map owner alone. Guests keep independent offers.
 Temptation Step, Gamblesprint and Relic of the Pact are round prizes. The boss pool includes
 Ixchel’s Temptation. Prove Yourself Worthy duplicates the finished primary item with its catalyst
 quality, leaving the independent Tainted Catalysts and Brave the Tower stack alone. The Tower
@@ -187,8 +216,12 @@ commits it to the single round. An unconfirmed stake stays recoverable even if t
 full on disconnect. Players already present can help complete objectives. Only the owner receives a prize,
 and the trial ends if the owner leaves. Currency and card payouts use two legal stacks.
 
+Every trial with an outside check draws the client's own ring on that radius for its whole length: MiscAnimated
+`UltimatumChallengeRangeIndicator` (`arena_limit.ao`, 1090 units at scale 1), made again when Limited Arena or the
+Atlas changes the radius between rounds.
+
 The kill population (up to 24 actors), radius (70 cells), survival duration (15 seconds), circles (1–4, five seconds
-each, eight-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
+each, 23-cell radius), altar life (50 times a normal guard's base life), category weights and stacks, daemon placement
 and unexported reach, boss rotation/contact geometry and six-second frozen sequences remain local calibration.
 The retail server's complete population, targeting and reward curves are not exported by the client.
 PR evidence distinguishes retained-state fixtures from normal visible play.
@@ -229,8 +262,9 @@ start an arm; kills of monsters created 62 to 85 cells from a piece did, one cre
 
 3.29: Abyss is the only source of Abyss Jewels and Stygian Vises (Vise from Ulaman and Amanamu, every kill, poewiki), so no other
 reward pool rolls them. No Abyss spawns inside a Breach Hive (3.29.2): the Breach module answers
-`GameEvents.LeagueContentBlockedAt` for the Hive's area (its purple area once placed, else the outer wall ring's reach
-round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its Abyss. A map's
+`GameEvents.LeagueContentBlockedAt` for the Hive's area (its wall/spawner footprint once placed, else the outer wall
+ring's reach round its planned centre), and the Abyss skips spots and arm cells there; the rest of the area keeps its
+Abyss. A map's
 manual Hive whose centre is not known before placement keeps the whole map clear of Abyss (defensive fallback).
 Without a scarab, the final pit of an area of level 78 or more can open the Abyssal Depths ("rarely" on the wiki; 10%
 ESTIMATED, `abyss.natural_depths.chance_pct`), rolled once per encounter and following its monster family (Lich). Like
@@ -865,6 +899,8 @@ also meet the Medallion’s drop level of 80. Division uniques become eligible a
 The chances by rank are estimates in both modes. Rank three uses 15% for a Medallion, 50% for a
 Veiled Chaos Orb and 5% for a division unique. The first two ranks scale linearly.
 [3.29](https://poedb.tw/us/Version_3.29.0) removed leader Allflames.
+Riker's rank three Transportation chest is the only source of
+[Cloak of Tawm'r Isley](https://www.poewiki.net/wiki/Cloak_of_Tawm%27r_Isley), as an extra unique. Its 5% is an estimate.
 MapDeviceRecipes row 65 opens the Mastermind's Lair with one Medallion.
 QuestStates 449–454 follow the two arena bosses through Catarina's escape and execution. The
 entrance and Sculpture Garden exclude random packs. The eight named Djinn in entrance.arm must
@@ -962,3 +998,18 @@ A Unique Relic's lines are read from its catalog definition while the run lasts 
 "The Herald of the Scourge deals / takes % more or less Damage" are final factors on her from her spawn. The First
 Crest converts the run's Aureus, with what her own room gave, when she dies: 30,000 Experience for each of the first
 10,000, before the level penalty (wiki). Its Relic and Tainted Currency variants are not in the catalog.
+
+## Allflame: Blessings of the Deep
+
+Allflame runs scatter the five Offerings to the Brine King and the Altar of the Deep (`DeepwaterAltars`).
+
+- A Blessing goes to every player in the area; the same one a second time empowers it.
+- A right-click on its icon ends it; a same-instance reload keeps it, a new login does not.
+- While held, currency a holder's drop roll makes can turn rarer (10%, 20% empowered; none in Ruthless).
+  The owner of the drop roll decides, not the recipient.
+- Their `BuffDefinitions` rows have `CancelOnDeath` 0: death and a checkpoint resurrection keep them.
+- The Altar of the Deep picks uniformly among the Blessings the clicker does not yet hold empowered, or among all
+  five when they hold them all so.
+- Guesses: the free click, placement, weights, the Altar of the Deep's uniform pick and its narrowing, one roll per
+  dropped stack, and that leaving the area ends the Blessings.
+- Not built: the wiki's "certain combinations" that also empower, and the mercenaries' Blessing rows.

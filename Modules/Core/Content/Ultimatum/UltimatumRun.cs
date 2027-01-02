@@ -6,7 +6,19 @@ public sealed class UltimatumRun
     public enum Stage { Waiting, Choosing, Building, Fighting, Complete, Failed, Claimed }
     public sealed record Snapshot(int Version, int Seed, Stage Stage, int Completed, int Limit, bool Boss,
         ushort[] Active, ushort[] Offered, uint[] Living, CharacterSaves.SavedItem[] Rewards,
-        UltimatumObjective.Snapshot? Objective = null);
+        UltimatumObjective.Snapshot? Objective = null)
+    {
+        // Extra final-loot state is init-only so the original positional constructor and Deconstruct keep their
+        // binary signatures for already compiled callers and old saves remain readable.
+        public uint PendingFinalLoot { get; init; }
+        public string? PendingFinalLootKiller { get; init; }
+        public bool PendingFinalLootAwaitingKill { get; init; }
+        public uint[]? LateFinalLoot { get; init; }
+        public uint[]? CapturedDrops { get; init; }
+        public uint[]? SettledFinalLoot { get; init; }
+        public string? PendingFinalLootProducer { get; init; }
+        public const int MaxCapturedDrops = 4096;
+    }
 
     public int Seed { get; }
     public Stage Current { get; private set; }
@@ -127,6 +139,20 @@ public sealed class UltimatumRun
     public Snapshot Save() => new(1, Seed, Current, Completed, Limit, HasBoss,
         [.. active], [.. offered], [.. living], [.. rewards], Objective?.State);
 
+    public Snapshot Save(uint pendingFinalLoot, string? pendingFinalLootKiller,
+        bool pendingFinalLootAwaitingKill, uint[]? lateFinalLoot, uint[]? capturedDrops,
+        uint[]? settledFinalLoot, string? pendingFinalLootProducer) => Save() with
+    {
+        PendingFinalLoot = pendingFinalLoot,
+        PendingFinalLootKiller = pendingFinalLootKiller,
+        PendingFinalLootAwaitingKill = pendingFinalLootAwaitingKill,
+        LateFinalLoot = lateFinalLoot is { Length: > 0 } ? [.. lateFinalLoot.Take(64)] : null,
+        CapturedDrops = capturedDrops is { Length: > Snapshot.MaxCapturedDrops }
+            ? [.. capturedDrops.Take(Snapshot.MaxCapturedDrops)] : capturedDrops is { Length: > 0 } ? [.. capturedDrops] : null,
+        SettledFinalLoot = settledFinalLoot is { Length: > 0 } ? [.. settledFinalLoot.Take(64)] : null,
+        PendingFinalLootProducer = pendingFinalLootProducer,
+    };
+
     public static UltimatumRun? Restore(Snapshot snapshot)
     {
         if (snapshot.Version != 1 || !Enum.IsDefined(snapshot.Stage) || snapshot.Limit is < 1 or > 13
@@ -140,6 +166,13 @@ public sealed class UltimatumRun
             || snapshot.Active.Distinct().Count() != snapshot.Active.Length
             || snapshot.Offered.Distinct().Count() != snapshot.Offered.Length
             || snapshot.Living.Any(id => id == 0) || snapshot.Living.Distinct().Count() != snapshot.Living.Length
+            || snapshot.PendingFinalLoot != 0 && snapshot.Stage != Stage.Fighting
+            || snapshot.LateFinalLoot is { } late && (late.Length > 64 || late.Any(id => id == 0)
+                || late.Distinct().Count() != late.Length)
+            || snapshot.CapturedDrops is { } captured && (captured.Length > Snapshot.MaxCapturedDrops || captured.Any(id => id == 0)
+                || captured.Distinct().Count() != captured.Length)
+            || snapshot.SettledFinalLoot is { } settled && (settled.Length > 64 || settled.Any(id => id == 0)
+                || settled.Distinct().Count() != settled.Length)
             || snapshot.Active.Concat(snapshot.Offered).Any(h => UltimatumTables.Find(h) is null)) return null;
         var run = new UltimatumRun(snapshot.Seed, snapshot.Limit, snapshot.Boss)
             { Current = snapshot.Stage, Completed = snapshot.Completed,

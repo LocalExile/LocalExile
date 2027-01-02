@@ -414,11 +414,21 @@ public static class VillageData
     ];
 }
 
-/// <summary>Normalized case-insensitive league+account scope key matching SQLite <c>COLLATE NOCASE</c>.</summary>
+/// <summary>League+account scope key, compared as the village tables do (<see cref="Saves.SaveNames"/>).</summary>
 public readonly record struct TownScope(string Account, string League)
 {
-    public static TownScope Of(string account, string league) =>
-        new(account.Trim().ToLowerInvariant(), league.Trim().ToLowerInvariant());
+    public static TownScope Of(string account, string league) => new(account.Trim(), league.Trim());
+
+    public bool Equals(TownScope other) =>
+        Saves.SaveNames.Equals(Account, other.Account) && Saves.SaveNames.Equals(League, other.League);
+
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        hash.Add(Account, Saves.SaveNames);
+        hash.Add(League, Saves.SaveNames);
+        return hash.ToHashCode();
+    }
 }
 
 /// <summary>One hired Kingsmarch townsfolk worker in the authoritative state.</summary>
@@ -515,6 +525,7 @@ public sealed class TownMapDevice
     public byte StateFlags1 { get; set; } = 0x01;
     public byte StateFlags2 { get; set; }
     public List<byte> MapCompletionPercents { get; set; } = [];
+    public long[]? CompletedRunIds { get; set; }
     public int PortalsRemaining { get; set; }
     public bool BossAmbushPending { get; set; }
     public long RansomGold { get; set; }
@@ -729,7 +740,10 @@ public sealed class VillageTownState
     sealed record WorkerSkillsBlob(uint FirstWord, uint LastWord, List<SkillBlob> Skills);
     sealed record SkillBlob(byte J, byte R);
     sealed record ShipCargoBlob(uint[] Exports, uint Elapsed, uint Total, double? ElapsedSec = null);
-    sealed record MapSummaryBlob(uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents, string CurrentMapName, string? Extra, double? PendingSec = null);
+    sealed record MapSummaryBlob(
+        uint Elapsed, uint Total, byte F1, byte F2, List<byte> Percents,
+        string CurrentMapName, string? Extra,
+        double? PendingSec = null, long[]? CompletedRunIds = null);
     sealed record TownExtraState(
         uint GoldBurnRemainder,
         uint[] ProductionProgress,
@@ -847,7 +861,8 @@ public sealed class VillageTownState
             var d = MapDevices[i];
             var sum = new MapSummaryBlob(d.TimerElapsed, d.TimerTotal, d.StateFlags1, d.StateFlags2,
                 [.. d.MapCompletionPercents], d.CurrentMapName, d.SummaryJson,
-                d.PendingFundedSeconds > 0 ? d.PendingFundedSeconds : null);
+                d.PendingFundedSeconds > 0 ? d.PendingFundedSeconds : null,
+                d.CompletedRunIds is { Length: > 0 } ? d.CompletedRunIds : null);
             devRows.Add(new(
                 d.DeviceIndex, d.State, d.ActiveMapSlot, d.MapStartedUtc, d.MapDurationSeconds,
                 d.MapCompletionPercents.Count > 0 ? d.MapCompletionPercents[^1] : 0,
@@ -1026,6 +1041,7 @@ public sealed class VillageTownState
                     dev.StateFlags1 = sum.F1;
                     dev.StateFlags2 = sum.F2;
                     dev.MapCompletionPercents = sum.Percents ?? [];
+                    dev.CompletedRunIds = sum.CompletedRunIds is { Length: > 0 } ? sum.CompletedRunIds : null;
                     dev.CurrentMapName = sum.CurrentMapName ?? "";
                     dev.SummaryJson = sum.Extra ?? "{}";
                     dev.PendingFundedSeconds = sum.PendingSec is > 0 ? sum.PendingSec.Value : 0.0;

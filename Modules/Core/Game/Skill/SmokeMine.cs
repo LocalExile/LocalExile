@@ -11,10 +11,10 @@ public static partial class Game
 
     sealed class SmokeMineSpeed
     {
-        public int Refresh;
+        public Buff? Display;
     }
 
-    static readonly RuleTable<Player, SmokeMineSpeed> SmokeMineSpeedBuffs = new();
+    static readonly PlayerEffectTable<SmokeMineSpeed> SmokeMineSpeedBuffs = new();
 
     static void LoadSmokeMineData()
     {
@@ -42,7 +42,7 @@ public static partial class Game
         // Walls prevent the teleport, but the detonation still releases smoke at both ends.
         if (from != to && player.PendingTransfer is null && Owner(Stat.YourMovementSkillsAreDisabled) == 0
             && player.Layout.WalkableFor(to.X, to.Y, 1) && !player.Barrier.Contains(to)
-            && !player.Blockers.Any(b => Math.Max(Math.Abs((long)to.X - b.X), Math.Abs((long)to.Y - b.Y)) - b.Size < 2)
+            && !ClientPathfinder.ObjectBlocks(player.Blockers, to.X, to.Y, LivingCollision.PlayerSize + 1, LivingCollision.PlayerSize + 4)
             && ClientPathfinder.Line(from, to).All(cell => !player.SightBarrier.Contains(cell)
                 && (player.Layout.Sight?.Invoke(cell.X, cell.Y) ?? (player.Layout.WalkableFor(cell.X, cell.Y, 0) ? 1 : 0)) >= 1))
         {
@@ -90,25 +90,34 @@ public static partial class Game
 
     static void GrantSmokeMineSpeed(Player player, PlacedSkills.Placed mine, int speed, double seconds)
     {
+        var owner = player.Registration.Entity;
+        if (!player.CanPublishToArea) return;
         var area = player.Area;
         var state = SmokeMineSpeedBuffs.GetValue(player, _ => new());
-        int refresh = ++state.Refresh;
         var entity = new EntityId(player.Id);
         var stats = new Dictionary<uint, int> { [Stat.BaseMovementVelocityPlusPct] = speed };
-        area.SetStatBuff(entity, state, stats);
+        area.SetStatBuffForEntity(entity, owner, state, stats);
         ushort source = GemSkillEffects(player).Any(g => g.Id == mine.Skill && g.Effect == mine.Effect) ? mine.Skill : (ushort)0;
-        area.Buffs.Set(player.Id, BuffRows.Spec(SmokeMineSpeedRow, player.Id, stats, seconds) with { SourceSkill = source });
-        AfterSeconds(player, seconds, () =>
-        {
-            if (ReferenceEquals(player.Area, area) && state.Refresh == refresh) ClearSmokeMineSpeed(player);
-        });
+        var display = BuffRows.Spec(SmokeMineSpeedRow, player.Id, stats, seconds) with { SourceSkill = source };
+        state.Display = display;
+        area.Buffs.TrySetTimedGrant(player, display, owner);
+        // The rule table may already have been emptied by the time a reload drops timers.
+        void End() => RemoveSmokeMineSpeed(area, entity, owner, state, display);
+        AfterSeconds(player, seconds, End, cancelled: End, recipient: owner);
     }
 
     static void ClearSmokeMineSpeed(Player player)
     {
-        if (!SmokeMineSpeedBuffs.TryGetValue(player, out var state)) return;
-        state.Refresh++;
-        player.Area.RemoveStatBuff(new EntityId(player.Id), state);
-        player.Area.Buffs.Clear(player.Id, SmokeMineSpeedRow, player.Id);
+        if (SmokeMineSpeedBuffs.TryGetValue(player, out var state) && state.Display is { } display)
+            RemoveSmokeMineSpeed(player.Area, new(player.Id), player.Registration.Entity, state, display);
+    }
+
+    static void RemoveSmokeMineSpeed(GameArea area, EntityId id, Player.AreaRegistration owner,
+        SmokeMineSpeed state, Buff display)
+    {
+        if (!ReferenceEquals(state.Display, display)) return;
+        state.Display = null;
+        area.RemoveStatBuff(id, state, owner);
+        area.Buffs.ClearIfCurrent(id.Value, display);
     }
 }

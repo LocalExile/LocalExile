@@ -24,8 +24,13 @@ public static partial class Game
 
     static readonly RuleTable<SpawnedMonster, SpawnedMonster> InitialAlliedFighterTargets = new();
 
+    // Damage gained during the fight is not in the attack as built (MonsterModEffects.FightDamagePlusPct).
     static DamagePacket FriendlyHitAgainst(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
-        double now, DamageRange addedFire = default, int damageIncrease = 0)
+        double now, DamageRange addedFire = default, int damageIncrease = 0) =>
+        WithFightDamage(attacker, FriendlyBuiltHit(attacker, attack, target, now, addedFire, damageIncrease));
+
+    static DamagePacket FriendlyBuiltHit(SpawnedMonster attacker, MonsterAttack attack, SpawnedMonster target,
+        double now, DamageRange addedFire, int damageIncrease)
     {
         var added = PoachersAddedPhysical(target, now);
         bool brined = HasAllyBrine(attacker);
@@ -170,17 +175,19 @@ public static partial class Game
         bool chooseSkill = chooseAkoyaSkill && m.Variety?.Row == AkoyaSpiritVariety && m.Kit.Count > 1;
         MonsterAttack? pickedAttack = null;
         InitialAlliedFighterTargets.TryGetValue(m, out var initial);
-        foreach (var (targetId, t) in player.Area.Monsters)
+        bool TryPickCandidate(uint targetId, SpawnedMonster t)
         {
-            if (targetId == id || taunter is not null && t != taunter || !ValidMinionCombatTarget(player, t) || !chooseSkill && !MonsterAttackCanReach(t, a)) continue;
+            if (m.AlliedFighter && m.EncounterObject != 0 && t.EncounterObject != m.EncounterObject) return false;
+            if (targetId == id || taunter is not null && t != taunter || !ValidMinionCombatTarget(player, t)
+                || !chooseSkill && !MonsterAttackCanReach(t, a)) return false;
             var to = t.Walk.Position(now);
             double d = Dist(to, targetOrigin);
             bool prey = t == taunter || ReferenceEquals(initial, t) && d <= range
                 || stats is not null && IsPrey(player, stats, targetId, t, now);
-            if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) continue;
+            if (m.AlliedCombatAnchor is { } anchor && Dist(to, anchor.At) > anchor.Radius) return false;
             bool outside = m.AlliedCombatAnchor is null
                 && (d > range || !m.TemporarilyAllied && Dist(to, playerAt) > ownerRange);
-            if (!prey && (d >= nearestPick || outside)) continue;
+            if (!prey && (d >= nearestPick || outside)) return false;
             double distance = Dist(to, at);
             MonsterAttack? candidate = null;
             if (chooseSkill && !MonsterFlight.IsMeleeReachable(t))
@@ -188,14 +195,39 @@ public static partial class Game
                 // Check the rotation without spending opener state on a candidate we may not pick.
                 double gap = Math.Max(0, distance - LivingCollision.Size(t));
                 int slot = UtilityAbilitySelector.BestRotation(new(player, id, m, now, gap, CachedAreaLists: true), out _, t);
-                if (slot < 0) continue;
+                if (slot < 0) return false;
                 candidate = m.Kit[slot].Attack;
             }
             pickedAttack = candidate;
             nearestPick = d;
             nearest = distance;
             best = new(targetId, t, to, false, default);
-            if (prey) break;
+            return prey;
+        }
+        bool foundPrey = false;
+        if (taunter is not null)
+        {
+            if (player.Area.Monsters.TryGetValue(taunter.ObjectId, out var taunterBody)
+                && ReferenceEquals(taunterBody, taunter))
+                foundPrey = TryPickCandidate(taunter.ObjectId, taunter);
+        }
+        else
+        {
+            if (stats is not null && player.Summons.SignalledPrey is { } signalled && now < signalled.Until
+                && player.Area.Monsters.TryGetValue(signalled.Id, out var preyMonster)
+                && ReferenceEquals(preyMonster, signalled.Monster))
+                foundPrey = TryPickCandidate(signalled.Id, preyMonster);
+            if (!foundPrey && initial is not null && initial.ObjectId != 0
+                && player.Area.Monsters.TryGetValue(initial.ObjectId, out var initialMonster)
+                && ReferenceEquals(initialMonster, initial))
+                foundPrey = TryPickCandidate(initial.ObjectId, initialMonster);
+            if (!foundPrey)
+            {
+                var queryOrigin = m.AlliedCombatAnchor?.At ?? targetOrigin;
+                double queryRadius = (m.AlliedCombatAnchor?.Radius ?? range) + AreaMaxMonsterRadius(player.Area);
+                foreach (var (targetId, t) in player.Area.MonstersNear(queryOrigin, queryRadius, now))
+                    if (TryPickCandidate(targetId, t)) break;
+            }
         }
         if (best is not { } picked) return null;
         if (chooseSkill)
@@ -380,7 +412,10 @@ public static partial class Game
         int Flat(string bound) => player.Minions.Owns(id) && Stats.Key($"non_golem_minion_global_{bound}_added_physical_damage") is uint key
             ? player.Golems.OwnerStats.GetValueOrDefault(key) : 0;
         if (supported is null && Flat("maximum") > 0) offense = offense.Add(GameServer.Core.World.DamageType.Physical,
-            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + ((double)m.Mods.Effects[Stat.DamagePlusPct] + allyIncrease) / 100.0)));
+            new GameServer.Core.World.DamageRange(Flat("minimum"), Flat("maximum")).Scale(Math.Max(0, 1 + (
+                (double)m.Mods.Effects[Stat.DamagePlusPct] + m.Effects[MonsterModEffects.FightDamagePlusPct] +
+                    allyIncrease)
+                / 100.0)));
         bool critical = false, controlledBlaze = false;
         int recentIgnites = 0;
         double ailmentFactor = 1;
@@ -479,7 +514,8 @@ public static partial class Game
             takenRules = new(ensnaredTaken, 0, ignorePhysical);
         }
         double physShare = rolled[DamageType.Physical].Min / Math.Max(1, rolled.MinTotal);
-        double stunning = a.Secondary || effects[Stat.CannotStun] != 0 || critical && mitigated[DamageType.Cold].Min > 0
+        double stunning = a.Secondary || a.CannotStun || effects[Stat.CannotStun] != 0
+            || critical && mitigated[DamageType.Cold].Min > 0
             ? 0 : HitReaction.StunningDamage(damage, physShare, melee);
         int thresholdReduction = ActorScale.Saturate((long)effects[Stat.BaseStunThresholdReductionPlusPct]
             + (supported?.Stats.GetValueOrDefault(Stat.BaseStunThresholdReductionPlusPct) ?? 0));
@@ -491,6 +527,8 @@ public static partial class Game
         };
         if (beast is not null && supported is not null)
             stun = AllyStunModifiers(stun, effects, supported.Stats, MonsterLifeIsFull(t, t.Life), critical);
+        stun = stun with { ThresholdReductionPct =
+            ActorScale.Saturate((long)stun.ThresholdReductionPct + a.StunThresholdReductionPct) };
         if (blocked)
         {
             TryBlockedMonsterFlinchLocked(player, targetId, t, stun, now, random);
@@ -585,11 +623,7 @@ public static partial class Game
             LeechFromMonsterHit(m, now, Math.Min(damage, dealt), resistance: t.Effects[Stat.ResistLifeLeechPct]);
         }
         if (!t.Dead && t.Life > 0 && effects[Stat.MaledictionOnHit] > 0)
-        {
-            bool started = t.MaledictedUntil <= now;
-            t.MaledictedUntil = Math.Max(t.MaledictedUntil, now + 2.0); // ReminderText[123]
-            if (started) t.PresentationChanged?.Invoke();
-        }
+            ApplyMinionMalediction(t, now);
         HitLandedLocked(player, t, critical, a.Spell, supported?.Stats, CombatActors.Minion, at: now, damage: mitigated,
             monsterId: targetId, enemyWasFullLife: targetWasFullLife);
         bool knockedBack = false;
@@ -716,7 +750,8 @@ public static partial class Game
         var ruthless = Get(Stat.SupportRuthlessBigHitMaxCount) > 0 && MinionSupportMatches(effect, "SupportRuthless")
             ? CaptureRuthlessUse(BeastRuthlessCounts.GetValue(beast, _ => []), attack.SkillId, Get) : RuthlessUse.None;
         if (repeats == 0 && ruthless == RuthlessUse.None) return null;
-        double seconds = repeats == 0 ? attack.Seconds : Math.Max(.1, attack.Seconds /
+        double buffed = MonsterBuffedSkillSeconds(minion, attack, attack.Seconds);
+        double seconds = repeats == 0 ? buffed : Math.Max(.1, buffed /
             Math.Max(.01, 1 + Get(Stat.SupportMultipleAttacksMeleeAttackSpeedPlusPctFinal) / 100d));
         return new(attack, startsAt, seconds, 0, repeats)
         {

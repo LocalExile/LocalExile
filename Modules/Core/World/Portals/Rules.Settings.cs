@@ -29,11 +29,13 @@ static partial class PortalsRules
 
     /// <summary>Each character's open town portal (Portal Scroll or the Portal skill): where it stands (area, instance,
     /// cell) and where it leads (a town's HASH16, or the hideout's). While the server runs.</summary>
-    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OpenPortal> OpenPortals = new(StringComparer.OrdinalIgnoreCase);
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OpenPortal> OpenPortals =
+        new(Saves.SaveNames);
 
     /// <summary>Each character's town portal standing in a map instance (it leads to the hideout, with no portal back
     /// there): an entry through that map's device portals arrives at it. While the server runs.</summary>
-    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OpenPortal> MapTownPortals = new(StringComparer.OrdinalIgnoreCase);
+    internal static readonly System.Collections.Concurrent.ConcurrentDictionary<string, OpenPortal> MapTownPortals =
+        new(Saves.SaveNames);
 
     // WorldAreas' own mods (AreaModCatalog); loaded with the first Portal Scroll.
     internal static AreaModCatalog AreaMods = default!;

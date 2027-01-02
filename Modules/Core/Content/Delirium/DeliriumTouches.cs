@@ -203,6 +203,7 @@ static class DeliriumTouches
     static void Give(Player player, uint id, SpawnedMonster monster, ItemMod mod)
     {
         monster.Mods = monster.Mods with { Mods = [.. monster.Mods.Mods, mod] };
+        global::Game.InvalidateRemnantAuraRoster(player.Area);
         var origins = player.Instance.World.MonsterOrigins;
         if (!origins.TryGetValue(id, out var origin)) return;
         origins[id] = origin with { Object = origin.Object with { Mods = monster.Mods.Mods } };

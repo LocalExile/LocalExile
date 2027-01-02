@@ -125,7 +125,7 @@ public static partial class Game
         public readonly Dictionary<(SpawnedMonster Monster, string Key), (uint Id, double Until, ushort? Shows)> Timed = [];
         public readonly Dictionary<string, double> TimedArea = new(StringComparer.Ordinal);
         public int Serial;
-        public bool Stepping;
+        public object? Stepper;
     }
 
     static readonly RuleTable<Player, GrantSet> GrantSets = new();
@@ -364,20 +364,31 @@ public static partial class Game
 
     static void StartGrantSteps(Player player, GrantSet set)
     {
+        object lease;
         lock (set)
         {
-            if (set.Stepping) return;
-            set.Stepping = true;
+            if (set.Stepper is not null || !Pending()) return;
+            set.Stepper = lease = new object();
         }
         EveryAsPlayer(player, GrantStepMs, () =>
         {
             lock (set)
             {
-                if (set.Standing.Length > 0 || set.Timed.Count > 0 || set.TimedArea.Count > 0 || HasPendingRuleTimers(player)) return true;
-                set.Stepping = false;
+                if (set.Stepper != lease) return false;
+                if (Pending()) return true;
+                set.Stepper = null;
                 return false;
             }
-        }, StepGrants);
+        }, StepGrants, stopped: () =>
+        {
+            // Cancellation on absence skips the keep predicate. A fresh grant may
+            // already have acquired the next lease when an idle timer stops.
+            lock (set)
+                if (set.Stepper == lease) set.Stepper = null;
+        });
+
+        bool Pending() => set.Standing.Length > 0 || set.Timed.Count > 0
+            || set.TimedArea.Count > 0 || HasPendingRuleTimers(player);
     }
 
     // One step: each standing grant is on exactly the living actors it names, and timed ones that ran out come off.
@@ -612,11 +623,21 @@ public static partial class Game
 
     // All callbacks of one stat rebuild see the same before/after pair. Use the maximum
     // captured before the rebuild, never a maximum another callback has already scaled.
-    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects)
+    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects) =>
+        RebuiltMonsterMaximum(baseline, was, effects, converted: false);
+
+    /// <summary>As above; <paramref name="converted"/> for a <see cref="SpawnedMonster.LifeConvertedToShield"/>
+    /// monster.</summary>
+    public static uint RebuiltMonsterMaximum(uint baseline, MonsterModEffects was, MonsterModEffects effects,
+        bool converted)
     {
         int before = Math.Max(1, was.MaxLife(100000)), after = effects.MaxLife(100000);
         long flat = (long)effects[Stat.BaseMaximumLife] - was[Stat.BaseMaximumLife];
         if (flat == 0) return (uint)Math.Clamp((long)baseline * after / before, 1, uint.MaxValue);
+        // A monster whose life was converted to Energy Shield keeps only its share of flat life too.
+        if (converted)
+            flat = flat
+                * (100 - Math.Clamp(effects[Stat.MaximumLifePctToConvertToMaximumEnergyShield], 0, 100)) / 100;
         double own = baseline * 100000.0 / before;
         return (uint)Math.Clamp(Math.Round((own + flat) * after / 100000.0), 1, uint.MaxValue);
     }
@@ -673,7 +694,7 @@ public static partial class Game
             follows.Value = false;
             if (m.Dead && !removing || !ReferenceEquals(area.Monsters.GetValueOrDefault(id), m)) return;
             uint oldLife = m.MaxLife;
-            uint maximum = RebuiltMonsterMaximum(baseline, was, effects);
+            uint maximum = RebuiltMonsterMaximum(baseline, was, effects, m.LifeConvertedToShield);
             if (maximum == oldLife) return;
             m.MaxLife = maximum;
             if (m.Life > 0) m.Life = (uint)Math.Clamp(Math.Ceiling(m.Life * (double)maximum / Math.Max(1, oldLife)), 1, maximum);
@@ -745,7 +766,7 @@ public static partial class Game
             double forgetNow = Math.Max(ProjectileWorldTime(player), area.Time);
             ClearAreaRuleGrantsByPrefix(area, prefix);
             Forget(area.Monsters, followLife: true, endHinderAt: forgetNow);
-            Forget(area.DormantMonsters, followLife: false, endHinderAt: forgetNow);
+            Forget(area.DormantRoster, followLife: false, endHinderAt: forgetNow);
         }
         foreach (var minion in LivingMinions(player))
         {

@@ -63,7 +63,8 @@ public static partial class Game
             bool draw = triggered || placedHit is not null;
             var suspendedAreas = !draw && totem is null ? suspendExtraAreas : null;
             bool ice = SkillsFor(Player).EffectId(gem.Effect) == IcestormEffect;
-            int artVariation = !ice && (suspendedAreas is not null || draw)
+            bool showFirst = !draw && totem is null && SkillsFor(Player).EffectId(gem.Effect) == "Firestorm";
+            int artVariation = !ice && (suspendedAreas is not null || draw || showFirst)
                 ? SentSkillStat(Player, gem.Id, Stat.SkillArtVariation, gem.Effect)
                     ?? SuspendedSpellArt(gem.Effect, source, WornSkillArt(Player, gem.Gem))
                 : 0;
@@ -87,7 +88,7 @@ public static partial class Game
                 if (!ice)
                 {
                     var pattern = FirestormAtRelease(gem.Effect, source, playerStats, placedArea);
-                    (string Storm, string Large, string Small)? art = draw ? FirestormArt(artVariation) : null;
+                    (string Storm, string Large, string Small)? art = draw || showFirst ? FirestormArt(artVariation) : null;
                     if (suspendedAreas is not null)
                         SuspendFirestorm(gem, source, aim, suspendedAreas, pattern, damageMore, beidatMore, artVariation);
                     ReleaseFirestorm(pattern, aim, firestorms, emitArt, CanImpact, (at, hitRadius, more) =>
@@ -104,7 +105,7 @@ public static partial class Game
                             triggeredCurrent: CanImpact, brandedTarget: brandedTarget, hitAndAilmentMore: beidatMore,
                             extraUnnerveOnHit: extraUnnerveOnHit);
                         });
-                    }, art);
+                    }, art, showFirst);
                     return;
                 }
                 int radius = SkillRadius(Player, area, spell: true, gem.Effect);
@@ -170,7 +171,7 @@ public static partial class Game
 
         long ReleaseFirestorm(FirestormPattern pattern, (int X, int Y) aim, List<FallingStormRun> storms,
             bool emitArt, Func<bool> current, Action<(int X, int Y), int, double> hit,
-            (string Storm, string Large, string Small)? art = null)
+            (string Storm, string Large, string Small)? art = null, bool showFirst = false)
         {
             if (pattern.SingleMeteor)
             {
@@ -190,7 +191,7 @@ public static partial class Game
             long duration = ProjectileRuntime.Time(pattern.Duration);
             long end = Runtime.Now + duration;
             long spacing = Math.Max(1, ProjectileRuntime.Time(pattern.Interval));
-            if (emitArt)
+            if (emitArt || showFirst)
                 Effect(aim.X, aim.Y, art?.Storm ?? FirestormStormArt, duration, pattern.Spread,
                     captureRemoval: remove => run.RemoveArt = remove);
             ScheduleImpact(Runtime.Now + spacing, pattern.LargeFirst);
@@ -218,7 +219,7 @@ public static partial class Game
 
             void ImpactAt((int X, int Y) at, int radius, double more, bool large)
             {
-                if (emitArt)
+                if (emitArt || large && showFirst)
                     Effect(at.X, at.Y, large ? art?.Large ?? FirestormImpactArt : art?.Small ?? FirestormSmallImpactArt,
                         ProjectileRuntime.Time(.4), radius);
                 hit(at, radius, more);

@@ -38,7 +38,7 @@ public static partial class Game
         {
             Projectile = null,
             AdditionalProjectiles = 0,
-            Damage = attack.Damage.Convert(conversion),
+            Damage = MonsterModEffects.ConvertHit(attack.Damage, conversion),
             AreaRadius = attack.AreaRadius * monster.Effects.AreaScaleFactor,
         };
         var explosion = payload with

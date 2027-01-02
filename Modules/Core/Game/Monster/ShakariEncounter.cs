@@ -191,7 +191,7 @@ internal sealed class ShakariEncounter : IEncounter
             if (p2BossId != 0 && area.Monsters.TryGetValue(p2BossId, out var b2))
             {
                 ClearInvulnerableOnUnload(area, p2BossId, b2, CannotBeDamagedBuff);
-                b2.WorldHidden = false;
+                Game.SetWorldHiddenField(b2, false);
             }
             foreach (var p in groundExposures.Keys.ToArray())
             {
@@ -266,7 +266,7 @@ internal sealed class ShakariEncounter : IEncounter
             if (!canyonSpawned && (ulong)boss.Life * 100 <= (ulong)Math.Max(1u, boss.MaxLife) * 68)
                 await TriggerCanyonChase(runner, pos, boss.Level, now);
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);
@@ -396,7 +396,7 @@ internal sealed class ShakariEncounter : IEncounter
             if (target is null) return;
             boss.Target = target;
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);

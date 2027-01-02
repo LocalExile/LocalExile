@@ -257,6 +257,7 @@ public static partial class Game
         public double At = double.NaN;
         public StatSourcesResult? Sources;
         public long InventoryChanges;
+        public long FlaskUses;
         public int Less;
     }
     static readonly RuleTable<Player, BlindStrength> BlindStrengths = new();
@@ -266,12 +267,14 @@ public static partial class Game
         if (CurrentFrameStatSources(owner) is { } sources) return BlindEffectLess(sources);
         // Between stat steps (or off the frame driver), share one source read across a sweep.
         var cached = BlindStrengths.GetOrCreateValue(owner);
-        long changes = ItemsOfUnread(owner).Changes;
-        if (cached.At != at || cached.InventoryChanges != changes || !ReferenceEquals(cached.Sources, owner.StatSourcesCache))
+        long changes = ItemsOfUnread(owner).Changes, flaskUses = FlaskUsesOf(owner);
+        if (cached.At != at || cached.InventoryChanges != changes || cached.FlaskUses != flaskUses
+            || !ReferenceEquals(cached.Sources, owner.StatSourcesCache))
         {
             cached.Less = BlindEffectLess(StatSourceValues(owner));
             cached.Sources = owner.StatSourcesCache;
             cached.InventoryChanges = changes;
+            cached.FlaskUses = flaskUses;
             cached.At = at;
         }
         return cached.Less;
@@ -819,11 +822,13 @@ public static partial class Game
             extra += AttackBaseCriticalStrike.IncreasedSum(selected, key => Get(key))
                 - AttackBaseCriticalStrike.IncreasedSum(weapon, key => Get(key));
         extra += JewelRound5AttackCriticalChanceBonusPct(playerStats, hand);
-        bool melee = hand == AttackHand.Off && EquippedOffhandWeaponFor(player) is { } off
-            ? off.Melee : weapon.Unarmed || weapon.Melee;
+        var off = hand == AttackHand.Off ? EquippedOffhandWeaponFor(player) : null;
+        bool melee = off is not null ? off.Melee : weapon.Unarmed || weapon.Melee;
         int meleeMore = SecondSightCriticalMore(player, playerStats, melee);
         long increased = (handIncreased ?? HandAttackCriticalIncrease(player, hand, playerStats)) + extra;
-        int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get) + extraBaseCrit);
+        int unarmedOffBonus = off is not null && !WeaponAttributeDamage.Armed(off) ? weaponBase : 0;
+        int basis = ActorScale.Saturate((long)AttackBaseCriticalStrike.OfMainHand(!weapon.Unarmed, weaponBase, Get)
+            + unarmedOffBonus + extraBaseCrit);
         return AttackBaseCriticalStrike.ChanceOfBase(basis, increased, Get, skill: null, meleeMore: meleeMore);
     }
 

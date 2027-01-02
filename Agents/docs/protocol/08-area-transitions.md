@@ -49,7 +49,7 @@ Stats `0x1435e7f88`, ObjectMagicProperties `0x1435b3740` (slot 17 → slot 20 `0
 | **AreaTransition** | 5 | u8 flags (low nibble = state `+0xb2`, bit4/5/6 → `+0xb5/+0xb6/+0xb7`, bit7 → extra record `0x141e67390`); **destination variant** (`0x141e66a30`): u8 index + value, index 0 → u16, 1 → u32, **2 → u16 WorldAreas.HASH16** (resolved by `0x141e603b0` through `0x1422e02b0`, the same lookup as 0x14/0x1d); then a compact int `+0xa4`, read only when the state is 0 and **the current area is a town** (`0x141e5fede`: entity +8 → world +0x78 → +0xb0, the current WorldAreas row, byte +0x14 = IsTown; the server-side writer `0x141e5fcf0` has the same test). Nothing but the debug dump `0x141e60470` reads it (for type 1 it prints it as the telepad index). The Gateway writes it only in towns (`AreaTransitionObject.InTown`): before, every exit outside a town had one byte left over at the blob's end, harmless because every byte after it was 0 |
 | Stats | 10 | as the player's comp1: compact-int n pairs, u32, u32, u8 |
 | ObjectMagicProperties | 4 | **base magic properties first** (`0x142208700`, called with the reader still in `rdx`: u16 flags, rarity = low 3 bits, u8 `+0x7a`, sections behind flag bits 0x10/0x40/0x200/0x400/0x800 and, with bit3, 0x80/0x100/0x20), then the component's own u8 flags (bit1 → u16 flavour text key, bit2 → string) |
-| MinimapIcon | `00` | u8 flags (bit1 hidden/shown, bit0 → u16 icon override, bit3 → variant) |
+| MinimapIcon | `00` | u8 flags (bit1 hidden/shown, bit0 → u16 `MinimapIcons` row + 1 override, bit3 → variant) |
 | InteractionAction | `00` | u8 flags (bit2 → u8 [+ u16 action]) |
 | StateMachine *(optional)* | `00 00` | only when the object's `.ot` appends `StateMachine` after `InteractionAction` (e.g. `Boat_AreaTransition_Animate`, which sets `no_highlight = true` and has 0 shared states and 0 timers); keeping the native type avoids the plain `AreaTransition` fallback's hover highlight |
 | tasks | `00` | |
@@ -337,7 +337,16 @@ entrance: sent as its own type with the AreaTransition blob, the client read onl
 `check-components.js`: 8 components, blob consumed exactly), kept Transitionable at state 0 and crashed in its
 post-create event (`0x141df0e19`); a Transitionable byte appended to the blob was read as the task count (Buffer
 Underflow). `data/object-types.json` now also lists the atlas's tile-object types (`ot_components.py --all`). The quest
-behind that cave is in [12](12-quests.md).
+behind that cave is in [12](12-quests.md). The Core transitionable policy keeps scripted campaign types and types whose
+state 1 is the visible/open state (`HarvestPortalToggleableReverseReturn`, `PortalToggleableReverse*`,
+`AreaTransitionToggleable`, `BellyArenaTransition`, `BossRoomPortal1/3`) as their native types at state 1; other
+Transitionable types collapse to plain `AreaTransition`. `AreaTransitionToggleableReverse` also stays native, but its
+untransitioned script disables targeting, so The Grand Arena's arena exits are prepared at state 2. A plain fallback
+keeps a Core-provided `MinimapIcon` override (`flags 0x01 + u16 row + 1`) for the map portals whose native icon it would
+lose: Harvest entry/return (`HarvestPortal`),
+map Labyrinth trial return and Caldera/Laboratory `PortalToggleable*` (`28 EntrancePortal`). The map Labyrinth trial
+gate (`LabyrinthTrialPortal`) resolves as its own non-Transitionable type, and `AddMapTrialTransitions` resolves its
+gate types instead of leaving the plain fallback.
 
 **Dev commands.** `/goto <area id or name> [seed]` changes area as if through an area transition (e.g. `/goto 1_1_3`; with a seed, into a new instance at that seed, e.g. `/goto 1_1_5 1384217569`);
 `/transition …` (§5) changes the first one.
@@ -367,7 +376,11 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
   prefix if that exists, else the reskinned name).
 - The AreaTransition component (debug dump `0x141e60470`): the flags' low nibble +0xb2 is the transition type (0
   Normal, 1 Teleport, 2 SideArea, 3 SideAreaReturn, 4 LastTownReturn, 5 Labyrinth, 6 Menagerie, 7 SynthesisVoid, 8
-  Respawn; table `0x1435afbf0`), bit 4 +0xb5 disabled (`0x141e60280`; enabled later by the delta `0x141e60010`), bit 6
+  Respawn; table `0x1435afbf0`), bit 4 +0xb5 disabled (`0x141e60280`; set or cleared live by the delta `0x141e60010`:
+  flags bit 0 + u8 disabled, `InstanceEntities.AreaTransitionDisabled`; `0x14166eaa0` then turns Targetable off, so no
+  label or click, and keeps the model; the minimap (`0x142191200`) draws no icon for a disabled exit unless its type's
+  config byte +0x13 is set, whatever its MinimapIcon holds; 3.29.3d reads it alike: these functions keep their addresses
+  and code, [tooling §11](../re/tooling.md#11-porting-to-a-new-client-build-scriptsreport)), bit 6
   +0xb7 and bit 7 +0xb8 Necropolis data (`0x1424d9b40`). The destination variant: 0 = ClientStrings row + 1, 1 =
   ClientStrings HASH32, 2 = WorldAreas HASH16; the label is the area's name, or the ClientStrings text
   (`0x14166ee90`), "Area Transition" without one. For type 1 the dump calls +0xa4 the telepad index.
@@ -390,17 +403,18 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
    transition room's arch). `entranceNloot` (Descent's loot rooms) is not an exit.
 3. Slots, first the arrivals: a numbered room point (`entrance2`, `telepad1`) holds its own number; otherwise the k-th
    generic `entrance` point holds the node's k-th enabled `entranceN` (enabled first: The Control Blocks'
-   "entrance2disabled" "entrance1") and the k-th generic `telepad`/`teleport` point the k-th `telepadN`. Then the
-   gates: a gate stands beside the arrival from the place it leads to, so `teleportM` takes the slot of the room's
-   `telepadK` whose `teleportK` stands in the room of `telepadM` (K ≠ M). The Harvest's boss1 ("telepad7" "teleport8"
-   "teleport9" "telepad10"): the gate back to the core stands at telepad7 (the arrival from the core), the gate to
-   boss2 at telepad10. The Cathedral Rooftop's bossentry ("telepad1" "telepad2" "telepad3" "teleport4"
-   "teleport3-ArenaNameKitava" "teleport1-%areaname%" "teleport5-MapStairAlternativeLadder"): the arena door
-   (teleport3) at telepad1, the way out of the arena (teleport1) at telepad3, the ladder to the dock (teleport4) at
-   telepad2, where the dock's teleport2 lands. A gate without such an arrival takes a numbered point, else the k-th
-   generic one no gate took; an exit without a point of its kind takes a point left over (The Upper Prison's stairs
-   room: one "entrance" point, the node's only exit "teleport1-BrutusAreaName"); a telepad without one arrives at its
-   room's gate.
+   "entrance2disabled" "entrance1") and the k-th generic `telepad`/`teleport` point the k-th lowest `telepadN` left
+   (not the node's order: The Ivory Temple's bossentry "telepad3" "telepad1"). Then the gates: a gate stands beside the
+   arrival from the place it leads to, so `teleportM` takes the slot of the room's `telepadK` whose `teleportK` stands
+   in the room of `telepadM` (K ≠ M). The Harvest's boss1 ("telepad7" "teleport8" "teleport9" "telepad10"): the gate
+   back to the core stands at telepad7 (the arrival from the core), the gate to boss2 at telepad10. The Cathedral
+   Rooftop's bossentry ("telepad1" "telepad2" "telepad3" "teleport4" "teleport3-ArenaNameKitava" "teleport1-%areaname%"
+   "teleport5-MapStairAlternativeLadder"): the arena door (teleport3) at telepad1, the way out of the arena (teleport1)
+   at telepad3, the ladder to the dock (teleport4) at telepad2, where the dock's teleport2 lands. Within one room only
+   open gates pair: The Pen's entry has "teleport1disabled" beside "teleport1-%areaname%", and the shut gates skip
+   pairing. A gate without such an arrival takes a numbered point, else the k-th generic one no gate took; an exit
+   without a point of its kind takes a point left over (The Upper Prison's stairs room: one "entrance" point, the node's
+   only exit "teleport1-BrutusAreaName"); a telepad without one arrives at its room's gate.
 4. Each slot takes the room's nearest object (closest pairs first), an object no player can walk up to (no walkable
    cell within the walk-up range, 13 cells) only when no usable one is left (The Harbour Bridge arena's transition1
    door, 44 cells from walkable ground); of gates tied for an object, one leading to another room first. The room's
@@ -409,12 +423,15 @@ nothing about which in-area gate leads to which arrival (the Warden's Quarters, 
 5. A gate is an AreaTransition of type 1 (Teleport); it takes the player ([09](09-area-change.md): `TeleportTo`, then
    `AreaLayout.Near`) beside the gate back: in the room of `telepadN`, the gate (another number's) whose own telepad is
    in the gate's room, at its object (The Hall of Grandmasters' main.arm: eight arrivals at "telepad" points that
-   repeat, each beside the door back to its arena); without one, the telepad's slot. Its destination is the label:
+   repeat, each beside the door back to its arena); within one room an open gate's gate back is an open one when there
+   is one (The Pen's entry), and a shut gate's gate back may be open or shut (the Museum boss room's arena door lands
+   beside its open way back); without a single gate back, the telepad's slot. Its destination is the label:
    the description's ClientStrings key as variant 1 (HASH32 from the `ClientStrings` table, e.g.
    BrutusAreaName 0x169BA21A "The Warden's Quarters", MerveilArenaName "Merveil's Lair"), else (`%areaname%`, no key,
    no table) the area itself as variant 2; no compact int (type 1). `teleportNdisabled` gates (an arena's way in or a
    shortcut back, which the game unlocks; the Upper Prison's only door into Brutus's room is
-   "teleport3disabled-BrutusArenaName") are created open: the encounters that unlock them are not modelled.
+   "teleport3disabled-BrutusArenaName") are created open unless a quest rule names the area (`DisabledTeleportRule`)
+   or an encounter gates them itself (`TransitionShown`); most encounters that unlock them are not modelled.
 6. An enabled `entranceN` that got no object, to an area no other exit leads to, is an exit without a model at its
    point. In the game that is a portal or an NPC's boat that appears there (the way to Highgate after Malachai,
    Weylam's boat at The Beacon and the Brine King's Reef, the ways to Oriath from the Act 9 and Act 10 bosses), or a

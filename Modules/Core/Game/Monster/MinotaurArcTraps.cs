@@ -139,7 +139,7 @@ public static partial class Game
                         var stats = CharacterPlayerStats(peer);
                         var defences = PlayerElementalDefencesAt(peer, now, stats.GetValueOrDefault);
                         ApplyPlayerAilmentsLocked(peer, now, ailments => ailments.Inflict(PlayerElementalAilments.Kind.Shock,
-                            15, .35, now, defences, peer.IncomingHitRandom));
+                            15, .35, now, defences, peer.IncomingHitRandom, canInflict: null, source: guardian.Key));
                     }
                 }
             }

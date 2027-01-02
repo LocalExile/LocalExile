@@ -682,7 +682,7 @@ public sealed class DelveGeneration
     internal TileStore Tiles(string path)
     {
         if (!tileSets.TryGetValue(path, out var tiles))
-            tileSets[path] = tiles = new TileStore(files, files.TileList(path));
+            tileSets[path] = tiles = files.TileStore(path);
         return tiles;
     }
 
@@ -695,7 +695,7 @@ public sealed class DelveGeneration
             Tiles(Resolve("TileSet")),
             files.FillTiles(Resolve("FillTiles")),
             master.TryGetValue("EdgeCombination", out var ecf)
-                ? EdgeCombiner.Parse(files.Text(TerrainText.Resolve(masterPath, ecf))!, masterPath)
+                ? files.EdgeCombiner(TerrainText.Resolve(masterPath, ecf), masterPath)
                 : null);
         return masters[masterPath] = data;
     }
@@ -908,8 +908,8 @@ public sealed class DelveGeneration
     {
         if (PlainFill(grid[x, y]) && PlainFill(grid[x, y - 1])) return true;
         int far = (side - 2) & 3;
-        if (grid[x, y] is not { } upper || upper.Tile.Key.Rotate(upper.Orientation).Edges[far] is null)
-            if (grid[x, y - 1] is not { } lower || lower.Tile.Key.Rotate(lower.Orientation).Edges[far] is null)
+        if (grid[x, y] is not { } upper || upper.Tile.RotatedKey(upper.Orientation).Edges[far] is null)
+            if (grid[x, y - 1] is not { } lower || lower.Tile.RotatedKey(lower.Orientation).Edges[far] is null)
                 return true;
         var a = grid[x, y];
         var b = grid[x, y - 1];

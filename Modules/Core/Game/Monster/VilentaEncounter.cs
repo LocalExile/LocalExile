@@ -203,7 +203,7 @@ internal sealed class VilentaEncounter : IEncounter
                 b.RemoveTemporaryStats("vilenta_enrage");
                 b.RebuildStats();
                 area.Buffs.Clear(bossId, EnrageBuff, bossId);
-                b.WorldHidden = false;
+                Game.SetWorldHiddenField(b, false);
             }
             foreach (var p in gasExposures.Keys.ToArray())
                 _ = Combat.ReleasePlayerDebuff(p, gasHolder);
@@ -378,7 +378,7 @@ internal sealed class VilentaEncounter : IEncounter
             boss.EntranceGrace = false;
             MarkStarted(runner.Instance, PhaseKey);
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);

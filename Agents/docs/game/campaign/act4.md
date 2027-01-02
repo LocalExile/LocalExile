@@ -35,8 +35,8 @@ before the act was built. What differs from them:
   the Resonator (from the server's own rooms: `ascent_summit_01.arm` is not in room-points) are created.
 - `a4q1-KillGuardians` is not set (log rows 5–12): no data sets or clears it and the "complete" rows need it missing.
 - The dream portals (Crystal Veins ↔ Kaom's and Daresso's Dreams) and the Oriath Portal (`a5q1-UsedResonator`) are
-  room-line exits of the generated layouts; the whole act is played through exits and waypoints. Not created: the beast
-  wall and the arena machinery (cosmetic).
+  room-line exits of the generated layouts; the whole act is played through exits and waypoints. Not created: the arena
+  machinery other than what `DaressoKaomEncounters` creates or gates (cosmetic).
 - `/quest_preset Act3Complete` now completes the preset's quests, which brings `a3q10-KilledDominus` (the gate of
   every Act 4 area).
 
@@ -44,7 +44,7 @@ before the act was built. What differs from them:
 
 Bosses are listed with MonsterVarieties Id and row. "NPC" means MonsterCatalog does not support the NPC component.
 "pt" is the room point the boss uses in its room's `.arm`. The server places a unique boss only at a point named
-exactly `mapboss`.
+exactly `mapboss`; `DaressoKaomEncounters` reads the Colosseum's `mapboss1..4` points from the generated level.
 
 | WorldAreas Id | Name | Lvl | WP | Gateway | EndQuestFlags | Unique bosses (MV Id, spawnable?) | Quest objects / NPCs (type, tile/room) |
 |---|---|---|---|---|---|---|---|
@@ -55,9 +55,9 @@ exactly `mapboss`.
 | `1_4_3_2` | The Mines Level 2 | 35 | no | yes | `a4q2-UsedBanner` | `Handfinger/HandfingerBoss` (4189), `MineBat/MineBatBoss` (4143), both yes | `QuestObjects/Act4/DeshretSpirit`, `DeshretHand`, `DeshretAura` (room `Mines/Rooms/Unique/deshret_quest.arm` (106,~138)) |
 | `1_4_3_3` | The Crystal Veins | 36 | yes | yes | `a4q2-UsedBanner` | `Miner/MinerLanternBoss` (4179, yes) | room `Mines/Rooms/Unique/rapture_1.arm`: `NPC/Act4/DiallaRapture` (189,313), `QuestObjects/Act4/RaptureDevice` (204,314), `Mines/Objects/DreamPortal` x2 (250,323)/(150,312); tile `mine_beastwall_v01_01.tdt`: `QuestObjects/Act4/RaptureTransition`, `BeastSkinDoor`, `BeastSkinDoorFX`, `BeastSkinDoorExplosion` |
 | `1_4_4_1` | Kaom's Dream | 37 | no | yes | `a4q2-UsedBanner` | `Totems/PuiTotemBoss` (4249), `Taniwha/TaniwhaBoss` (4262), both yes | `Mines/Objects/DreamPortal` (room `NewKaom1/Unique/entrance1_01.arm` (214,150)) |
-| `1_4_4_3` | Kaom's Stronghold | 38 | yes | yes | `a4q2-UsedBanner` | `Kaom/KaomBoss` (4270, NOT: NPC; boss bar; pt `mapboss` in `Plateau/Rooms/boss_epic_2a.arm` (132,146)) | in `boss_epic_2a.arm`: `Kaom/ArenaMiddle`, `Kaom/Volcano/kaom_volcano` x3, `KaomBossArcherSpawner` x9, `KaomBossSkullSpawnerHigh/Low/Medium` |
+| `1_4_4_3` | Kaom's Stronghold | 38 | yes | yes | `a4q2-UsedBanner` | `Kaom/KaomBoss` (4270, yes; boss bar; pt `mapboss` in `Plateau/Rooms/boss_epic_2a.arm` (132,146)) | in `boss_epic_2a.arm`: `Kaom/ArenaMiddle`, `Kaom/Volcano/kaom_volcano` x3, `KaomBossArcherSpawner` x9, `KaomBossSkullSpawnerHigh/Low/Medium` |
 | `1_4_5_1` | Daresso's Dream | 37 | no | yes | `a4q2-UsedBanner` | `Viking/Viking` (4305), `Cockerel/CockerelBowBoss` (4294), `Pitbull/PitbullBoss` (4281), all yes | tile records: `Arena/Pit/Objects/PitGate` x7, `PitGateTransition` x7, `PitSpawner` x54, `PitSpawnerGate` x18; `DreamPortal` (room `entrance_1_1.arm`) |
-| `1_4_5_2` | The Grand Arena | 38 | yes | yes | `a4q2-UsedBanner` | `Daresso/DaressoBoss` (4334, NOT: NPC; boss bar; pt `mapboss1` in `Colosseum/Rooms/Unique/boss_1.arm`, room not in room-points), `GladiatorBosses/GladiatorBossSupport` (4688), `...Leader` (4690), `...Elite` (4692) (yes; pts `mapboss2..4` in `Colosseum/gladiators.arm`) | `AreaTransitionToggleableReverse` x4 (tile `colosseum_wall_door_v01_02.tdt`), `ColosseumDoubleDoors*`, `ColosseumDoubleDoorsDaresso`, `ColosseumTrapDoorSpawner*`, statue spawners `Statue/*/Spawner_*`, `Daresso/ArenaMiddle`, `DaressoArenaTalk2` |
+| `1_4_5_2` | The Grand Arena | 38 | yes | yes | `a4q2-UsedBanner` | `Daresso/DaressoBoss` (4334, yes; boss bar; pt `mapboss1` in `Colosseum/Rooms/Unique/boss_1.arm`), `GladiatorBosses/GladiatorBossSupport` (4688), `...Leader` (4690), `...Elite` (4692) (yes; pts `mapboss2..4` in `Colosseum/gladiators.arm`) | `AreaTransitionToggleableReverse` x4 (tile `colosseum_wall_door_v01_02.tdt`), `ColosseumDoubleDoors*`, `ColosseumDoubleDoorsDaresso`, `ColosseumTrapDoorSpawner*`, statue spawners `Statue/*/Spawner_*`, `Daresso/ArenaMiddle`, `DaressoArenaTalk2` |
 | `1_4_6_1` | The Belly of the Beast Level 1 | 38 | no | yes | `a4q1-RaptureActivated` | `Revenant/RevenantBoss` (4679, yes) | `BellyEggSpawner`, grass (cosmetic) |
 | `1_4_6_2` | The Belly of the Beast Level 2 | 39 | no | yes | `a4q1-RaptureActivated` | `Axis/PietyBeastBoss` (1425, NOT: NPC; boss bar; pt `mapboss` (184,266) in `Belly/Rooms/Unique/boss_piety_1.arm`) | `Belly/Objects/BellyHarvestBlocker` (room `boss_piety_1.arm` (125,295)), `BellyArenaDoor`, `BellyArenaTransition` (tile `mapmarkeronly_bellyspikes_v01_01.tdt`), `BellyArseDoor` x3 (tile `belly_buttdoor_v02_01.tdt`) |
 | `1_4_6_3` | The Harvest | 40 | yes | yes | `a4q5-QuestReceived` | `Malachai/MalachaiBoss` (4407), `Malachai/MalachaiBoss2` (4409), `Doedre/Doedre` (4391), `Maligaro/Maligaro` (4382), `Shavronne/Shavronne` (4400): all NOT (NPC); pts `mapboss1`..`mapboss5` (see a4q5) | `NPC/Act4/PietyHarvest` (room `core_entrance_1.arm` (135,123)); tile `belly_taster_entrance_v01_01.tdt`: `QuestObjects/Act4/CoreMouth`, `CoreTransition`; `MalachaiGroundHole` (tile `malachai_fight_v01_01.tdt`), `MalachaiDepthsReturn` (room `boss_2.arm` (325,233)), `BellyArenaDoor` x3, `BellyArenaTransition` x3, `BellyArseDoor` x2, guardian arena markers `Doedre/DoedreArenaMiddle`, `Maligaro/MaligaroArenaMiddle`, `Shavronne/ShavronneArenaMiddle`, `Malachai/ArenaMiddle` |
@@ -68,7 +68,7 @@ Room-points coverage (`data/room-points.json`): `hub_1.arm`, `town.arm`, `boss_e
 `core_entrance_1.arm` are fitted. These rooms are not fitted, so their objects and boss points have no position today:
 `rapture_1.arm`, `deshret_quest.arm`, the Dried Lake `boss_N.arm` (only the `%area%-vollpack` points were kept), the
 Colosseum `boss_1.arm`/`gladiators.arm`, the Harvest `organ_1..3.arm`/`boss_1.arm`/`boss_2.arm` and
-`ascent_summit_01.arm`.
+`ascent_summit_01.arm`. The Colosseum points are read from the generated level instead (see above).
 
 ## a4q1 "The Eternal Nightmare" (Quest row 34, main)
 **Start:** entering The Aqueduct (`Visited-4_1`, QS Order 28 "Talk to Dialla").
@@ -201,8 +201,6 @@ picking a wrong one (527-529) forfeits the reward.
 - `DiallaTownWithered` is a later town-NPC variant and is not placed. Without it there is no offer 29 and no row 521
   `AscentTransition` script. Highgate needs a flag-driven variant swap: `DiallaTown` until `a4q1-RaptureActivated`,
   `DiallaTownWithered` after (the Act4Complete preset lists both NPCs).
-- `DiallaRapture`, `RaptureDevice` and the `DreamPortal`s stand in `rapture_1.arm`, which has no room fit, so no
-  positions. The whole act hinges on this NPC (rows 526, 530, 531, 534, 535).
 - Row 534's `DirtyTransition` script and Dialla's Transitionable state 2 are new NPC-script work. The flag part is
   generic.
 - `PietyBeastBoss` is not spawnable (NPC component), and `PietyBelly` has no placement source.
@@ -300,15 +298,15 @@ DiallaTownWithered.
 ### Objects, NPCs and bosses
 | What | Type / MV Id / BaseItemTypes Id | Where it comes from | Server today | Needed |
 |---|---|---|---|---|
-| King Kaom | MV `Metadata/Monsters/Kaom/KaomBoss` (4270; `.ot` `Kaom/kaom`: BossLifeBar, Transitionable, NPC `marker_enabled false`, MinimapIcon) | WorldAreas `1_4_4_3` Bosses; `mapboss` (132,146) of `Plateau/Rooms/boss_epic_2a.arm` (fitted) | NOT spawnable: NPC component | NPC component serialisation; boss bar (Hillock pattern); intro Transitionable 1 to 2 on aggro |
-| Kaom's arena | `Kaom/ArenaMiddle` (server_only), `Kaom/Volcano/kaom_volcano` x3, `Plateau/Objects/KaomBossArcherSpawner` x9, `KaomBossSkullSpawnerHigh/Low/Medium` (Positioned, BaseEvents, Animated, Transitionable) | room `boss_epic_2a.arm` | not created | not needed for a `/kill` run (fight adds only) |
-| The Eye of Fury | BaseItemTypes 1562 `.../Act4/KaomGem` | Kaom's death | no drop | kill → drop |
-| Dream portals | `Metadata/Terrain/Mountain/Mines/Objects/DreamPortal` (Positioned, BaseEvents, Animated, AreaTransition, Stats, ObjectMagicProperties, MinimapIcon, TriggerableBlockage `start_blocked`, InteractionAction) | room server objects: `rapture_1.arm` x2 (not fitted), `NewKaom1/Unique/entrance1_01.arm` (fitted), `Pit/Rooms/Unique/entrance_1_1.arm` | NOT created: transitions come only from tile records | create these room transitions (destinations `1_4_4_1` / `1_4_5_1` and back), unblocked; TriggerableBlockage blob as `Tutorial_Blocker_3` |
+| King Kaom | MV `Metadata/Monsters/Kaom/KaomBoss` (4270; `.ot` `Kaom/kaom`: BossLifeBar, Transitionable, NPC `marker_enabled false`, MinimapIcon) | WorldAreas `1_4_4_3` Bosses; `mapboss` (132,146) of `Plateau/Rooms/boss_epic_2a.arm` (fitted) | spawned (the NPC component is serialised); `DaressoKaomEncounters` runs the fight and sets Transitionable 2 on aggro or approach | — |
+| Kaom's arena | `Kaom/ArenaMiddle` (server_only), `Kaom/Volcano/kaom_volcano` x3, `Plateau/Objects/KaomBossArcherSpawner` x9, `KaomBossSkullSpawnerHigh/Low/Medium` (Positioned, BaseEvents, Animated, Transitionable) | room `boss_epic_2a.arm` | `DaressoKaomEncounters` creates `kaom_volcano` and the skull spawners, which let skulls out in the waves; archers appear at the archer spawners' spots; `ArenaMiddle` not created | not needed for a `/kill` run (fight adds only) |
+| The Eye of Fury | BaseItemTypes 1562 `.../Act4/KaomGem` | Kaom's death | dropped by the quest's kill trigger (`Act4.cs`, `On.Drops`) | — |
+| Dream portals | `Metadata/Terrain/Mountain/Mines/Objects/DreamPortal` (Positioned, BaseEvents, Animated, AreaTransition, Stats, ObjectMagicProperties, MinimapIcon, TriggerableBlockage `start_blocked`, InteractionAction) | room server objects: `rapture_1.arm` x2 (not fitted), `NewKaom1/Unique/entrance1_01.arm` (fitted), `Pit/Rooms/Unique/entrance_1_1.arm` | room-line exits of the generated layouts (see Status), created as a plain `AreaTransition` | — |
 
 ### Gates
 - `1_4_4_1`, `1_4_4_3` EndQuestFlags `a4q2-UsedBanner`.
-- The `DreamPortal` TriggerableBlockage (`start_blocked = true`). Its unblock condition is unknown; simplest, create it
-  unblocked once `a4q1-GemQuestsReceived` is set.
+- The `DreamPortal` TriggerableBlockage (`start_blocked = true`) is not sent: the server creates the portal as a plain
+  `AreaTransition` ([08](../../protocol/08-area-transitions.md), Object types). Its retail unblock condition is unknown.
 
 ### Rewards
 None of its own: offer 29 (shared with a4q4, taken flag `a4q3q4-QuestRewardTaken`) is in a4q1.
@@ -331,9 +329,8 @@ STEPS = [
 ```
 
 ### Risks
-- Kaom is not spawnable (NPC component); his room point exists.
-- The Crystal Veins dream portals are room server objects in an unfitted room; without them neither Dream area is
-  reachable except by `/goto`.
+- Kaom is spawned and his fight is `DaressoKaomEncounters`; of its waves only the first has been seen in the
+  3.29.3d client ([monsters status](../../../status/monsters.md)).
 - After delivery `a4q3-HaveGem` must clear at once. Otherwise row 529 "The Rapture" (needs `a4q4-HaveGem` +
   `a4q3-DeliveredGem`) or 528 offers the trap path.
 
@@ -358,13 +355,15 @@ STEPS = [
 |---|---|---|---|---|
 | Daresso | `DaressoBoss` (4334) | `boss_1.arm` `mapboss1` | `DaressoKaomEncounters` fight | live check |
 | Arena machinery | `ColosseumDoubleDoors*`, props | tile/room | `DaressoKaomEncounters` gates | live check |
-| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves | live check |
-| The Eye of Desire | BaseItemTypes 1563 `.../Act4/DaressoGem` | Daresso's death | no drop | kill → drop |
+| Pit arena | `PitGate`, `PitGateTransition`, `PitSpawner*` | `arena_pit_*.tdt` | `DreamPits` waves; gates close and clickable Arena portals (`PitGateTransition`, state 2) show while the waves run, clicking one walks to it and fade-teleports inside (co-op join); clearing or a wipe hides them and unlocks the gates; the final pit's gates start shut (`0x82`) and open when a living, active (unpaused, post-grace) player outside comes within 40 cells of a gate or 70 of the pit centre (radii and initial locked state unverified against retail); with one already inside, wave 1 starts and the gates remain shut | live check |
+| The Eye of Desire | BaseItemTypes 1563 `.../Act4/DaressoGem` | Daresso's death | dropped by the quest's kill trigger (`Act4.cs`, `On.Drops`) | — |
 
 ### Gates
 - `1_4_5_1`, `1_4_5_2` EndQuestFlags `a4q2-UsedBanner`; `DreamPortal` as in a4q3.
-- `AreaTransitionToggleableReverse` (Transitionable) inside The Grand Arena: in-area transitions whose state the real
-  server toggles as the arena waves end. Their destinations are in-level and not known from the tables.
+- `AreaTransitionToggleableReverse` (Transitionable) inside The Grand Arena: the four in-area arena exits keep their
+  native Transitionable subtype and are created at state 2. The client's untransitioned script disables targeting, so
+  state 2 is the transitioned state that makes them usable from area entry. They are not gated by clearing an arena or
+  by `a4q4-FinishedArenas`; their destinations are in-level. Original-game parity is not verified.
 
 ### Rewards
 None of its own (offer 29 in a4q1).
@@ -388,10 +387,9 @@ STEPS = [
 ```
 
 ### Risks
-- Daresso is twice blocked: NPC component, and his room `boss_1.arm` is not fitted (point `mapboss1`).
-- The Grand Arena's in-area toggleable transitions and doors may cut the way to Daresso even with `/tp`. The `/tp` must
-  land inside his arena section.
-- The Daresso's Dream pit gates' role is unverified.
+- The Grand Arena's `ColosseumDoubleDoors` and `ColosseumDoubleDoorsDaresso` encounter gates can still lock the way to
+  Daresso even with `/tp`; the four `AreaTransitionToggleableReverse` exits are not gated. The `/tp` must land inside
+  his arena section.
 
 ## a4q5 "Corpus Malachus" (Quest row 38, main)
 **Start:** `PietyBelly` NPCTalk 621 idx 1 "Malachai". **Finish:** `PietyHarvest` NPCTalk 627 idx 4 "Malachai's Organs".
@@ -600,8 +598,8 @@ STEPS = [
 |---|---|---|---|---|
 | a4q1 The Eternal Nightmare | main | NPC hand-in, out-of-town NPCs (DiallaAqueduct, DiallaRapture, PietyBelly), town NPC variant swap (DiallaTownWithered), NPCTalk scripts (534, 535, 521), NPC proximity trigger, reward offer 29, scripted/arena boss (Piety, Malachai), transition (`RaptureTransition`, `AscentTransition`), area gate | high: unfitted `rapture_1.arm`, NPC-component bosses, Malachai's scripted stages, withered-Dialla swap | L |
 | a4q2 Breaking the Seal | main | kill trigger, boss placement (`mapboss1`), kill → item drop, item pickup flag, object use with item consumption (seal), blocker (`MineEntranceSealBlocker`), quest transition, reward offer 30, area gate | high: Voll not placed today (`mapboss1` dropped), act-wide gate | M |
-| a4q3 The King of Fury | main | room-object transitions (`DreamPortal`), boss placement, scripted/arena boss (Kaom, NPC component), kill → item drop, item pickup flag, NPC hand-in (out-of-town Dialla) | high: Kaom not spawnable; dream portals missing | M |
-| a4q4 The King of Desire | main | room-object transitions, boss placement (unfitted room, `mapboss1`), scripted/arena boss (Daresso, NPC component, toggleable in-area transitions), kill → item drop, item pickup flag, NPC hand-in | high: Daresso not spawnable and not placed; arena doors | L |
+| a4q3 The King of Fury | main | room-object transitions (`DreamPortal`), boss placement, scripted/arena boss (Kaom, NPC component), kill → item drop, item pickup flag, NPC hand-in (out-of-town Dialla) | built: see Status | M |
+| a4q4 The King of Desire | main | room-object transitions, boss placement (`mapboss1`), scripted/arena boss (Daresso, NPC component, toggleable in-area transitions), kill → item drop, item pickup flag, NPC hand-in | built: see Status | L |
 | a4q5 Corpus Malachus | main | out-of-town NPCs (PietyBelly, PietyHarvest), NPCTalk scripts (621, 627, session flags), boss placement x5 (`mapbossN`, unfitted rooms), NPC-component bosses, kill → item drop x3, item pickup flags, NPC hand-in with item removal, in-area transitions (`CoreTransition`, `BellyArenaTransition`), area gate | high: five unspawnable bosses + Malachai's fight | L |
 | a4q6 An Indomitable Spirit | side | NPC talk, object use (DeshretSpirit, unfitted room), proximity trigger, reward offer 31 (book not buildable), book of skill (1 passive + 2 respec) | med: room fit + book item/use | S |
 | a5q1a Return to Oriath | main (transition) | NPC talk, quest-gated transition (`AscentTransition`), proximity trigger, object use (lever), room-object area transition to `1_5_1` | med: unfitted `ascent_summit_01.arm`, room-object transition | S |

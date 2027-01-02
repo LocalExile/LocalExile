@@ -51,7 +51,7 @@ public static partial class Game
             && SameTriggerSource(source, SupportedSkill(player, gem.Id));
         double started = startedAt ?? AreaTime(player);
         double contact = started + castMs / 1000d
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+            * Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         var sacrifice = new SacrificeUse(player, gem.Id, gem.Effect, gem.Gem);
         session.ScheduleContact(ProjectileRuntime.Time(contact), Current,
             () => ReleasePlayerBodyswap(player, session, gem, source, target, sequence, sacrifice, critical, more));
@@ -140,7 +140,7 @@ public static partial class Game
             if (CommitBodyswapSacrifice(player, target, from, totem.Effect, own, contact, totem.BodySize) is not { } release) return;
             var (to, radius, minionLife) = release;
             totem.Relocate(to);
-            if (totem.Movement is null) player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+            if (totem.Movement is null) player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y, worldZ: InstanceProtocol.FollowTerrainZ), "Bodyswap totem landing");
             var critical = CaptureSkillCriticalRoll(player, totem.SkillId);
             TotemNovaLocked(player, session, totem, from, radius, sequence, sharedCritical: critical);

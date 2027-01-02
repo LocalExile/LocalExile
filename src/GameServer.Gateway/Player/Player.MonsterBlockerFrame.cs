@@ -20,6 +20,11 @@ public sealed partial class Player
         if (monsterFrame is null && pooledFrame is { } pooled)
         {
             pooledFrame = null;
+            if (ReferenceEquals(lastPlan, pooled))
+            {
+                planningRevision = null;
+                lastPlan = null;
+            }
             pooled.Reset(now, null);
             frame = pooled;
         }
@@ -40,12 +45,16 @@ public sealed partial class Player
         public bool Phasing;
         public bool HasSeparatePlayerFixed;
         public bool HasAlliedMinion;
+        public int LivingMonsterStart;
+        public int LivingMonsterEnd;
 
         public void Read(Player owner, double now, bool placement)
         {
             Fixed.Clear(); PlayerFixed.Clear(); Copies.Clear(); Monsters.Clear();
             Player = null;
             HasAlliedMinion = false;
+            LivingMonsterStart = 0;
+            LivingMonsterEnd = 0;
             var stationary = owner.StationaryBlockers;
             var playerStationary = owner.PlayerStationaryBlockers;
             HasSeparatePlayerFixed = !ReferenceEquals(stationary, playerStationary);
@@ -78,6 +87,7 @@ public sealed partial class Player
             // Runtime collision follows native bodies. Proposed spawning deliberately retains its existing
             // clearance policy; it is not evidence of GGG's authoritative spawn-placement algorithm.
             var living = owner.Area.SyncLivingMonsters();
+            LivingMonsterStart = Monsters.Count;
             if (placement)
             {
                 for (int i = 0; i < living.Count; i++)
@@ -89,6 +99,7 @@ public sealed partial class Player
                     if (!blocksPlayer) HasAlliedMinion = true;
                     Monsters.Add((id, new(p.X, p.Y, LivingCollision.Size(m)), blocksPlayer));
                 }
+                LivingMonsterEnd = Monsters.Count;
             }
             else
             {
@@ -102,6 +113,7 @@ public sealed partial class Player
                         Monsters.Add((id, body, blocksPlayer));
                     }
                 }
+                LivingMonsterEnd = Monsters.Count;
                 if (owner.HasCorpses)
                 {
                     foreach (uint id in owner.KeptCorpseIds)
@@ -113,8 +125,8 @@ public sealed partial class Player
                             Monsters.Add((id, body, blocksPlayer));
                         }
                 }
-                if (owner.Area.DormantMonsters.Count > 0)
-                    foreach (var (id, m) in owner.Area.DormantMonsters)
+                if (owner.Area.DormantRoster.Count > 0)
+                    foreach (var (id, m) in owner.Area.DormantRoster)
                         if (owner.MonsterBody(id, m, now) is { } body)
                         {
                             bool blocksPlayer = !LivingCollision.PlayerPassesThrough(m);
@@ -150,7 +162,6 @@ public sealed partial class Player
         readonly Player owner;
         MonsterBlockerFrame? outer;
         readonly BlockerSet fixedBlockers = new();
-        readonly BlockerSet playerFixedBlockers = new();
         readonly BlockerSet current = new();
         readonly BlockerSet playerCurrent = new();
         readonly Dictionary<uint, (int Body, int Current, int PlayerCurrent)> indices = [];
@@ -161,6 +172,8 @@ public sealed partial class Player
         public IReadOnlyList<ClientPathfinder.Blocker> FixedBlockers => fixedBlockers;
         /// <summary>What the frame was made from. Not to be changed while the frame is in use.</summary>
         internal readonly BodyList Read;
+        internal int LivingBodyStart, LivingBodyEnd;
+        internal int BodySlotOf(uint id) => indices.TryGetValue(id, out var entry) ? entry.Body : -1;
 
         public MonsterBlockerFrame(Player owner, double now, MonsterBlockerFrame? outer, bool placement = false)
             : this(owner, outer, ReadBodies(owner, now, placement, out long startedAt), startedAt, !placement) { }
@@ -200,12 +213,8 @@ public sealed partial class Player
             current.Reset(Read.Fixed);
             bool separatePlayer = playerView && (Read.HasSeparatePlayerFixed || Read.HasAlliedMinion);
             bool buildPlayerCurrent = separatePlayer && !Read.Phasing;
-            if (separatePlayer)
-            {
-                var pFixed = Read.HasSeparatePlayerFixed ? Read.PlayerFixed : Read.Fixed;
-                playerFixedBlockers.Reset(pFixed);
-                if (buildPlayerCurrent) playerCurrent.Reset(pFixed);
-            }
+            if (buildPlayerCurrent)
+                playerCurrent.Reset(Read.HasSeparatePlayerFixed ? Read.PlayerFixed : Read.Fixed);
             for (int i = 0; i < Read.Copies.Count; i++)
             {
                 var (id, x, y) = Read.Copies[i];
@@ -215,6 +224,9 @@ public sealed partial class Player
                 Bodies.Add((id, x, y, LivingCollision.PlayerSize));
             }
             if (Read.Player is { } player) playerBody = current.Add(new(player.X, player.Y, LivingCollision.PlayerSize));
+            int monsterBodyOffset = Bodies.Count;
+            LivingBodyStart = monsterBodyOffset + Read.LivingMonsterStart;
+            LivingBodyEnd = monsterBodyOffset + Read.LivingMonsterEnd;
             for (int i = 0; i < Read.Monsters.Count; i++)
             {
                 var (id, blocker, blocksPlayer) = Read.Monsters[i];
@@ -222,9 +234,9 @@ public sealed partial class Player
                 indices.Add(id, (Bodies.Count, current.Add(blocker), pIndex));
                 Bodies.Add((id, blocker.X, blocker.Y, blocker.Size));
             }
-            forPlayer = !separatePlayer
-                ? (Read.Phasing ? fixedBlockers : playerBody >= 0 ? current.Without(playerBody) : current)
-                : (Read.Phasing ? playerFixedBlockers : playerCurrent);
+            forPlayer = Read.Phasing ? owner.PhasingBlockers
+                : separatePlayer ? playerCurrent
+                : playerBody >= 0 ? current.Without(playerBody) : current;
             owner.Connection.Performance.Elapsed(LatencyPhase.BlockerBuild, startedAt);
         }
 

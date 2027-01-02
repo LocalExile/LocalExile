@@ -696,9 +696,9 @@ public static class ExpeditionSubareas
             if (obj.Kind is SubObjKind.IronGate or SubObjKind.RockDoor or SubObjKind.VaultDoor or SubObjKind.BossBubble && !obj.Opened)
             {
                 foreach (var peer in peers)
-                    peer.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true);
+                    peer.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true, collisionRadius: null, blocks: null, phased: true);
                 if (!peers.Contains(player))
-                    player.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true);
+                    player.SetObjectBlocker(obj.Id, obj.X, obj.Y, 4, true, collisionRadius: null, blocks: null, phased: true);
             }
 
             byte[]? blob = BuildSubObjectBlob(obj, level);

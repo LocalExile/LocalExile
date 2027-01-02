@@ -525,13 +525,17 @@ not establish a universal trigger or selection radius. It does not prove that ev
 by 0x128. The [build contract manifest](../re/tooling.md#network-contract-evidence) pins the native branch.
 
 The Gateway currently differs: `ResyncPacketLocked` sends an unconditional 0x1b7 for each selected nearby monster
-and omits the player, to avoid correcting the player to an inaccurate server estimate. `/oos`, recovery and the other
-resync callers use that substitution. It can move monsters that the native thresholded snapshot would leave alone;
-restoring player-first snapshots requires validating the server's player estimate as well.
+and omits the player, to avoid correcting the player to an inaccurate server estimate. Both `landing` and `!landing`
+scans skip `Dead`, `Life <= 0`, `Asleep`, and `LivingCollision.PlayerPassesThrough(m)`.
+The landing scan also skips non-hostile monsters, non-blockers, slides before arrival and active charges.
+`/oos`, recovery and the other resync callers use that substitution.
+It can move monsters that the native thresholded snapshot would leave alone.
+Restoring player-first snapshots requires validating the server's player estimate as well.
 
-After a solo Predictive Frostblink or Shield Charge, the Gateway aligns hostile blockers with 0x1b7. It ends
-their server walks on the transmitted cells because the client clears its partial steps there. The check includes
-the step search margin. A one-cell difference can send the next walk around opposite sides of a pack.
+After a solo Predictive Frostblink or Shield Charge, the Gateway aligns hostile blockers with 0x1b7.
+It ends ordinary walks at the transmitted cells because the client clears its partial steps there.
+A leap that has arrived but still awaits contact gets the same correction and keeps its pending impact.
+The check includes the step search margin. A one-cell difference can send the next walk around opposite sides of a pack.
 Shared instances and Lockstep skip this adjustment.
 
 After a solo Frostblink in either mode, the Gateway allows time to cross the landing region and finish the current
@@ -539,8 +543,10 @@ walk. A stopped walk short of its goal near a hostile blocker can get one player
 attacks and channels. In dense packs, 0x128 left 8–14 cell gaps for several seconds because of its 20-cell
 threshold. Lockstep ignores 0x128 altogether. The timing of this visible correction is unverified against retail.
 
-For a Predictive Shield Charge that walks into range, the server sends the action start and end together.
-A new aim during bash recovery waits for the attack timer. An intervening action or stun cancels that aim.
+For a Predictive Shield Charge that walks into range, the owner receives only 0x1ac (co-op observers keep 0x1ab and
+0x1ac, matching Leap Slam and Whirling Blades below). A new aim during bash recovery waits for the attack timer,
+including after a Predictive Move cancels the post-arrival or stationary bash recovery (`ShieldCharge.cs`
+`MarkShieldChargeMoveCancel`); a non-Move skill, stun, or pause clears that queued follow-up.
 
 The reviewed retail behavior does not establish a periodic 0x128 policy. A distance above the threshold alone does not
 imply that a correction is sent; the threshold governs what the client does when a snapshot arrives.
@@ -566,12 +572,13 @@ The native 0x1ac handler decrements the pending counter, then in Predictive rele
 It does not stop the local player's predicted nonnegative-sequence action. For an action walking into range, the release
 permits its swing; the historical `ActionEnded` helper name must not be read as a generic stop instruction.
 
-**Predictive Leap Slam acknowledgement.** The 3.29.3c Actor dispatcher (`0x14219aa10`) treats a local predictive
-actor's nonnegative-sequence 0x1ab as a source-cell check, not an action start: squared error at least `0x2110`
-(92 cells) relocates it to that source. A live Leap Slam had already landed at the packet target, 109 cells from
-the server's old source, and this handler put it back there. 0x1ac decrements Actor's pending-action counter
-(`+0x22c`) without stopping its predicted positive-sequence action. The Game module therefore sends only 0x1ac
-to that Leap Slam owner; observers retain the original 0x1ab and 0x1ac, including target and sequence.
+**Predictive movement acknowledgement (Leap Slam, Whirling Blades, Shield Charge).** The 3.29.3c Actor dispatcher
+(`0x14219aa10`) treats a local predictive actor's nonnegative-sequence 0x1ab as a source-cell check, not an action
+start: squared error at least `0x2110` (92 cells) relocates it to that source. A live Leap Slam had already landed at
+the packet target, 109 cells from the server's old source, and this handler put it back there. 0x1ac decrements Actor's
+pending-action counter (`+0x22c`) without stopping its predicted positive-sequence action. The Game module therefore
+sends only 0x1ac to the predictive owner for nonnegative-sequence Leap Slam, Whirling Blades, and Shield Charge
+(`PredictsMovementAction`); co-op observers retain the full 0x1ab and 0x1ac, including target and sequence.
 Lockstep and negative-sequence server actions retain their full replies. This does not establish that all other
 movement or collision drift is resolved.
 
@@ -629,7 +636,12 @@ Alive friendly monsters also block; corpses and removed objects do not.
 S→C 0x2b2 tells the client the same about a corpse, as GGG does: it clears Positioned's blocking flag (`+0x1e5` & 8).
 The client also clears that flag itself, from the corpse's death clip (§6 "Corpses"), so the message changes its paths
 only when it comes first.
-Phasing removes living bodies from the local player's path checks.
+Phasing removes living bodies from the local player's path checks, and plain stationary ones (a stash, a Heist locker:
+the body test `0x141e65ae0`, traced 2026-12-22). A type with any `block_league_flag`, `unblock_league_flag`,
+`block_quest_flag` or `unblock_quest_flag` stands only when all populated flags hold (`0x141e87180`), and blocks a
+phasing walk too, as does a static `HullMask` or fallback radius (`Player.PhasingBlockers`). Quest-flag updates call
+`Player.RefreshBlockers()` (evaluating predicates outside `lock (_blockers)`). Co-op peers track each other's views in
+`peerPlayerViews` so divergent flags do not cross-contaminate, while moving allied totems are excluded from blocking.
 A monster whose object type sets `set_phase_through_objects` in its Stats (Maven's orbs, volatile orbs, daemons: 116
 types, `phases` in data/object-types.json) phases the same way from the type alone: the client's player walks straight
 through it and it through every other body, in path searches and step checks alike (traced 2026-11-10 in the Maven's
@@ -979,7 +991,8 @@ monster and at the ground alike. In Actor's gate (`0x141e941a0`), once past cont
 `Move` (`0x2909`) and `MoveSpecial` (`0xc266`) return true immediately (`0x141e944f6`); every non-Move (object
 interactions `0x0266`, spells, attacks) falls through to `0x141e9479e` (`!IsPastContact` -> false), and cancelling a
 swing with a Move writes the remaining duration into Actor `+0x2a0` (`0x141e947d0 -> 0x141e9482d`), which `0x141e947aa`
-still checks for non-Move actions. Accordingly, `StartLockstepActions` gates both `LockstepUse` and skills on
+still checks for non-Move actions. The gate reads `+0x2a0` before the tick counts it down, so after such a cut the next
+non-Move action starts with the first frame that begins after the remainder. Accordingly, `StartLockstepActions` gates both `LockstepUse` and skills on
 `NextAttackAt`, while still allowing `Move` to cut in after `LockstepBusyUntil`. A held attack's next use, at a monster or at
 the ground, waits for the attack time of the one before (`NextAttackAt`): one sent as soon as the player was free came
 0.4 s into a 0.645 s swing and was queued to its end, with the server's swing and hit ahead of the client's by as much.
@@ -1035,6 +1048,11 @@ the 0x1d1's frame to its next order, 14 frames later (tick trace 2026-11-10), wh
 walk when the recovery ends. So the Gateway ends a lockstep player's walk in the frame the 0x1d1 goes out in
 (`PlayerHitRecoveryRecordLocked`) and holds and resumes only a predictive player's; a freeze's 0x1d1 is the same message
 and is handled the same way, though no freeze is traced.
+
+A viewer can join after a stun interrupts a leap or charge but before the 0x1d1 goes out. Neither TakeHit nor the
+life update on death carries a position. The last Lockstep steps can still hit a body after that frame is written.
+If a viewer missed the movement and the monster left its create cell, the server sends that viewer the checked
+stop cell (0x1b7) after the movement pass.
 
 **Keeping the estimate's walk the client's.** The client's walk is exact in time (§5, the lockstep tick), so the
 estimate's steps fall in the client's frames as long as the two start a walk in the same frame with the same phase. The

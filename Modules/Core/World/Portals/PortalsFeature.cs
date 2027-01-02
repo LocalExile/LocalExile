@@ -52,7 +52,7 @@ static class PortalsFeature
             ? MapDevice.OpenOf(CharacterName(member)) : MapDevice.ForInstance(member);
         if (run is not { Entrance: { Personal: true } at } || at.Instance == 0 || player.PartyId == 0
             || at.Area != destination.Area || at.Instance != destination.Instance
-            || !string.Equals(run.Owner, CharacterName(member), StringComparison.OrdinalIgnoreCase)
+            || !Saves.SaveNames.Equals(run.Owner, CharacterName(member))
             || MapDevice.OpenOf(run.Owner) is not { PortalsLeft: > 0 } live || live.Run != run.Run)
             return destination;
         if (at.Area == player.Layout.Hash && at.Instance == player.InstanceNumber)
@@ -104,7 +104,7 @@ static class PortalsFeature
         if (device is null) return null;
         bool endgameTown = player.Layout.Id == MapDevice.EndgameTownArea;
         if (!device.Value.Campaign && !endgameTown && !OwnHideout(player)) return null;
-        var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
+        var entrance = global::Game.HideoutDeviceArrivalCell(player, device.Value.Id, device.Value.X, device.Value.Y);
         var activation = MapDevice.ActivateTracked(CharacterName(player), area,
             mods ?? MapMods.None, itemRow: 0,
             returnTo: device.Value.Campaign || endgameTown ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
@@ -155,33 +155,96 @@ static class PortalsFeature
             ? new(origin.Area, 0, false)
             : new(origin.Area, instanceGone ? 0 : origin.Instance, false, ArriveAt: (origin.X, origin.Y)) { InstanceOwner = instanceOwner };
 
+    const string SirusExitKey = "Portals.SirusExit";
+    sealed record Exit(uint Id, int X, int Y);
+
+    internal static void SirusKilled(KillContext kill)
+    {
+        var player = kill.Player;
+        if (player.Layout.Id != "AtlasExilesBoss5" || kill.VarietyId != "Metadata/Monsters/AtlasExiles/AtlasExile5"
+            || player.Instance is not { } instance || instance.ContentState.ContainsKey(SirusExitKey)) return;
+
+        var (x, y) = player.Layout.Near(kill.At);
+        var exit = new Exit(player.TakeObjectId(), x, y);
+        if (!instance.ContentState.TryAdd(SirusExitKey, System.Text.Json.JsonSerializer.Serialize(exit))) return;
+
+        // Allocate the deferred work only for the boss, never for ordinary kills.
+        PublishExit(kill, instance);
+
+        static void PublishExit(KillContext death, InstanceState area) =>
+            death.Later(() => Task.WhenAll(area.PlayersExcept(0).Select(PublishTo)));
+
+        static async Task PublishTo(Player member)
+        {
+            // Failure of one private exit must not interrupt the rest of the kill.
+            try { await ShowSirusExit(member); }
+            catch (Exception ex) when (ex is OutputWriteFailedException or SocketException or ObjectDisposedException
+                || OutputEnded(member) && ex is OperationCanceledException or InvalidOperationException) { }
+        }
+    }
+
+    internal static async Task ShowSirusExit(Player player)
+    {
+        if (player.Layout.Id != "AtlasExilesBoss5" || player.Closed || player.LeavingArea
+            || !player.Connection.PlayerSent || player.Instance is not { } instance
+            || !instance.ContentState.TryGetValue(SirusExitKey, out var text)
+            || System.Text.Json.JsonSerializer.Deserialize<Exit>(text) is not { } exit) return;
+
+        // A shared exit uses the peer return path, including its walk and 0x8f relists.
+        // No character owns it, so replacing a scroll portal cannot retire it.
+        lock (player.PeerPortals)
+            if (!player.PeerPortals.TryAdd(exit.Id, ("", exit.X, exit.Y, 0))) return;
+        bool created = false;
+        try
+        {
+            await global::Game.Private(player, async () =>
+            {
+                created = await CreateMapReturn(player, MapReturnOrigin(player), exit.Id,
+                    (exit.X, exit.Y), "Sirus exit");
+            });
+        }
+        finally
+        {
+            if (!created)
+                lock (player.PeerPortals) player.PeerPortals.Remove(exit.Id);
+        }
+    }
+
     // In a map's area (one a map item opens): a portal back to the hideout next to the arrival point, listed in 0x8f without
     // a device once the world is active (21-hideouts.md §5). It is not used up.
     internal static async Task SpawnMapReturnPortal(Player player)
     {
         if (AreaTransitionCatalog.IsVaalSideArea(player.Layout.Hash)) return;
         var origin = MapReturnOrigin(player);
-        var hideout = HomeHideout(player);
-        ushort fallbackTown = player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch;
         // A recipe destination may also host a separate encounter with its own extraction portal.
         // RandomContentBlueprintWing shares HeistMansion9 with Adiyah's contracts, for example.
         if (origin is null && (!MapDevices.IsMapArea(player.Layout.Hash) || GameEvents.IsPortalBlocked(player))) return;
         // Another player's or own town portal in this map instance stands instead (SpawnTownPortals): don't place an extra one at start.
         if (ActiveMapPortal(player.Layout.Hash, player.InstanceNumber) is not null) return;
-        ushort destination = origin?.Area ?? hideout?.AreaHash16 ?? fallbackTown;
         // Returning from a side area changes the player's arrival point. The default
         // portal stays at the map entrance, clear of the gate back into the side area.
         var (x, y) = player.Layout.Near(player.Layout.Anchor);
         uint id = player.TakeObjectId();
-        ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
-        string? owner = ReturnOwner(player, origin);
-        await global::Game.ListStandingPortal(player, id, destination, "the return portal", owner, variation);
-        await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
-            new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians).Blob()),
-                $"0x02bb create the return portal 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false);
+        if (!await CreateMapReturn(player, origin, id, (x, y), "the return portal")) return;
         player.ReturnPortal = (id, x, y);
         player.ReturnPortalTo = 0;
-        global::Game.ListPortal(player, id, destination, "the return portal", MapPortalEntryMs, owner: owner, variation: variation);
+    }
+
+    static async Task<bool> CreateMapReturn(Player player, MapDevice.Origin? origin, uint id, (int X, int Y) cell,
+        string label)
+    {
+        ushort fallbackTown = player.Character.LastTown != 0 ? player.Character.LastTown : AreaLayouts.LioneyesWatch;
+        ushort destination = origin?.Area ?? HomeHideout(player)?.AreaHash16 ?? fallbackTown;
+        var (x, y) = cell;
+        ushort? variation = global::Game.MapRunOf(player) is { PortalVariation: not 0 } run ? run.PortalVariation : null;
+        string? owner = ReturnOwner(player, origin);
+        await global::Game.ListStandingPortal(player, id, destination, label, owner, variation);
+        if (!await global::Game.SendWorldCreate(player, id, () => InstanceEntities.CreateObject(id,
+            InstanceEntities.ObjectTypeHash(MapPortalObject.MetadataPath),
+            new MapPortalObject(x, y, -1, MapPortalType, Open: 1, Rotation: player.PortalRotationRadians).Blob()),
+            $"0x02bb create {label} 0x{id:x} at ({x}, {y})", wake: true, awaitBirth: false)) return false;
+        global::Game.ListPortal(player, id, destination, label, MapPortalEntryMs, owner: owner, variation: variation);
+        return true;
     }
 
     internal static async Task ExpireMapPortals(MapDevice.OpenMap run, bool onDeath = false)
@@ -514,7 +577,7 @@ static class PortalsFeature
             {
                 AlternateQualityType = i.Item.AlternateQualityType, Components = t.Components,
                 Rarity = i.Item.Rarity, Corrupted = i.Item.Corrupted, Identified = i.Item.Identified, BaseId = t.Id, NameWords = i.Item.NameWords,
-                SourceItem = i.Item,
+                SourceItem = i.Item, OwnArea = GameEvents.ResolveMapItemArea(player, i.Item),
             }
             : new MapDevice.Slot(i.Item.TypeHash, "", $"Item 0x{i.Item.TypeHash:x8}", -1, [], 0) { SourceItem = i.Item })];
         byte bossOption = !campaign && bossOptionInput is >= 1 and <= 3 ? bossOptionInput : (byte)0;
@@ -646,19 +709,48 @@ static class PortalsFeature
                 $"0x00bf inventory {PlayerInventories.InventoryId(inventoryRow)}: the map device consumed {consumed.gone.Count} slot(s)"
                 + (consumed.left.Count == 0 ? "" : $", {consumed.left.Count} stack(s) left"));
         }
-        var entrance = player.Layout.Near((device.Value.X, device.Value.Y));
+        var entrance = global::Game.HideoutDeviceArrivalCell(player, device.Value.Id, device.Value.X, device.Value.Y);
         int portalLimit = opening.Mods.Get(Stat.MapPortalLimit);
-        var activation = MapDevice.ActivateTracked(CharacterName(player), area,
-            opening.Mods, opening.ItemRow,
-            // Back next to the device, never on it: its own cell is inside its collision hull and the player could not move.
-            campaign || endgameTown || request.ReturnToSource ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
-            entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
-            bossOption: resolvedBossOption,
-            pantheonSoul: opening.PantheonSoul, portalCount: portalLimit > 0 ? portalLimit : MapDevice.PortalCount,
-            portalVariation: opening.PortalVariation, contentData: opening.ContentData);
-        var open = MapDevice.SetMapDeviceType(CharacterName(player), activation.Map, MapDeviceTypeOf(player, device.Value.Id));
-        await NotifyReplaced(player, activation.Closed);
-        foreach (var activated in request.OnActivated) await activated(player, open);
+        MapDevice.OpenMap open;
+        lock (OpeningLock)
+        {
+            var counter = MapDeviceOpeningPlayers.GetValue(player, _ => new OpeningCounter());
+            counter.Count++;
+        }
+        try
+        {
+            await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening on");
+            var activation = MapDevice.ActivateTracked(CharacterName(player), area,
+                opening.Mods, opening.ItemRow,
+                // Back next to the device, never on it: its own cell is inside its collision hull and the player could not move.
+                campaign || endgameTown || request.ReturnToSource ? new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) : null,
+                entrance: new(player.Layout.Hash, player.InstanceNumber, entrance.X, entrance.Y) { Personal = endgameTown },
+                bossOption: resolvedBossOption,
+                pantheonSoul: opening.PantheonSoul, portalCount: portalLimit > 0 ? portalLimit : MapDevice.PortalCount,
+                portalVariation: opening.PortalVariation, contentData: opening.ContentData);
+            open = MapDevice.SetMapDeviceType(CharacterName(player), activation.Map, MapDeviceTypeOf(player, device.Value.Id));
+            await NotifyReplaced(player, activation.Closed);
+            foreach (var activated in request.OnActivated) await activated(player, open);
+        }
+        finally
+        {
+            bool zero;
+            lock (OpeningLock)
+            {
+                if (MapDeviceOpeningPlayers.TryGetValue(player, out var counter))
+                {
+                    counter.Count = Math.Max(0, counter.Count - 1);
+                    zero = counter.Count == 0;
+                    if (zero) MapDeviceOpeningPlayers.Remove(player);
+                }
+                else zero = true;
+            }
+            if (zero && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+            {
+                try { await global::Game.SendPlayerQuestFlags(player, "0x02bc MapDeviceOpening off"); }
+                catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
+            }
+        }
         if (campaign)
             await SetQuestFlags(player, ["a7q2-DeliveredItem"]);
         else
@@ -738,13 +830,10 @@ static class PortalsFeature
                 { TransitionType = InstanceTransfer.TransitionMapPortal }, "map portal back to town");
     }
 
-    sealed class MapDeviceWindow
-    {
-        public GameArea? Area;
-        public uint DeviceId;
-        public ulong Instance;
-    }
+    sealed record MapDeviceWindow(GameArea? Area, uint DeviceId, ulong Instance);
+    sealed class OpeningCounter { public int Count; }
 
+    static readonly Lock OpeningLock = new();
     static readonly ConditionalWeakTable<Player, MapDeviceWindow> MapDeviceWindows = new();
 
     const string MapDeviceWindowOwner = "map-device";
@@ -754,23 +843,55 @@ static class PortalsFeature
         player.StashOpen = false;
         player.GuildStashOpen = false;
         player.TradeStashOpen = false;
-        player.BenchOpen = false;
+        global::Game.CloseBenchState(player);
         player.ModuleWindow = MapDeviceWindowOwner;
         player.ModuleWindowAnchor = (MapDeviceWindowOwner, x, y);
-        var state = MapDeviceWindows.GetValue(player, _ => new MapDeviceWindow());
-        state.Area = player.Area;
-        state.DeviceId = deviceId;
-        state.Instance = player.InstanceNumber;
+        MapDeviceWindows.AddOrUpdate(player, new MapDeviceWindow(player.Area, deviceId, player.InstanceNumber));
+        SendMapDeviceFlagsSafe(player, "0x02bc MapDeviceCurrentlyInteractedWith on");
     }
 
     internal static void ClearMapDeviceWindow(Player player)
     {
-        MapDeviceWindows.Remove(player);
+        bool had = MapDeviceWindows.Remove(player);
         if (player.ModuleWindow == MapDeviceWindowOwner)
         {
             player.ModuleWindow = null;
             player.ModuleWindowAnchor = null;
         }
+        if (had && !player.Closed && !player.LeavingArea && player.Connection.PlayerSent)
+            SendMapDeviceFlagsSafe(player, "0x02bc MapDeviceCurrentlyInteractedWith off");
+    }
+
+    internal static void ClearMapDeviceTransientState()
+    {
+        MapDeviceWindows.Clear();
+        lock (OpeningLock) MapDeviceOpeningPlayers.Clear();
+    }
+
+    static void SendMapDeviceFlagsSafe(Player player, string log)
+    {
+        _ = global::Game.SendPlayerQuestFlags(player, log).ContinueWith(t =>
+        {
+            if (t.Exception is not null)
+                foreach (var ex in t.Exception.Flatten().InnerExceptions)
+                    if (ex is not (IOException or ObjectDisposedException or SocketException))
+                        Console.WriteLine($"[gateway] {player.Connection.Remote} {log} failed: {ex.Message}");
+        }, TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    static readonly ConditionalWeakTable<Player, OpeningCounter> MapDeviceOpeningPlayers = new();
+
+    internal static IReadOnlyList<string> TransientMapDeviceFlags(Player player)
+    {
+        List<string>? flags = null;
+        if (player.ModuleWindow == MapDeviceWindowOwner
+            && MapDeviceWindows.TryGetValue(player, out var state)
+            && ReferenceEquals(state.Area, player.Area)
+            && state.Instance == player.InstanceNumber)
+            (flags ??= []).Add("MapDeviceCurrentlyInteractedWith");
+        if (MapDeviceOpeningPlayers.TryGetValue(player, out var opening) && Volatile.Read(ref opening.Count) > 0)
+            (flags ??= []).Add("MapDeviceOpening");
+        return flags is null ? [] : flags;
     }
 
     // C→S 0x00e6: the map device window's selection (u16 BE area HASH16, u8 slot/option, u8 mode 0x0d). Client-side
@@ -859,6 +980,15 @@ static class PortalsFeature
     {
         if (player.Closed || player.LeavingArea || player.PlayerLife == 0) return;
         var items = ItemsOf(player);
+        // As a drag does.
+        if (items.Items(PlayerInventories.MainInventory).FirstOrDefault(i => i.Id == request.ItemId) is { } entering
+            && GameEvents.FirstInventoryRefusal(player, PlayerInventories.MapDevice, entering.Item) is { } refusal)
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} "
+                + $"on the map device: refused ({refusal})");
+            await Send(player, InstanceChat.ChatLine(refusal), $"0x0017 chat line \"{refusal}\"");
+            return;
+        }
         if (ItemMoves.MoveToMapDevice(items, request.ItemId, ShapeOf, player) is not { } move)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x00e8 Ctrl + click item {request.ItemId} on the map device: refused (not there, wrong class or no room) ({request})");
@@ -1225,7 +1355,7 @@ static class PortalsFeature
     {
         if (instance == 0) return [];
         var list = new List<(string Owner, OpenPortal Portal, bool ToHideout)>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { exclude };
+        var seen = new HashSet<string>(Saves.SaveNames) { exclude };
         foreach (var kv in MapTownPortals)
             if (kv.Value.Area == area && kv.Value.Instance == instance && seen.Add(kv.Key))
                 list.Add((kv.Key, kv.Value, true));
@@ -1278,7 +1408,7 @@ static class PortalsFeature
         {
             foreach (var kv in viewer.PeerPortals)
             {
-                if (!string.Equals(kv.Value.Owner, owner, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!Saves.SaveNames.Equals(kv.Value.Owner, owner)) continue;
                 staleId = kv.Key;
                 viewer.PeerPortals.Remove(kv.Key);
                 viewer.PeerBackPortals.Remove(kv.Key);
@@ -1316,7 +1446,7 @@ static class PortalsFeature
         foreach (var other in InGame.Keys)
         {
             if (other.Closed || !other.Connection.PlayerSent) continue;
-            if (!string.Equals(CharacterName(other), owner, StringComparison.OrdinalIgnoreCase))
+            if (!Saves.SaveNames.Equals(CharacterName(other), owner))
             {
                 if (other.LeavingArea) continue;
                 try { await RemovePeerPortal(other, owner); }
@@ -1350,7 +1480,7 @@ static class PortalsFeature
     {
         if (player.Character.Ssf) return;
         if (!GameEvents.ResolvePartyMembers(player).Any(m => !m.Character.Ssf
-            && string.Equals(CharacterName(m), clicked.Owner, StringComparison.OrdinalIgnoreCase)))
+            && Saves.SaveNames.Equals(CharacterName(m), clicked.Owner)))
         {
             await RemovePeerPortal(player, clicked.Owner);
             return;
@@ -1396,7 +1526,7 @@ static class PortalsFeature
         {
             foreach (var kv in viewer.PeerPortals)
             {
-                if (!string.Equals(kv.Value.Owner, owner, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!Saves.SaveNames.Equals(kv.Value.Owner, owner)) continue;
                 if (!replace) return;
                 oldId = kv.Key;
                 viewer.PeerPortals.Remove(kv.Key);

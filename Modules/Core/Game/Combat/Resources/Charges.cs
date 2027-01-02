@@ -119,8 +119,8 @@ public static partial class Game
                 CriticalUse = criticalUse,
                 NoEvasion = facts.NoEvasion,
                 Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
-                Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Now()) > 0,
-                Shocked = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Now()) > 0,
+                Chilled = m.Life == 0 && m.ChilledAtDeath == true || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, Now()) > 0,
+                Shocked = m.Life == 0 && m.ShockedAtDeath == true || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Shock, Now()) > 0,
                 Cursed = m.HasCurses && m.Curses.HasActive(Now()),
                 Taunted = m.TauntedUntil > Now(),
             });
@@ -224,15 +224,16 @@ public static partial class Game
             includePhysicalReduction: false, CountsAsMax);
     }
 
-    // The target's and the player's state at a hit, as the "on hit" charge rules read it.
+    // The target's and the player's state at a hit, as the "on hit" charge rules read it. A hit that shattered its target
+    // cleared the ailments already: they are those at its death.
     internal static (bool Frozen, bool Bleeding, bool Marked, bool SelfBleeding, bool SelfPoisoned, bool NoArmour, bool NoEvasion) ChargeHitFacts(
         Player player, SpawnedMonster m, double now)
     {
         bool marked = m.HasCurses && m.Curses.HasMark(player.Id, now);
-        return (m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.BurningAt(now), marked,
+        return (m.Life == 0 && m.FrozenAtDeath == true || m.Ailments.Magnitude(MonsterElementalAilments.Kind.Freeze, now) > 0, m.Bleeds.BurningAt(now), marked,
             player.IncomingAilments.Bleeding(now), player.IncomingAilments.PoisonStacks(now) > 0,
-            AfterCorrosion(m, m.Effects.Armour(Monsters.BaseArmour(m.Variety, m.Level) ?? 0), 5000) == 0,
-            AfterCorrosion(m, m.Effects.Evasion(Monsters?.BaseEvasion(m.Variety, m.Level) ?? 0), 1000) <= 0);
+            HasNoArmour(m, now),
+            HasNoEvasion(m, now, player));
     }
 
     // A hostile monster the player killed (MonsterKilled): its "on kill" gains, "on Killing a Frozen Enemy" too when the
@@ -257,8 +258,8 @@ public static partial class Game
             Monster = m,
             Depth = TriggerDepth,
             Ignited = m.Ignites.Burning || m.Ignites.DiedBurning,
-            Chilled = m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
-            Shocked = m.Ailments.ShockedAtDeath(now),
+            Chilled = m.ChilledAtDeath ?? m.Ailments.Magnitude(MonsterElementalAilments.Kind.Chill, now) > 0,
+            Shocked = m.ShockedAtDeath ?? m.Ailments.ShockedAtDeath(now),
             Cursed = m.CursedAtDeath,
             WitherStacks = m.WitherStacksAtDeath,
             Taunted = m.TauntedUntil > now,
@@ -357,10 +358,15 @@ public static partial class Game
     // it); this one call is the rule. A dead player carries nothing (Resurrect in Town changes area while dead).
     public static void CarryCharges(Player player, uint ticket)
     {
+        var session = ChargesOf(player);
+        if (player.PlayerLife == 0) session.Die();
+        double now = AreaTime(player);
         List<Charges.Carried> carried;
-        if (player.PlayerLife == 0) ChargesOf(player).Die();
-        carried = ChargesOf(player).State.Carry(AreaTime(player));
-        if (ChargesOf(player).State.CarryBrine(AreaTime(player)) is { } brine) carried.Add(brine);
+        lock (session.StateGate)
+        {
+            carried = session.State.Carry(now);
+            if (session.State.CarryBrine(now) is { } brine) carried.Add(brine);
+        }
         foreach (var (old, entry) in CarriedCharges)
             if (DateTime.UtcNow - entry.At > TimeSpan.FromMinutes(5)) CarriedCharges.TryRemove(old, out _);
         if (carried.Count > 0) CarriedCharges[ticket] = (DateTime.UtcNow, carried);
@@ -368,9 +374,11 @@ public static partial class Game
 
     // The character's stat sources with its charges (CharacterStatSources): Character.ot's per-charge stats, what the
     // charges held add (ChargeEffects.Expand) and their counts for the panel and the buffs.
-    public static Dictionary<uint, int> WithCharges(Player player, Dictionary<uint, int> sources)
+    public static Dictionary<uint, int> WithCharges(Player player, Dictionary<uint, int> sources) =>
+        WithChargesInPlace(player, new Dictionary<uint, int>(sources));
+
+    internal static Dictionary<uint, int> WithChargesInPlace(Player player, Dictionary<uint, int> stats)
     {
-        var stats = new Dictionary<uint, int>(sources);
         foreach (var (stat, value) in ChargeEffects.Inherent)
             if (stat is var key) stats[key] = stats.GetValueOrDefault(key) + value;
         if (player.PartyMaximumEnduranceCharges is >= 0 and var ofParty)
@@ -380,90 +388,58 @@ public static partial class Game
         }
         int Get(uint k) => stats.GetValueOrDefault(k);
         var session = ChargesOf(player);
-        var limits = new Dictionary<ChargeType, Charges.Limits>();
-        var held = new Dictionary<ChargeType, int>();
-        var converted = new Dictionary<ChargeType, bool>();
-        var minimumConverted = new Dictionary<ChargeType, bool>();
         // The session's limits, periodic stats and conversion flags follow every change of the character's stats
         // from here, so the ticker never polls them.
-        session.Observe(Get);
+        var (lim0, lim1, lim2, held0, held1, held2, brine) = session.ObserveProjection(Get);
+        int convertedMask = 0, minConvertedMask = 0;
         foreach (var type in Charges.Types)
         {
-            limits[type] = session.Limits(type);
-            held[type] = session.Effective(type);
-            converted[type] = session.Converted(type);
-            minimumConverted[type] = session.MinimumConverted(type);
+            if (Get(Charges.ConversionFlag(type)) != 0) convertedMask |= 1 << (int)type;
+            if (Get(Charges.MinimumConversionFlag(type)) != 0) minConvertedMask |= 1 << (int)type;
         }
+        Charges.Limits LimitOf(ChargeType t) => t == ChargeType.Endurance ? lim0 : t == ChargeType.Frenzy ? lim1 : lim2;
+        int HeldOf(ChargeType t) => t == ChargeType.Endurance ? held0 : t == ChargeType.Frenzy ? held1 : held2;
+        bool ConvertedOf(ChargeType t) => (convertedMask & (1 << (int)t)) != 0;
+        bool MinConvertedOf(ChargeType t) => (minConvertedMask & (1 << (int)t)) != 0;
         // "Count as having maximum number of … Charges": standard effects and item charge conditions see the maximum
         // even when charges are converted (Arn's Anguish / Olesya's Delight / Graven's Secret), while special charges
         // keep only the charges actually held.
+        bool allMax = Get(ChargeScaling.AllCountAsMaximum) != 0;
         int countsAsMaxMask = 0;
-        foreach (var type in Charges.Types)
-            if (limits[type].Maximum >= 0
-                && (Get(ChargeScaling.CountAsMaximumStat(type)) != 0 || Get(ChargeScaling.AllCountAsMaximum) != 0))
-                countsAsMaxMask |= 1 << (int)type;
+        if (lim0.Maximum >= 0 && (allMax || Get(ChargeScaling.CountAsMaximumStat(ChargeType.Endurance)) != 0)) countsAsMaxMask |= 1;
+        if (lim1.Maximum >= 0 && (allMax || Get(ChargeScaling.CountAsMaximumStat(ChargeType.Frenzy)) != 0)) countsAsMaxMask |= 2;
+        if (lim2.Maximum >= 0 && (allMax || Get(ChargeScaling.CountAsMaximumStat(ChargeType.Power)) != 0)) countsAsMaxMask |= 4;
         bool CountsAsMax(ChargeType type) => (countsAsMaxMask & (1 << (int)type)) != 0;
         // The special per-charge coefficients (Character.ot's 3% triple damage and 10% stun threshold per Brutal Charge)
         // are PanelStatDefaults, which BaseStats adds to the published sources after this: count them here too.
         int Coefficient(uint name) => (int)Math.Clamp((long)Get(name) + PanelStatDefaults.Default(name), int.MinValue, int.MaxValue);
         // Expand is a pure function of the coefficients (the stats), the counts and the conversions: the last
         // expansion is reused while they are the same (every stat snapshot expands twice, idle or not).
-        int[] heldNow = [.. Charges.Types.Select(t => held[t])];
-        bool[] convertedNow = [.. Charges.Types.Select(t => converted[t])];
         var slot = ChargeExpansions.GetValue(player, _ => new());
+        var maxima = (lim0.Maximum, lim1.Maximum, lim2.Maximum);
         long chargeRev = ChargeEffects.TableRevision;
         var league = ChargeEffects.HasOverlays ? LeagueFor(player) : null;
         Dictionary<uint, int> added;
         if (slot.Last is { } last && last.ChargeTableRevision == chargeRev
             && (!ChargeEffects.HasOverlays || ReferenceEquals(last.League, league))
-            && last.Held.AsSpan().SequenceEqual(heldNow) && last.Converted.AsSpan().SequenceEqual(convertedNow)
-            && last.CountsAsMaxMask == countsAsMaxMask && SameInOrder(last.Stats, stats))
+            && last.Maxima == maxima
+            && last.Held0 == held0 && last.Held1 == held1 && last.Held2 == held2
+            && last.ConvertedMask == convertedMask && last.CountsAsMaxMask == countsAsMaxMask
+            && SameInOrder(last.Stats, stats))
             added = VerifyStatSnapshotTail ? Verified(last.Added) : last.Added;
         else
         {
             added = Expand();
-            slot.Last = new(chargeRev, league, new(stats), heldNow, convertedNow, countsAsMaxMask, added);
+            slot.Last = new(chargeRev, league, new(stats), maxima, held0, held1, held2,
+                convertedMask, countsAsMaxMask, added);
         }
         Dictionary<uint, int> Expand()
         {
             using var leagueScope = new GameEvents.ItemLeagueScope(player);
-            return ChargeEffects.Expand(Coefficient, t => held[t], t => converted[t],
-                ChargeScaling.Rules, t => limits[t].Maximum, includePhysicalReduction: true, CountsAsMax);
+            return ChargeEffects.Expand(Coefficient, HeldOf, ConvertedOf,
+                ChargeScaling.Rules, t => LimitOf(t).Maximum, includePhysicalReduction: true, CountsAsMax);
         }
-        int StandardCount(ChargeType t) => CountsAsMax(t) ? limits[t].Maximum : (converted[t] ? 0 : held[t]);
-        var finalAdded = new Dictionary<uint, int>(added);
-        int maxFrenzy = limits[ChargeType.Frenzy].Maximum;
-        if (maxFrenzy > 0 && StandardCount(ChargeType.Frenzy) >= maxFrenzy
-            && Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) is int attackPoison && attackPoison != 0)
-            finalAdded[Stat.ChanceToPoisonOnHitWithAttacksPct] = ActorScale.Saturate(
-                (long)finalAdded.GetValueOrDefault(Stat.ChanceToPoisonOnHitWithAttacksPct) + attackPoison);
-        bool AtMaximum(ChargeType t) =>
-            StandardChargesAtMaximum(held[t], limits[t].Maximum, converted[t], CountsAsMax(t));
-        if (AtMaximum(ChargeType.Endurance))
-        {
-            if (Get(Stat.CannotBeStunnedWhileAtMaxEnduranceCharges) != 0)
-                finalAdded[Stat.BaseCannotBeStunned] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.BaseCannotBeStunned) + 1);
-            if (Get(Stat.GainVaalPactWhileAtMaximumEnduranceCharges) != 0)
-                finalAdded[Stat.KeystoneVaalPact] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneVaalPact) + 1);
-        }
-        if (AtMaximum(ChargeType.Power) && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0)
-            finalAdded[Stat.KeystoneManaShield] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(Stat.KeystoneManaShield) + 1);
-        if (session.Brine is int brine and > 0)
-        {
-            finalAdded[Stat.CurrentBrineCharges] = brine;
-            foreach (var (perCharge, total) in BrineCharges.Gains)
-                finalAdded[total] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(total) + (long)Coefficient(perCharge) * brine);
-        }
-        foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, StandardCount, _ => false))
-            finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
-        foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, StandardCount, _ => false))
-            finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
-        foreach (var (stat, value) in ItemChargeCosts.Expand(Coefficient, StandardCount, _ => false))
-            finalAdded[stat] = ActorScale.Saturate((long)finalAdded.GetValueOrDefault(stat) + value);
-        int poisonStacks;
-        poisonStacks = player.IncomingAilments.PoisonStacks(AreaTime(player));
-        foreach (var (stat, value) in IncomingAilmentEffects.Expand(Coefficient, poisonStacks))
-            finalAdded[stat] = finalAdded.GetValueOrDefault(stat) + value;
+        int StandardCount(ChargeType t) => CountsAsMax(t) ? LimitOf(t).Maximum : (ConvertedOf(t) ? 0 : HeldOf(t));
         // Game_STAT_SNAPSHOT_VERIFY: a reused expansion must be the one computed now, in order.
         Dictionary<uint, int> Verified(Dictionary<uint, int> reused)
         {
@@ -475,18 +451,63 @@ public static partial class Game
             }
             return reused;
         }
-        foreach (var (stat, value) in finalAdded)
+        // Snapshot the coefficient inputs before mutating stats (the extra expansions below read Coefficient on pre-added stats).
+        int attackPoison = lim1.Maximum > 0 && StandardCount(ChargeType.Frenzy) >= lim1.Maximum
+            ? Get(Stat.AttacksChanceToPoisonPctOnMaxFrenzyCharges) : 0;
+        bool atMaxEnd = StandardChargesAtMaximum(held0, lim0.Maximum, (convertedMask & 1) != 0, (countsAsMaxMask & 1) != 0);
+        bool atMaxPow = StandardChargesAtMaximum(held2, lim2.Maximum, (convertedMask & 4) != 0, (countsAsMaxMask & 4) != 0);
+        bool maxEndStun = atMaxEnd && Get(Stat.CannotBeStunnedWhileAtMaxEnduranceCharges) != 0;
+        bool maxEndVaalPact = atMaxEnd && Get(Stat.GainVaalPactWhileAtMaximumEnduranceCharges) != 0;
+        bool maxPowMom = atMaxPow && Get(Stat.GainMindOverMatterWhileAtMaximumPowerCharges) != 0;
+        List<(uint Stat, int Value)>? extra = null;
+        if (brine > 0)
+        {
+            extra ??= new(8);
+            extra.Add((Stat.CurrentBrineCharges, brine));
+            foreach (var (perCharge, total) in BrineCharges.Gains)
+            {
+                int val = ActorScale.Saturate((long)Coefficient(perCharge) * brine);
+                if (val != 0) extra.Add((total, val));
+            }
+        }
+        if (HasItemChargeEffects(stats) || Quantities.HasOverrides)
+        {
+            foreach (var (stat, value) in ItemChargeDefences.Expand(Coefficient, StandardCount, _ => false))
+                (extra ??= new(8)).Add((stat, value));
+            foreach (var (stat, value) in ItemChargeDamage.Expand(Coefficient, StandardCount, _ => false))
+                (extra ??= new(8)).Add((stat, value));
+        }
+        if (Get(ItemChargeCosts.ManaEfficiencyPerEndurance) != 0 || Quantities.HasOverrides)
+        {
+            foreach (var (stat, value) in ItemChargeCosts.Expand(Coefficient, StandardCount, _ => false))
+                (extra ??= new(8)).Add((stat, value));
+        }
+        int poisonStacks = player.IncomingAilments.PoisonStacks(AreaTime(player));
+        if (poisonStacks > 0)
+        {
+            foreach (var (stat, value) in IncomingAilmentEffects.Expand(Coefficient, poisonStacks))
+                (extra ??= new(8)).Add((stat, value));
+        }
+        foreach (var (stat, value) in added)
             stats[stat] = stats.GetValueOrDefault(stat) + value;
-        foreach (var (stat, value) in ChargeEffects.Display(t => held[t], t => limits[t], t => converted[t],
-            t => minimumConverted[t], countsAsMaxMask == 0 ? null : CountsAsMax))
+        if (attackPoison != 0)
+            stats[Stat.ChanceToPoisonOnHitWithAttacksPct] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.ChanceToPoisonOnHitWithAttacksPct) + attackPoison);
+        if (maxEndStun) stats[Stat.BaseCannotBeStunned] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.BaseCannotBeStunned) + 1);
+        if (maxEndVaalPact) stats[Stat.KeystoneVaalPact] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.KeystoneVaalPact) + 1);
+        if (maxPowMom) stats[Stat.KeystoneManaShield] = ActorScale.Saturate((long)stats.GetValueOrDefault(Stat.KeystoneManaShield) + 1);
+        if (extra is not null)
+            for (int i = 0; i < extra.Count; i++)
+                stats[extra[i].Stat] = ActorScale.Saturate((long)stats.GetValueOrDefault(extra[i].Stat) + extra[i].Value);
+        foreach (var (stat, value) in ChargeEffects.Display(HeldOf, LimitOf, ConvertedOf,
+            MinConvertedOf, countsAsMaxMask == 0 ? null : CountsAsMax))
             stats[stat] = stats.GetValueOrDefault(stat) + value;
         return stats;
     }
 
     // One per connection: the last charge expansion and what it was expanded from. Never changed after it is published.
     sealed record ChargeExpansion(long ChargeTableRevision, LeagueRuntime? League,
-        Dictionary<uint, int> Stats, int[] Held, bool[] Converted,
-        int CountsAsMaxMask, Dictionary<uint, int> Added);
+        Dictionary<uint, int> Stats, (int, int, int) Maxima, int Held0, int Held1, int Held2,
+        int ConvertedMask, int CountsAsMaxMask, Dictionary<uint, int> Added);
     sealed class ChargeExpansionSlot { public volatile ChargeExpansion? Last; }
     static readonly Store<Player, ChargeExpansionSlot> ChargeExpansions = new();
     static long ChargeReuseMismatches;
@@ -572,15 +593,15 @@ public static partial class Game
 
     static int TakenAfterResistance(Player player, DamageType type, int resisted, int effectiveArmour,
         IReadOnlyDictionary<uint, int> stats, bool attack, bool ranged, bool spell, int additionalIncreased,
-        double hitMore, int additionalFlat = 0)
+        double hitMore, int additionalFlat = 0, bool projectile = false, int overwhelm = 0)
     {
         int Get(uint key) => stats.GetValueOrDefault(key);
-        int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell)
-            + additionalIncreased);
+        int increased = ActorScale.Saturate((long)PlayerDamageTaken.IncreasedPct(type, melee: attack && !ranged, Get, spell: spell,
+            projectile: projectile) + additionalIncreased);
         var reduction = PlayerDamageReduction(player, stats);
         int value = Math.Max(0, PlayerHitMitigation.AfterResistance(player.Pools, type, resisted,
             reduction.Physical, reduction.Elemental, effectiveArmour, PlayerHitMitigation.ArmourPercent(player.Pools, type, Get),
-            imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0)
+            imbalancedGuard: Get(Stat.KeystoneSacredBastion) != 0, overwhelm: overwhelm)
             + PlayerDamageTaken.Flat(type, attack, Get) + additionalFlat);
         if (type == DamageType.Physical) value = WardBreakEffects.RangedPhysical(value, attack && !spell && ranged, Get);
         double now = AreaTime(player);
@@ -740,7 +761,8 @@ public static partial class Game
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label}")));
             else
             {
-                session.State.Restore(carried, updates.Schedule.Now(player));
+                double now = updates.Schedule.Now(player);
+                lock (session.StateGate) session.State.Restore(carried, now);
                 Console.WriteLine($"[gateway] {player.Connection.Remote} charges carried from the last area: " +
                     string.Join(", ", carried.Select(c => $"{c.Held} {c.Label} ({c.Remaining:0.0} s left)")));
             }
@@ -764,8 +786,15 @@ public static partial class Game
     /// <summary>The additional arrows waiting for the player's next bow attack (The Gluttonous Tide,
     /// <see cref="ChargeSession.BowArrows"/>). 0 for another attack and for a spell.</summary>
     static int BowArrowsFor(Player player, int effect) =>
-        PendingBowArrows(player) is var arrows and not 0 && WeaponProfileFor(player, activeSet: true).Bow
-            && SkillsFor(player).IsAttack(effect) ? arrows : 0;
+        BowVolleyFor(player, effect).Arrows;
+
+    static (int Arrows, int Gains) BowVolleyFor(Player player, int effect)
+    {
+        if (!ChargeSessions.TryGetValue(player, out var session)) return default;
+        var volley = session.ReadBowArrows();
+        return volley.Arrows != 0 && WeaponProfileFor(player, activeSet: true).Bow && SkillsFor(player).IsAttack(effect)
+            ? volley : default;
+    }
 
     /// <summary>The additional arrows of the player's next bow attack, whatever its skill: the skill records count them.</summary>
     static int NextBowArrows(Player player, IReadOnlyDictionary<uint, int> stats) =>
@@ -783,8 +812,8 @@ public static partial class Game
     static int TakeBarrageArrows(Player player, int counted, int gains, int minionArrows)
     {
         TakeMinionArrows(player, minionArrows);
-        if (counted == minionArrows || ChargesOf(player).BowArrowsGains != gains) return counted;
-        return ChargesOf(player).TakeBowArrows() + minionArrows;
+        if (counted == minionArrows) return counted;
+        return ChargesOf(player).TakeCurrentArrows(gains, counted - minionArrows) + minionArrows;
     }
 
     static readonly RuleTable<PlayerUpdatesState, object> ChargeTickers = new();
@@ -826,13 +855,18 @@ public static partial class Game
                 if (!PlayerUpdatesCurrent(player, updates)) return;
                 if (player.LeavingArea) return;
                 now = ProjectileWorldTime(player);
+                if (!double.IsFinite(now))
+                {
+                    if (player.PlayerLife == 0) session.Die();
+                    return;
+                }
                 session.SettleDegeneration(now);
                 // Idle charges have no deadline to retime; degeneration still settles on its own clock.
                 if (session.TimesCharges)
                 {
                     var recipient = CharacterPlayerStats(player);
-                    session.State.SetExpiryRate(now, RecipientEffectTime.Rate(3,
-                        name => name is var k ? recipient.GetValueOrDefault(k) : 0));
+                    var rate = RecipientEffectTime.Rate(3, recipient.GetValueOrDefault);
+                    lock (session.StateGate) session.State.SetExpiryRate(now, rate);
                 }
                 step = session.StepWithActiveRules(now, stats, () => weapon, alive: player.PlayerLife > 0, moving: player.Walk.Moving(now),
                     inTown: InTown(player), AreaRng(player),
@@ -928,19 +962,30 @@ public static partial class Game
         string why = "changed")
     {
         if (!CurrentGameWork || player.Closed || player.LeavingArea || player.RageRetired) return;
-        var skills = PlayerSkills(player);
-        if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id)))
+        bool membershipChanged = false;
+        await SendSkillSnapshot(player, () =>
         {
-            await PublishCharacterStats(player, PlayerStatChange.Sources);
-            return;
-        }
-        await SendPlayerStatSnapshot(player,
-            () => PublishPlayerStats(player), $"0x01b3 player stats ({why})");
-        // PlayerSkillsBatchesIfChanged already calls RestoreSkillBarAfterActorUpdate whenever it sends the whole list
-        // (0x1b4 records replace no skill record, so no skill-bar restore is due).
-        await SendPlayerStatSnapshot(player,
-            () => PlayerSkillsBatchesIfChanged(player, skills),
-            $"player Actor: {skills.Count} skill(s), stats ({why})");
-        await SendPlayerEnergyShield(player);
+            // Another refresh can change membership while this one waits. A stat-only presenter can
+            // also add a skill to the wire that gameplay never acquired and therefore cannot revoke.
+            var skills = PlayerSkills(player);
+            if (!player.ClientSkillIds.SetEquals(skills.Select(s => s.Id))
+                || !player.SkillListPending && player.PublishedSkillIds is { } sent && !sent.IsSubsetOf(player.ClientSkillIds))
+            {
+                membershipChanged = true;
+                return [];
+            }
+            byte[] statsPacket = PublishPlayerStats(player);
+            byte[][] skillPackets = PlayerSkillsBatchesIfChanged(player, skills);
+            if (!player.HasClient && VaalSoulPresentation(player) is { } souls)
+                skillPackets = [.. skillPackets, souls];
+            if (statsPacket.Length == 0) return skillPackets;
+            if (skillPackets.Length == 0) return [statsPacket];
+            var combined = new byte[1 + skillPackets.Length][];
+            combined[0] = statsPacket;
+            Array.Copy(skillPackets, 0, combined, 1, skillPackets.Length);
+            return combined;
+        }, $"0x01b3 player stats + skills ({why})");
+        if (membershipChanged) await PublishCharacterStats(player, PlayerStatChange.Sources);
+        else await SendPlayerEnergyShield(player);
     }
 }

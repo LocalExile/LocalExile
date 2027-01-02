@@ -20,7 +20,7 @@ public static class CaptureTour
         public bool Arrived { get; set; }
     }
 
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Tour> Tours = new(StringComparer.OrdinalIgnoreCase);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<string, Tour> Tours = new(Saves.SaveNames);
 
     /// <summary>Where the tour keeps what is left, the failures, and the client log it reads (tests point these
     /// elsewhere).</summary>

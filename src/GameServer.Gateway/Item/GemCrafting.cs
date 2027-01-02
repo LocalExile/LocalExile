@@ -67,6 +67,7 @@ public static class GemCrafting
         if (!string.IsNullOrWhiteSpace(spec.QualityType)) { error = $"{type.Name} cannot have the quality type {spec.QualityType}"; return null; }
         if (spec.Mods is { Count: > 0 }) { error = "a gem cannot have mods"; return null; }
         if (spec.Sockets is not null) { error = "a gem cannot have sockets"; return null; }
+        if (spec.Reflect is not null) { error = "a gem cannot be reflected"; return null; }
         if (!string.IsNullOrWhiteSpace(spec.Rarity)) { error = "a gem cannot have a rarity"; return null; }
         if (spec.ItemLevel is not null) { error = "a gem cannot have an item level"; return null; }
         if (spec.Fractured > 0) { error = "a gem cannot be fractured"; return null; }

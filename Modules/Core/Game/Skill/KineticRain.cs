@@ -175,7 +175,8 @@ public static partial class Game
             long lifetime = ProjectileRuntime.Time(duration);
             Action remove = () => { };
             Effect((int)Math.Round(at.X), (int)Math.Round(at.Y), KineticRainOrb, lifetime, radius,
-                startClip: 0, captureRemoval: retire => remove = retire);
+                // The native orb starts on its looping idle view (clip 2).
+                startClip: 2, captureRemoval: retire => remove = retire);
             orbs.Add(new(use, at, radius, Runtime.Now + lifetime, stage, remove));
             if (idle) Runtime.Schedule(Runtime.Now + ProjectileRuntime.TickQuanta, CheckKineticAnomalies);
         }

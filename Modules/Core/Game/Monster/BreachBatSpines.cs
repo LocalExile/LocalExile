@@ -39,7 +39,7 @@ public static partial class Game
     }
 
     static async Task ImpactBreachBatSpine(Player player, GameArea area, HostileProjectileOffense shot,
-        (int X, int Y) at, ProjectileEndReason reason)
+        (int X, int Y) at, (int X, int Y) from, ProjectileEndReason reason)
     {
         var monster = shot.Monster;
         if (monster.Variety is not { } variety || !ReferenceEquals(player.Area, area)) return;
@@ -47,7 +47,8 @@ public static partial class Game
         int effect = midAir ? 12780 : 12779;
         int geometryRow = midAir ? 1210 : 1209;
         if (ClientTables.TableOrNull("GeometryAttack")?.Row(geometryRow) is not { } geometry) return;
-        var hit = BossKits.TriggeredHit(player, monster, variety, effect, shot.Attack.SkillId);
+        var hit = BossKits.TriggeredHit(player, monster, variety, effect, shot.Attack.SkillId)
+            with { SharedShot = shot.Attack.SharedShot };
         double radius = geometry.Int("__col6") * monster.Effects.AreaScaleFactor;
         var instance = player.Instance;
         foreach (var target in instance.PlayersSnapshot)
@@ -55,7 +56,8 @@ public static partial class Game
             bool Current() => StagedAttack.Eligible(target, instance) && ReferenceEquals(target.Area, area)
                 && StagedSourcePresent(target, shot);
             if (!Current()) continue;
-            await MonsterDetachedAreaHit(target, shot.MonsterId, monster, hit, at, radius, shot.Sequence, Current);
+            await MonsterDetachedAreaHit(target, shot.MonsterId, monster, hit, at, radius, shot.Sequence, Current,
+                pathFrom: null, reaveFrom: null, hitOnce: null, coverage: to => LobbedBurstReaches(target, from, to));
         }
     }
 }

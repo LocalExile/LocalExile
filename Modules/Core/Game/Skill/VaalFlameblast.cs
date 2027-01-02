@@ -4,20 +4,20 @@ public static partial class Game
 {
     const int MercenaryVaalFlameblastEffect = 3109;
     public const string VaalFlameblastEffect = "VaalFlameblast";
-    const int VaalFlameblastBaseRadius = 45;
-    const int VaalFlameblastStagesPerBlast = 3;
-    const int VaalFlameblastMaximumStages = 15;
-    const string VaalFlameblastMarker = "Metadata/Effects/Spells/vaal_skills/flameblast/vaal_flameblast_target.ao";
-    const string VaalFlameblastGreater = "Metadata/Effects/Spells/vaal_skills/flameblast/vaal_flameblast_greater.ao";
-    const string VaalFlameblastLesser = "Metadata/Effects/Spells/vaal_skills/flameblast/vaal_flameblast_lesser.ao";
+    internal const int VaalFlameblastBaseRadius = 45;
+    internal const int VaalFlameblastStagesPerBlast = 3;
+    internal const int VaalFlameblastMaximumStages = 15;
+    internal const string VaalFlameblastMarker = "Metadata/Effects/Spells/vaal_skills/flameblast/vaal_flameblast_target.ao";
+    internal const string VaalFlameblastGreater = "Metadata/Effects/Spells/vaal_skills/flameblast/vaal_flameblast_greater.ao";
+    internal const string VaalFlameblastLesser = "Metadata/Effects/Spells/vaal_skills/flameblast/vaal_flameblast_lesser.ao";
 
     static void ScheduleVaalFlameblast(Player player, (ushort Id, int Effect, string Name, int Level, int Quality, uint Gem) gem,
         (int X, int Y) aim, ushort sequence, int castMs, double startedAt, VaalUseReservation vaalUse, Func<bool> current)
     {
+        double spellAreaRelease = Animations.SpellAreaRelease(VisualClassFor(player).AnimatedObject);
         using var mutation = ProjectileMutation(player, advance: false);
         double stageSeconds = Math.Max(TickSeconds, castMs / 1000d);
-        double contact = startedAt + stageSeconds
-            * Animations.SpellAreaRelease(SkillsFor(player).ClassFor(player.Character.ClassRow).AnimatedObject);
+        double contact = startedAt + stageSeconds * spellAreaRelease;
         ProjectilesFor(player).ScheduleVaalFlameblast(gem, aim, sequence, contact, stageSeconds,
             () => current() && player.ActionInterruptionGeneration == vaalUse.RecoveryGeneration, vaalUse);
     }

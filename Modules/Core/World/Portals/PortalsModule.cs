@@ -53,6 +53,12 @@ public sealed class PortalsModule : IModule
             kind == InstanceTransfer.TransitionTownPortal ? TownPortalSpot(player) : null);
         // A portal does not outlive its owner (ForgetPortals).
         GameEvents.CharacterAtRest.Add(module.Manifest.Id, ForgetPortals);
+        GameEvents.PlayerLeaving.Add(module.Manifest.Id, (player, _) =>
+        {
+            ClearMapDeviceWindow(player);
+            return Task.CompletedTask;
+        });
+        module.Lifetime.Own(new MapDeviceCleanup());
         foreach (var run in MapDevice.ActivePortalTimers()) _ = RunMapPortalTimer(run, module);
         GameEvents.ClientReady.Add(module.Manifest.Id, player =>
         {
@@ -61,10 +67,14 @@ public sealed class PortalsModule : IModule
                 _ = RunMapPortalTimer(timed, module);
             return Task.CompletedTask;
         });
+        GameEvents.Kill.Add(module.Manifest.Id, SirusKilled);
         GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) =>
-            MapDevice.ForInstance(player) is { PortalsCloseOnDeath: true } run
+        {
+            ClearMapDeviceWindow(player);
+            return MapDevice.ForInstance(player) is { PortalsCloseOnDeath: true } run
                 ? ExpireMapPortals(run, onDeath: true)
-                : Task.CompletedTask);
+                : Task.CompletedTask;
+        });
         GameEvents.InventoryPlace.Add(module.Manifest.Id, (player, place) =>
         {
             if (PlayerInventories.Row(place.InventoryId) != PlayerInventories.MapDevice)
@@ -87,6 +97,7 @@ public sealed class PortalsModule : IModule
                 await global::Game.SpawnHideoutDevice(player);
                 await global::Game.SpawnEndgameTownDevice(player);
                 await SpawnMapReturnPortal(player);
+                await ShowSirusExit(player);
                 await SpawnTownPortals(player);
                 // A hideout's instance is gone six minutes after its last player leaves, and its device with it: a run whose
                 // portals stood there follows the character into the instance they enter now, so the portals come up below.
@@ -242,11 +253,14 @@ public sealed class PortalsModule : IModule
         });
         GameEvents.MapDeviceOpenableLabel.Add(module.Manifest.Id, OpenableNonAtlasLabel);
         GameEvents.ActivateMapDevice.Add(module.Manifest.Id, ActivateMapDeviceCommand);
+        GameEvents.AreaQuestFlags.Add(module.Manifest.Id, TransientMapDeviceFlags);
         // Ctrl + click with the map device open, for the items that are not Atlas Idols: a map moves with one of these, and
         // without them the click reached no one and the map had to be dragged in.
         foreach (ushort clicked in new[] { InstanceMapDevice.MoveIntoDeviceId, InstanceMapDevice.MoveOutOfDeviceId })
             GameEvents.Packet(clicked).Add(module.Manifest.Id, async (player, bytes) =>
             {
+                // Eagon's window has slots of its own and sends the same message: the Atlas module moves those items.
+                if (player.ModuleWindow == "memory-line-map") return false;
                 var click = InstanceMapDevice.ReadItemClick(bytes);
                 // Which way it goes is where the item is, so the message's own direction flag is not needed here
                 // (ItemMoves.MoveToMapDevice says so): a click in the inventory takes it in, one in the slots takes it out.
@@ -256,5 +270,10 @@ public sealed class PortalsModule : IModule
                     new InstanceMapDevice.Move(click.ItemId, click.Flags, click.IntoDevice, 0, 0));
                 return true;
             });
+    }
+
+    sealed class MapDeviceCleanup : IDisposable
+    {
+        public void Dispose() => ClearMapDeviceTransientState();
     }
 }

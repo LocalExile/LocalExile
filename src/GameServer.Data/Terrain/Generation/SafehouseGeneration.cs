@@ -31,9 +31,8 @@ public sealed class SafehouseGeneration(TerrainCache files, byte[] state)
         string? path = null;
         if (ClientTables.TableOrNull("BetrayalTargets") is { } targets)
             path = targets.Row(row)?.TextOrNull("Safehouse_ARMFile");
-        else if (files.Raw("Data/BetrayalTargets.datc64") is { } data)
+        else if (files.Table("Data/BetrayalTargets.datc64") is { } table)
         {
-            var table = new RawDat(data);
             if (row < table.Count) path = table.String(row, 0x59);
         }
         if (string.IsNullOrEmpty(path)) return null;

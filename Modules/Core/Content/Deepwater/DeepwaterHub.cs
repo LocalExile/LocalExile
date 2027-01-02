@@ -39,6 +39,9 @@ public sealed partial class DeepwaterModule
             && await DeepwaterCrafting.TryOpenOption(module, player, talk, HubOwner(player))
             && await DeepwaterProgression.OnNpcOption(module, player, talk, HubOwner(player))
             && await ValerieOption(module, player, talk));
+        // Velka's row cannot be selected again once the league flags commit. Finish the
+        // character's hand-in even if another click interrupts the line before it starts.
+        GameEvents.NpcLeagueFlagsApplied.Add(id, DeepwaterProgression.FinishHandIn);
         // A row's talk ended: the hand-ins and cues that its Script runs after FinishNPCChat (DeepwaterProgression).
         GameEvents.NpcTalkScript.Add(id, (player, _, _, talk) => DeepwaterProgression.OnTalkEnded(module, player, talk,
             onVesperAwoke: async c =>
@@ -54,22 +57,37 @@ public sealed partial class DeepwaterModule
         {
             await DeepwaterCursedDucats.OnMessagesHandled(player, ids);
             await DeepwaterProgression.OnMessagesHandled(module, player, ids);
-            if (!_states.TryGetValue(PlayerOf(player), out var state) || !state.DeviceAfterReward) return;
-            if (player.NpcRewardOffer is not null)
+            if (!_states.TryGetValue(PlayerOf(player), out var state)) return;
+            NpcDialogue dialogue;
+            bool withReward;
+            lock (player.Npcs)
             {
-                if (player.NpcRewardOffer != DeepwaterCharts.TutorialOfferRow || state.DeviceWithReward) return;
-                state.DeviceWithReward = true;
-                await PlayerOf(player).Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) with Valerie's chart offer");
+                if (state.DeviceAfterReward is not { } pending) return;
+                dialogue = pending;
+                withReward = dialogue.Current() && player.NpcRewardOffer == DeepwaterCharts.TutorialOfferRow;
+                if (withReward && state.DeviceWithReward) return;
+                state.DeviceWithReward = withReward;
+                if (!withReward) state.DeviceAfterReward = null;
+            }
+            if (withReward)
+            {
+                await Send(player, InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) with Valerie's chart offer",
+                    still: () =>
+                    {
+                        lock (player.Npcs)
+                            return ReferenceEquals(state.DeviceAfterReward, dialogue) && dialogue.Current()
+                                && player.NpcRewardOffer == DeepwaterCharts.TutorialOfferRow;
+                    });
                 return;
             }
-            (state.DeviceAfterReward, state.DeviceWithReward) = (false, false);
             if (!ClientHasQuestFlag(player, TutorialChartTaken)) return;
             // LQF 1820 DeepwaterQuestChartTaken once the chart is taken (G: the trigger).
             if (!HasLeagueFlag(player, DeepwaterConstants.ChartTakenLeagueFlag))
                 await SetLeagueQuestFlags(player, [DeepwaterConstants.ChartTakenLeagueFlag]);
-            if (player.TalkingTo != 0 || player.NpcListReturn is not null)
-                await WorldOf(player).NpcClose("0x0084 close Valerie dialogue after tutorial chart");
-            await PlayerOf(player).Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) after Valerie's chart");
+            if (ActiveNpcReward(player) is not null) return;
+            if (await DeepwaterProgression.CloseTalk(dialogue, "0x0084 close Valerie dialogue after tutorial chart") is { } closed)
+                await Send(player, InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}) after Valerie's chart",
+                    still: closed.Current);
         });
         GameEvents.InventoryRefusal.Add(id, (player, row, item) =>
             DeepwaterLocker.Refusal(player, row, item)
@@ -79,9 +97,17 @@ public sealed partial class DeepwaterModule
             DeepwaterLocker.RefusedPlace(module, player, place)
             || DeepwaterCursedDucats.RefusedPlace(module, player, place)));
         GameEvents.LockerAffinityStore.Add(id, DeepwaterLocker.StoreFromAffinityAsync);
+        // Split stacks and other transfers out of a row bypass the ordinary pickup hook.
+        GameEvents.RowHoldsItems.Add(id, (player, row) => row == DeepwaterLocker.LockerRow
+            && !DeepwaterLocker.IsOpen(player));
         // Refuse 0x0028 pickups from server-managed Deepwater grids (ActiveRow 109, ChartedRow 104, OutputRow 106).
         GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(
-            PlayerInventories.Row(pick.InventoryId) is DeepwaterLocker.ActiveRow or DeepwaterLocker.ChartedRow or DeepwaterCrafting.OutputRow));
+            PlayerInventories.Row(pick.InventoryId) switch
+            {
+                DeepwaterLocker.ActiveRow or DeepwaterLocker.ChartedRow or DeepwaterCrafting.OutputRow => true,
+                DeepwaterLocker.LockerRow => !DeepwaterLocker.IsOpen(player),
+                _ => false,
+            }));
         // C→S 0x010e: Ctrl + click into or out of the open Chart Window slot (103).
         GameEvents.Packet(InstanceItems.MissionSlotMoveId).Add(id, async (player, bytes) =>
         {
@@ -119,6 +145,8 @@ public sealed partial class DeepwaterModule
         var modPlayer = PlayerOf(player);
         var state = _states.GetOrCreateValue(modPlayer);
         (state.Locker, state.Portal, state.Locator, state.LockerOpen, state.DeckSpawned) = (0, 0, 0, false, false);
+        state.LockerLidOpen = false;
+        state.LockerReopen = null;
         (state.Armed, state.ArmedPlan, state.PortalOpenAt, state.Confirm) = (null, null, 0, null);
         if (modPlayer.AreaId != HubId) return;
         await PopulateDeck(module, player, state);
@@ -129,16 +157,22 @@ public sealed partial class DeepwaterModule
     /// Bathysphere portal, Crafting Vats, Valerie/Vesper/CorpseBattery, deck &amp; below-deck Stashes, and bench props.</summary>
     internal async Task EnterPseudoHubDeck(IModuleContext module, Player player)
     {
-        var modPlayer = PlayerOf(player);
-        if (!IsOnDeck(player) || !DeepwaterGrid.IsEncounter(modPlayer.AreaId)) return;
-        var state = _states.GetOrCreateValue(modPlayer);
-        if (state.DeckSpawned) return;
-        if (HubOwner(player) && !player.Character.HasQuestFlag(DeepwaterConstants.MapOwner))
-            await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
-        await FourCharts(module, player, live: true);
-        await DeepwaterCursedDucats.SyncFlags(player);
-        await DeepwaterUpgrades.TryGrantHubPieces(module, player);
-        await PopulateDeck(module, player, state);
+        var previousView = Program.ViewOf.Value;
+        Program.ViewOf.Value = player;
+        try
+        {
+            var modPlayer = PlayerOf(player);
+            if (!IsOnDeck(player) || !DeepwaterGrid.IsEncounter(modPlayer.AreaId)) return;
+            var state = _states.GetOrCreateValue(modPlayer);
+            if (state.DeckSpawned) return;
+            if (HubOwner(player) && !player.Character.HasQuestFlag(DeepwaterConstants.MapOwner))
+                await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
+            await FourCharts(module, player, live: true);
+            await DeepwaterCursedDucats.SyncFlags(player);
+            await DeepwaterUpgrades.TryGrantHubPieces(module, player);
+            await PopulateDeck(module, player, state);
+        }
+        finally { Program.ViewOf.Value = previousView; }
     }
 
     async Task PopulateDeck(IModuleContext module, Player player, State state)
@@ -190,7 +224,8 @@ public sealed partial class DeepwaterModule
         if (!await global::Game.SendWorldCreate(modPlayer, id, InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(at.Type), blob),
             $"0x02bb {at.Type.Split('/')[^1]} 0x{id:x} at ({at.X}, {at.Y}), {name} {value}")) return null;
         await global::Game.SendWorldRecord(modPlayer, id, InstanceProtocol.EnterWakeZone(id));
-        if (info.Blocking) player.SetObjectBlocker(id, at.X, at.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking) player.SetObjectBlocker(id, at.X, at.Y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: !StationaryCollision.StopsPhasing(at.Type));
         return (id, info.Size + 2);
     }
 
@@ -206,31 +241,30 @@ public sealed partial class DeepwaterModule
 
     /// <summary>The deck's Bathysphere <c>ready</c>: 0 closed, 1 opening, 2 open (G for 2's use), with its minimap locator,
     /// for every member on this deck (each has the deck's objects of its own), so a party sees the one Bathysphere open.</summary>
-    internal async Task SetPortalReady(Player player, int ready)
-    {
-        foreach (var member in DeepwaterLoot.Members(player))
+    internal Task SetPortalReady(Player player, int ready) =>
+        ToDeckMembers(player, "deck Bathysphere ready", async (member, state) =>
         {
-            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
             if (state.Portal != 0) await SetState(member, state.Portal, ChartPortal, "ready", ready);
             if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", ready);
-        }
-    }
+        });
 
     /// <summary>Plays the Bathysphere close animation clip (<c>close</c>, clip 0 on <c>MainBathysphere01.ao</c>) on every
     /// member's deck portal without triggering <c>chartportal.ot</c>'s <c>ready = 0</c> <c>GoToAnimationEnd()</c> snap,
     /// while clearing the minimap locator.</summary>
-    internal async Task PlayDeckPortalClose(Player player)
-    {
-        foreach (var member in DeepwaterLoot.Members(player))
+    internal Task PlayDeckPortalClose(Player player) =>
+        ToDeckMembers(player, "deck Bathysphere close", async (member, state) =>
         {
-            if (!IsOnDeck(member) || !_states.TryGetValue(PlayerOf(member), out var state)) continue;
             if (state.Portal != 0)
                 await global::Game.SendWorldRecord(PlayerOf(member), state.Portal,
                     InstanceProtocol.AnimationUpdate(state.Portal, 0, 0, 1f),
                     $"0x01b2 ChartPortal 0x{state.Portal:x} close clip");
             if (state.Locator != 0) await SetState(member, state.Locator, ChartPortalLocator, "ready", 0);
-        }
-    }
+        });
+
+    // Each member on this deck, with its own deck objects' state; one's disconnect does not stop the others'.
+    Task ToDeckMembers(Player player, string what, Func<Player, State, Task> send) =>
+        DeepwaterLoot.SendOwn(DeepwaterLoot.Members(player), IsOnDeck, what, DeepwaterClientCalls.Log,
+            member => _states.TryGetValue(PlayerOf(member), out var state) ? send(member, state) : Task.CompletedTask);
 
     /// <summary>A click on the deck's Chart Locker or Bathysphere; false for another object.</summary>
     async Task<bool> UseDeck(IModuleContext module, Player player, InstanceTransfer.UseSkillOnObject use, double at)
@@ -239,18 +273,23 @@ public sealed partial class DeepwaterModule
         if (!IsOnDeck(player) || !_states.TryGetValue(modPlayer, out var state)) return false;
         if (state.Locker != 0 && use.TargetId == state.Locker)
         {
-            if (!await WorldOf(player).WalkUpTo(state.LockerAt.X, state.LockerAt.Y, state.LockerReach, at)) return true;
-            state.LockerOpen = true;
-            player.StashOpen = false;
-            player.GuildStashOpen = false;
-            player.TradeStashOpen = false;
-            player.BenchOpen = false;
-            player.ModuleWindow = DeepwaterLocker.LockerWindow;
-            var here = player.Walk.Position(AreaTime(player));
-            player.ModuleWindowAnchor = (DeepwaterLocker.LockerWindow, here.X, here.Y);
-            await SetState(player, state.Locker, DeepwaterLocker.ChartLocker, "open", 1);
-            await modPlayer.Send(InstanceWaypoints.OpenUi(DeepwaterLocker.LockerUi, state.Locker),
-                $"0x007b open DeepwaterLockerWindow (kind 0x{DeepwaterLocker.LockerUi:x2}, inventory {DeepwaterLocker.LockerRow}) at the ChartLocker 0x{state.Locker:x} (M: the u32)");
+            var locker = state.LockerAt;
+            bool Current() => module.Lifetime.IsActive && _states.TryGetValue(modPlayer, out var current)
+                && current == state && state.Locker == use.TargetId && state.LockerAt == locker
+                && InLockerRange(player, state);
+
+            if (!await WorldOf(player).WalkUpTo(locker.X, locker.Y, state.LockerReach, at) || !Current()) return true;
+            await ModuleWorld.OpenWindow(player, DeepwaterLocker.LockerWindow,
+                InstanceWaypoints.OpenUi(DeepwaterLocker.LockerUi, use.TargetId),
+                $"0x007b open DeepwaterLockerWindow (kind 0x{DeepwaterLocker.LockerUi:x2}, " +
+                $"inventory {DeepwaterLocker.LockerRow}) at the ChartLocker 0x{use.TargetId:x} (M: the u32)",
+                setOpen: open =>
+                {
+                    state.LockerOpen = open;
+                    // Keep an already raised lid up only while this same reopen is pending.
+                    state.LockerReopen = !open && state.LockerLidOpen
+                        ? new(player, 0, player.NpcDialogueRevision, player.ActionCount) : null;
+                }, still: Current);
             return true;
         }
         if (state.Portal != 0 && use.TargetId == state.Portal) return await UsePortal(module, player, state, at);
@@ -279,17 +318,34 @@ public sealed partial class DeepwaterModule
             if (!player.Character.HasQuestFlag(DeepwaterConstants.MapOwner) && HubOwner(player))
                 await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
         }
-        if (!state.LockerOpen) return;
+        // The UI may have waited for the send gate or a batch across several ticks.
+        // Publish only changes to the admitted window, outside the NPC lock.
+        if (!state.LockerOpen && !state.LockerLidOpen) return;
+        bool open;
+        lock (player.Npcs)
+        {
+            bool near = InLockerRange(player, state);
+            if (near && state.LockerReopen?.TryOpenPanel(null) == true) return;
+            state.LockerReopen = null;
+            bool owns = DeepwaterLocker.IsOpen(player);
+            if (owns && !near)
+            {
+                player.ModuleWindow = null;
+                player.ModuleWindowAnchor = null;
+            }
+            open = state.LockerOpen && owns && near;
+            state.LockerOpen = open;
+            if (open == state.LockerLidOpen) return;
+            state.LockerLidOpen = open;
+        }
+        await SetState(player, state.Locker, DeepwaterLocker.ChartLocker, "open", open ? 1 : 0);
+    }
+
+    static bool InLockerRange(Player player, State state)
+    {
         var here = player.Walk.Position(AreaTime(player));
         long dx = here.X - state.LockerAt.X, dy = here.Y - state.LockerAt.Y, far = state.LockerReach + 30;
-        if (player.ModuleWindow == DeepwaterLocker.LockerWindow && dx * dx + dy * dy <= far * far) return;
-        state.LockerOpen = false;
-        if (player.ModuleWindow == DeepwaterLocker.LockerWindow)
-        {
-            player.ModuleWindow = null;
-            player.ModuleWindowAnchor = null;
-        }
-        await SetState(player, state.Locker, DeepwaterLocker.ChartLocker, "open", 0);
+        return dx * dx + dy * dy <= far * far;
     }
 
     // ---- the hub's map owner ----
@@ -300,11 +356,12 @@ public sealed partial class DeepwaterModule
     {
         if (player.Instance is not { } instance) return false;
         string me = PlayerOf(player).Character;
-        bool OwnerHere(string owner) => DeepwaterLoot.Members(player).Any(m => CharacterName(m).Equals(owner, StringComparison.OrdinalIgnoreCase));
+        bool OwnerHere(string owner) =>
+            DeepwaterLoot.Members(player).Any(m => Saves.SaveNames.Equals(CharacterName(m), owner));
         lock (_hubOwners)
         {
             string owner = _hubOwners.GetValue(instance, _ => me);
-            if (owner.Equals(me, StringComparison.OrdinalIgnoreCase)) return true;
+            if (Saves.SaveNames.Equals(owner, me)) return true;
             if (OwnerHere(owner)) return false;
             _hubOwners.AddOrUpdate(instance, me);
             return true;
@@ -320,7 +377,10 @@ public sealed partial class DeepwaterModule
         clearing.Remove(DeepwaterConstants.MapOwner);
         if (!owner && player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) clearing.Add(DeepwaterConstants.MapOwner);
         if (owner && !player.Character.HasQuestFlag(DeepwaterConstants.MapOwner)) await SetQuestFlags(player, [DeepwaterConstants.MapOwner]);
-        if (!player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.BoatUnlockedLeagueFlag))
+        bool boatUnlocked;
+        lock (player.Character.LeagueQuestFlags)
+            boatUnlocked = player.Character.LeagueQuestFlags.Contains(DeepwaterConstants.BoatUnlockedLeagueFlag);
+        if (!boatUnlocked)
             await SetLeagueQuestFlags(player, [DeepwaterConstants.BoatUnlockedLeagueFlag]);
         // QF 3547 is a session flag (the save drops it): the CollectionChest is targetable while 114 holds items.
         bool stored = ItemsOf(player).Items(DeepwaterExtraction.CollectionRow).Count > 0;
@@ -342,6 +402,7 @@ public sealed partial class DeepwaterModule
     async Task<bool> ValerieOption(IModuleContext module, Player player, NpcCatalog.Talk talk)
     {
         if (Array.IndexOf(ValerieNpcs, talk.Npc) < 0) return true;
+        var dialogue = NpcDialogue.ForOption(player);
         var modPlayer = PlayerOf(player);
         bool device = talk.Script.Contains(DeviceEvent, StringComparison.Ordinal);
         bool chart = talk.Script.Contains(DeviceEvent1x1, StringComparison.Ordinal);
@@ -351,27 +412,27 @@ public sealed partial class DeepwaterModule
         {
             // 3930 "Take Chart": the device with the reward window, and again (with LQF 1820) once the reward is taken.
             var deck = _states.GetOrCreateValue(modPlayer);
-            (deck.DeviceAfterReward, deck.DeviceWithReward) = (true, false);
+            lock (player.Npcs)
+            {
+                if (!dialogue.Current()) return false;
+                (deck.DeviceAfterReward, deck.DeviceWithReward) = (dialogue, false);
+            }
             return true;
         }
         if (!device) return true;
         if (talk.LeagueFlagsSet.Count > 0)
             await SetLeagueQuestFlags(player, talk.LeagueFlagsSet);
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcTalkScript = null;
-        await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Valerie's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
+        if (await DeepwaterProgression.CloseTalk(dialogue,
+            $"0x0084 object 0: Valerie's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})") is not { } closed) return false;
         var state = _states.GetOrCreateValue(modPlayer);
         if (!IsOnDeck(player) && (state.ArmedPlan is not null || (chart && ItemsOf(player).Items(DeepwaterLocker.ActiveRow).Count > 0)))
-            await OpenCurrentVoyage(player, $"NPCTalk {talk.Row}");
+            await OpenCurrentVoyage(player, $"NPCTalk {talk.Row}", closed.Current);
         else if (chart)
-            await modPlayer.Send(InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}, NPCTalk {talk.Row} {DeviceEvent1x1})");
+            await Send(player, InstanceWaypoints.OpenUi(ChartUi), $"0x007b open DeepwaterChartWindow (kind 0x{ChartUi:x2}, NPCTalk {talk.Row} {DeviceEvent1x1})", still: closed.Current);
         else
         {
             await DeepwaterPlanner.Send(player, DeepwaterPlanner.Current(player));
-            await modPlayer.Send(InstanceWaypoints.OpenUi(VoyageUi), $"0x007b open DeepwaterVoyageWindow (kind 0x{VoyageUi:x2}, NPCTalk {talk.Row} {DeviceEvent})");
+            await Send(player, InstanceWaypoints.OpenUi(VoyageUi), $"0x007b open DeepwaterVoyageWindow (kind 0x{VoyageUi:x2}, NPCTalk {talk.Row} {DeviceEvent})", still: closed.Current);
         }
         return false;
     }
@@ -379,11 +440,11 @@ public sealed partial class DeepwaterModule
     /// <summary>Opens <c>DeepwaterActiveVoyageWindow</c> (S→C 0x7b kind 0x72, CurrentVoyage). The client handler
     /// (0x140d8a8a0 → 0x141685030) requires a loaded multi-cell <c>DeepwaterPlugin</c> (<c>cell_count &gt; 1</c>) and
     /// crashes at 0x140d8a900 if sent on <c>DeepwaterHub</c>, so hub callers are ignored.</summary>
-    internal Task OpenCurrentVoyage(Player player, string reason) =>
+    internal Task OpenCurrentVoyage(Player player, string reason, Func<bool>? still = null) =>
         IsOnDeck(player)
             ? Task.CompletedTask
-            : PlayerOf(player).Send(InstanceWaypoints.OpenUi(CurrentVoyageUi),
-                $"0x007b open DeepwaterActiveVoyageWindow (kind 0x{CurrentVoyageUi:x2}, {reason})");
+            : Send(player, InstanceWaypoints.OpenUi(CurrentVoyageUi),
+                $"0x007b open DeepwaterActiveVoyageWindow (kind 0x{CurrentVoyageUi:x2}, {reason})", still: still);
     // ---- ruleset 172 ----
 
     /// <summary>C→S 0x2ca on DeepwaterHubRules; false for another ruleset's action.</summary>

@@ -44,6 +44,11 @@ public static partial class Game
     static readonly RuleTable<TotemState.Totem, TotemSkillSource> TotemSources = new();
     sealed record FormationTarget((int X, int Y) At);
     static readonly RuleTable<TotemState.Totem, FormationTarget> FormationTargets = new();
+    // A totem's shaped Vaal volley (ShapesVaalProxyVolley) was paid for at placement and is released once. That is kept
+    // here and not in NextCast, so the totem goes on ticking and following its owner. The released mark is on the
+    // totem. Due, when the latest cast releases, is this load's only: a reload drops that cast.
+    sealed class TotemVaalVolley { public long Due; }
+    static readonly RuleTable<TotemState.Totem, TotemVaalVolley> TotemVaalVolleys = new();
     public static bool SpellTotemEffect(Player player, int effect) => SpellTotemExecutorEffect(player, effect);
 
     const string BladeBlastDaggerDetonation = "BladeBlastAltY";
@@ -83,6 +88,20 @@ public static partial class Game
         caster.Remove(Stat.GainArcaneSurgeOnCritPctChance);
         // "Curse Enemies with <Hex> on Hit" is the owner's hits too.
         foreach (var (stat, _) in ItemCurseOnHitStats) caster.Remove(stat);
+        // Covered in Spiders is on the player, not on his totems.
+        foreach (uint name in CoveredInSpidersStats) caster.Remove(name);
+        return caster;
+    }
+
+    static readonly uint[] CoveredInSpidersStats =
+        [Stat.CoveredInSpidersDamagePlusPctFinal, Stat.CoveredInSpidersAttackAndCastSpeedPlusPctFinal];
+
+    /// <summary><see cref="TotemCasterStats"/> for a trap or mine, which keeps Covered in Spiders.</summary>
+    public static Dictionary<uint, int> PlacedCasterStats(IReadOnlyDictionary<uint, int> owner)
+    {
+        var caster = TotemCasterStats(owner);
+        foreach (uint name in CoveredInSpidersStats)
+            if (owner.TryGetValue(name, out int covered)) caster[name] = covered;
         return caster;
     }
 
@@ -116,7 +135,7 @@ public static partial class Game
         var gem = SupportedSkill(player, skill);
         if (SkillsFor(player).IsAttack(gem.Effect)) return TotemAttackSeconds(player, skill);
         if (SkillsFor(player).EffectId(gem.Effect) == WitheringStepEffect) return TickSeconds;
-        var owner = CharacterPlayerStats(player);
+        var owner = TotemCasterStats(CharacterPlayerStats(player));
         var stats = MergeSkillStats(owner, gem.Stats);
         int Get(uint key) => stats.GetValueOrDefault(key);
         // is_totem describes the placement skill. The proxy casts the underlying spell with its support penalty.
@@ -187,16 +206,19 @@ public static partial class Game
             payload[Stat.VirtualSelfTargetedSkillsTargetLocationInstead] = 1;
         if (TotemProxySpeed(player, gem.Effect, skill, null, 0) is int speed)
             payload[Stat.CastSpeedPlusPct] = speed;
-        if (SkillsFor(player).IsAttack(gem.Effect)) AddProxyAttackStats(player, payload, TotemAttackSeconds(player, skill));
+        if (SkillsFor(player).IsAttack(gem.Effect))
+            AddProxyAttackStats(player, payload, TotemCasterStats(CharacterPlayerStats(player)),
+                TotemAttackSeconds(player, skill));
         var proxy = SkillsFor(player).FindByRow(0x4000, gem.Effect, gem.Level, [.. payload.Select(p => (p.Key, p.Value))]);
         return proxy is null ? null : proxy with { Parent = (player.Id, skill) };
     }
 
     /// <summary>The owner's weapon on an attack another actor plays for him (a ballista totem, a Mirage Archer): its
     /// weapon stats, type and attack rate, so the client finds the weapon's attack animation at that speed.</summary>
-    static void AddProxyAttackStats(Player player, Dictionary<uint, int> payload, double attackSeconds)
+    static void AddProxyAttackStats(Player player, Dictionary<uint, int> payload, IReadOnlyDictionary<uint, int> caster,
+        double attackSeconds)
     {
-        foreach (var (key, value) in WeaponStats(player, WeaponFor(player), CharacterPlayerStats(player))) payload[key] = value;
+        foreach (var (key, value) in WeaponStats(player, WeaponFor(player), caster)) payload[key] = value;
         payload[Stat.MainHandAttackSpeedPlusPct] = (int)Math.Round(100 * (WeaponFor(player).AttackMs / (attackSeconds * 1000) - 1));
         payload[Stat.HundredTimesAttacksPerSecond] = (int)Math.Round(100 / attackSeconds);
         if (Stat.MainHandWeaponType is var weaponType)
@@ -500,6 +522,13 @@ public static partial class Game
                 }
                 if (CrabWalkTracks.TryGetValue(totem, out var idleTrack)) idleTrack.Following = false;
             }
+            // The paid volley is released, or its cast has not released yet: nothing more to cast.
+            if (totem.VolleyReleased
+                || TotemVaalVolleys.TryGetValue(totem, out var paid) && ProjectilesFor(player).Runtime.Now < paid.Due)
+            {
+                if (movement is not null) TryFollowOwnerCrabLocked(player, totem, movement, player.Walk.Position(now), now, bytes);
+                continue;
+            }
             // Focused Ballista: due, but no owner attack to spend, no attack. It spends one when due, found a target or not.
             if (!FocusedBallistaMayAttack(player, totem)) continue;
             using var distillerScope = TotemDistillers.TryGetValue(totem, out var distiller) ? new MasterDistillerScope(distiller) : null;
@@ -598,6 +627,13 @@ public static partial class Game
             }
             else if (effect is "ShockNova" or "ShockNovaRoyale")
                 range = Math.Min(range, SkillRadius(player, 26, SupportedSkill(player, totem.SkillId).Stats, spell: true, gem.Effect));
+            else if (effect == VaalPowerSiphonEffect)
+            {
+                // Its volley shoots only at enemies its projectiles reach: a farther target would be cast at for nothing.
+                var playerStats = CharacterPlayerStats(player);
+                range = Math.Min(range, ClientDrawnRange(key =>
+                    playerStats.GetValueOrDefault(key) + supported.Stats.GetValueOrDefault(key)));
+            }
             bool brandsurge = IsBrandsurge(player, gem.Effect);
             var surgeAim = brandsurge ? BrandsurgeTotemAim(player, totem.At, range, now) : null;
             if (brandsurge && surgeAim is null)
@@ -925,7 +961,7 @@ public static partial class Game
                         {
                             totem.Relocate(to);
                             if (totem.Movement is null)
-                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                                player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
                             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
                                 worldZ: InstanceProtocol.FollowTerrainZ), "Frostblink totem landing");
                         });
@@ -952,7 +988,7 @@ public static partial class Game
                         {
                             totem.Relocate(to);
                             if (totem.Movement is null)
-                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                                player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
                             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
                                 worldZ: InstanceProtocol.FollowTerrainZ), "Flame Dash totem landing");
                         }, totem: totem);
@@ -981,7 +1017,7 @@ public static partial class Game
                         {
                             totem.Relocate(to);
                             if (totem.Movement is null)
-                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                                player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
                             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
                                 worldZ: InstanceProtocol.FollowTerrainZ), "Lightning Warp totem landing");
                         },
@@ -1073,7 +1109,7 @@ public static partial class Game
                         {
                             totem.Relocate(to);
                             if (totem.Movement is null)
-                                player.SetObjectBlocker(totem.Id, to.X, to.Y, totem.BodySize, true);
+                                player.SetBlocker(totem.Id, to.X, to.Y, totem.BodySize);
                             session.World(totem.Id, InstanceProtocol.Teleport(totem.Id, to.X, to.Y,
                                 worldZ: InstanceProtocol.FollowTerrainZ), "Blink Arrow totem landing");
                         });
@@ -1290,7 +1326,7 @@ public static partial class Game
                 int radius = SkillRadius(player, SkillArea.BaseRadius(effect, spell.Stats.GetValueOrDefault), spell.Stats,
                     spell: true, gem.Effect, caster);
                 var centre = aim;
-                var conduitCast = ConsumesConduitShock(effect) ? HoldConduitShocks(player, centre, radius, seconds, Current) : null;
+                var conduitCast = ConsumesConduitShock(effect) ? HoldConduitShocks(player, centre, radius, seconds, Pending, totem: totem) : null;
                 session.Runtime.Schedule(Math.Max(session.Runtime.Now, ProjectileRuntime.Time(totem.NextCast)), () =>
                 {
                     using var held = conduitCast;
@@ -1481,11 +1517,11 @@ public static partial class Game
                 });
                 continue;
             }
+            bool VolleyCurrent() => castInterruption == totem.CastInterruption && ReferenceEquals(lifetime, CombatLifetime)
+                && SpellTotemCurrent(player, totem);
             if (totem.Ballista && IsBarrageGem(SkillsFor(player).EffectId(gem.Effect)))
             {
-                ScheduleBarrage(player, session, totem.SkillId, gem.Effect, now, seconds, sequence,
-                    () => castInterruption == totem.CastInterruption && ReferenceEquals(lifetime, CombatLifetime)
-                        && SpellTotemCurrent(player, totem),
+                ScheduleBarrage(player, session, totem.SkillId, gem.Effect, now, seconds, sequence, VolleyCurrent,
                     _ => ClientDrawnVolley(player, session, totem.SkillId, gem,
                         CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
                             CaptureSkillCriticalRoll(player, totem.SkillId), sequence, totem: totem), sequence, 0));
@@ -1493,9 +1529,14 @@ public static partial class Game
             }
             long releaseAt = ProjectileRuntime.Time(totem.NextCast);
             if (formation is not null) totem.NextCast = double.PositiveInfinity;
-            session.Schedule(releaseAt,
-                () => castInterruption == totem.CastInterruption && ReferenceEquals(lifetime, CombatLifetime)
-                    && SpellTotemCurrent(player, totem),
+            Action? released = formation is null ? null : () => totem.Until = Math.Min(totem.Until, AreaTime(player));
+            if (ShapesVaalProxyVolley(SkillsFor(player).EffectId(gem.Effect)))
+            {
+                TotemVaalVolleys.GetValue(totem, static _ => new()).Due = releaseAt;
+                // Not called for a cast that was stunned, found no target or had no projectile path: it is cast again.
+                released += () => totem.VolleyReleased = true;
+            }
+            session.Schedule(releaseAt, VolleyCurrent,
                 () =>
                 {
                     var use = CaptureGemProjectile(player, session, totem.SkillId, gem, ReleaseAim(),
@@ -1509,8 +1550,11 @@ public static partial class Game
                         session.World(totem.Id, InstanceProtocol.ChannelFinished(totem.Id, sequence));
                         use = use with { Payload = ScourgeWithStages((ProjectileOffense)use.Payload!, scourgeStages, scourgeStages) };
                     }
-                    return ClientDrawnVolley(player, session, totem.SkillId, gem, use, sequence, 0);
-                }, released: formation is null ? null : () => totem.Until = Math.Min(totem.Until, AreaTime(player)));
+                    return ShapeVaalProxyVolley(player, SkillsFor(player).EffectId(gem.Effect),
+                        ClientDrawnVolley(player, session, totem.SkillId, gem, use, sequence, 0), totem.At, () => seconds,
+                        // Current, not VolleyCurrent: the volley is released once, so a later stun keeps its arrows.
+                        Current);
+                }, released);
         }
     }
 }

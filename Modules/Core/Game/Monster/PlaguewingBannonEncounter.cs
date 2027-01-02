@@ -155,7 +155,7 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
             if (plaguewingId != 0 && area.Monsters.TryGetValue(plaguewingId, out var boss))
             {
                 ClearInvulnerableOnUnload(area, plaguewingId, boss, CannotBeDamagedBuff);
-                boss.WorldHidden = false;
+                Game.SetWorldHiddenField(boss, false);
             }
             foreach (var p in causticExposures.Keys.ToArray())
                 _ = Combat.ReleasePlayerDebuff(p, causticHolder);
@@ -336,7 +336,7 @@ internal sealed class PlaguewingBannonEncounter : IEncounter
             boss.Aggro = true;
             boss.EntranceGrace = false;
 
-            if (now < boss.BusyUntil || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
+            if (boss.Busy(now) || now < boss.FlinchUntil || Formulas.ActionFactor(boss, now) == 0) return;
 
             var aim = target.Walk.Position(now);
             double dist = Distance(pos, aim);

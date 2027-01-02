@@ -18,6 +18,30 @@ public static class LeechLimits
     static readonly string[] s_leechRatePermyriadPerMinuteInputs = ["base_rate", "increased"];
     static readonly string[] s_leechPoolWireValueInputs = ["maximum", "permyriad"];
 
+    readonly record struct PoolStats(string Pool, uint CannotLeech, uint BaseCannotLeech,
+        uint InstanceVirtual, uint RateVirtual, uint InstanceIncrease, uint BaseInstancePct,
+        uint BaseRatePct, uint RateIncrease, uint MaxAmountWire, uint MaxTotalRecoveryWire);
+
+    static readonly PoolStats[] Pools =
+    [
+        MakePool("life"),
+        MakePool("mana"),
+        MakePool("energy_shield"),
+    ];
+
+    static PoolStats MakePool(string pool) => new(
+        pool,
+        Stat.Of($"cannot_leech_{pool}"),
+        Stat.Of($"base_cannot_leech_{pool}"),
+        Stat.Of($"virtual_maximum_{pool}_leech_amount_per_leech_permyriad_max_{pool}"),
+        Stat.Of($"virtual_maximum_{pool}_leech_rate_permyriad_per_minute"),
+        Stat.Of($"maximum_{pool}_leech_amount_per_leech_+%"),
+        Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{pool}"),
+        Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"),
+        Stat.Of($"maximum_{pool}_leech_rate_+%"),
+        Stat.Of($"maximum_{pool}_leech_amount_per_leech"),
+        Stat.Of($"maximum_total_recovery_per_minute_from_{pool}_leech"));
+
     public sealed record Resource(string Pool, uint MaximumPool, bool CannotLeech, decimal InstancePermyriad,
         decimal RatePermyriadPerMinute)
     {
@@ -41,8 +65,20 @@ public static class LeechLimits
                         [MaximumPool, (double)RatePermyriadPerMinute]);
             }
         }
-        public uint InstanceStat => Stat.Of($"virtual_maximum_{Pool}_leech_amount_per_leech_permyriad_max_{Pool}");
-        public uint RateStat => Stat.Of($"virtual_maximum_{Pool}_leech_rate_permyriad_per_minute");
+        public uint InstanceStat => Pool switch
+        {
+            "life" => Pools[0].InstanceVirtual,
+            "mana" => Pools[1].InstanceVirtual,
+            "energy_shield" => Pools[2].InstanceVirtual,
+            _ => Stat.Of($"virtual_maximum_{Pool}_leech_amount_per_leech_permyriad_max_{Pool}"),
+        };
+        public uint RateStat => Pool switch
+        {
+            "life" => Pools[0].RateVirtual,
+            "mana" => Pools[1].RateVirtual,
+            "energy_shield" => Pools[2].RateVirtual,
+            _ => Stat.Of($"virtual_maximum_{Pool}_leech_rate_permyriad_per_minute"),
+        };
     }
 
     public sealed record Snapshot(bool CannotLeech, IReadOnlyList<Resource> Resources);
@@ -63,14 +99,16 @@ public static class LeechLimits
     {
         var limits = Resolve(get, maximumLife, maximumMana, maximumEnergyShield,
             onLowLife: onLowLife, reservedLife: reservedLife);
-        var rows = new List<(uint Stat, int Value)> { (Stat.CannotLeech, limits.CannotLeech ? 1 : 0) };
-        foreach (var resource in limits.Resources)
+        var rows = new List<(uint Stat, int Value)>(16) { (Stat.CannotLeech, limits.CannotLeech ? 1 : 0) };
+        for (int i = 0; i < limits.Resources.Count; i++)
         {
-            rows.Add((Stat.Of($"cannot_leech_{resource.Pool}"), resource.CannotLeech ? 1 : 0));
-            rows.Add((resource.InstanceStat, Whole(resource.InstancePermyriad)));
-            rows.Add((resource.RateStat, Whole(resource.RatePermyriadPerMinute)));
-            rows.Add((Stat.Of($"maximum_{resource.Pool}_leech_amount_per_leech"), OfPool(resource.MaximumPool, resource.InstancePermyriad)));
-            rows.Add((Stat.Of($"maximum_total_recovery_per_minute_from_{resource.Pool}_leech"), OfPool(resource.MaximumPool, resource.RatePermyriadPerMinute)));
+            var resource = limits.Resources[i];
+            var meta = Pools[i];
+            rows.Add((meta.CannotLeech, resource.CannotLeech ? 1 : 0));
+            rows.Add((meta.InstanceVirtual, Whole(resource.InstancePermyriad)));
+            rows.Add((meta.RateVirtual, Whole(resource.RatePermyriadPerMinute)));
+            rows.Add((meta.MaxAmountWire, OfPool(resource.MaximumPool, resource.InstancePermyriad)));
+            rows.Add((meta.MaxTotalRecoveryWire, OfPool(resource.MaximumPool, resource.RatePermyriadPerMinute)));
         }
         return rows;
     }
@@ -91,17 +129,18 @@ public static class LeechLimits
         decimal instanceDefault = Default("leech_instance_maximum_%", BaseInstancePercent);
         decimal rateDefault = Default("leech_rate_maximum_%_per_minute", BaseLifeManaRatePercentPerMinute);
         decimal shieldRateDefault = Default("energy_shield_leech_rate_maximum_%_per_minute", BaseEnergyShieldRatePercentPerMinute);
-        var resources = new List<Resource>();
-        foreach (var (pool, maximum) in new[] { ("life", maximumLife), ("mana", maximumMana), ("energy_shield", maximumEnergyShield) })
+        decimal sharedRateInc = Input(Stat.MaximumLeechRatePlusPct) + Input(Stat.MapPlayerMaximumLeechRatePlusPct);
+        var resources = new List<Resource>(3);
+        for (int i = 0; i < 3; i++)
         {
-            bool blocked = ReplacedFlag(Stat.Of($"cannot_leech_{pool}"), all || Flag(Stat.Of($"base_cannot_leech_{pool}"))
-                || Flag(Stat.Of($"cannot_leech_{pool}")) || pool != "energy_shield" && lowLifeLifeMana
-                || pool == "mana" && Flag(Stat.CannotLeechOrRegenerateMana));
-            string maximumName = pool == "energy_shield" ? "energy_shield" : pool;
-            uint instanceVirtual = Stat.Of($"virtual_maximum_{pool}_leech_amount_per_leech_permyriad_max_{maximumName}");
-            uint rateVirtual = Stat.Of($"virtual_maximum_{pool}_leech_rate_permyriad_per_minute");
-            decimal instanceIncrease = Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_+%"));
-            if (pool == "life" && reservedLife > 0 && maximumLife > 0)
+            var meta = Pools[i];
+            uint maximum = i == 0 ? maximumLife : i == 1 ? maximumMana : maximumEnergyShield;
+            bool isLife = i == 0, isMana = i == 1, isEs = i == 2;
+            bool blocked = ReplacedFlag(meta.CannotLeech, all || Flag(meta.BaseCannotLeech)
+                || Flag(meta.CannotLeech) || !isEs && lowLifeLifeMana
+                || isMana && Flag(Stat.CannotLeechOrRegenerateMana));
+            decimal instanceIncrease = Input(meta.InstanceIncrease);
+            if (isLife && reservedLife > 0 && maximumLife > 0)
             {
                 decimal per5Pct = Input(Stat.MaximumLifeLeechAmountPerLeechPlusPctPer5PctLifeReserved);
                 decimal reservedInc = (20L * reservedLife / maximumLife) * per5Pct;
@@ -110,32 +149,29 @@ public static class LeechLimits
                         [reservedLife, maximumLife, per5Pct]);
                 instanceIncrease += reservedInc;
             }
-            decimal baseInstancePct = Input(Stat.Of($"maximum_{pool}_leech_amount_per_leech_%_max_{maximumName}"),
-                instanceDefault);
+            decimal baseInstancePct = Input(meta.BaseInstancePct, instanceDefault);
             decimal instance = Math.Max(0, baseInstancePct) * Math.Max(0, 100 + instanceIncrease);
             if (hasOverrides)
                 instance = Quantities.Of("leech_instance_permyriad", instance, s_leechInstancePermyriadInputs,
                     [baseInstancePct, instanceIncrease]);
-            decimal baseRatePct = Input(Stat.Of($"maximum_{pool}_leech_rate_%_per_minute"),
-                pool == "energy_shield" ? shieldRateDefault : rateDefault);
-            decimal rateIncrease = Input(Stat.Of($"maximum_{pool}_leech_rate_+%")) + Input(Stat.MaximumLeechRatePlusPct)
-                + Input(Stat.MapPlayerMaximumLeechRatePlusPct)
+            decimal baseRatePct = Input(meta.BaseRatePct, isEs ? shieldRateDefault : rateDefault);
+            decimal rateIncrease = Input(meta.RateIncrease) + sharedRateInc
                 // The Elder ring's "#% increased Maximum total Life Recovery per second from Leech" is a twelfth.
-                + (pool == "life" ? decimal.Truncate(Input(Stat.MaximumLifeLeechRatePlus1PctPer12StatValue) / 12) : 0);
+                + (isLife ? decimal.Truncate(Input(Stat.MaximumLifeLeechRatePlus1PctPer12StatValue) / 12) : 0);
             decimal rate = Math.Max(0, baseRatePct) * Math.Max(0, 100 + rateIncrease);
             if (hasOverrides)
                 rate = Quantities.Of("leech_rate_permyriad_per_minute", rate, s_leechRatePermyriadPerMinuteInputs,
                     [baseRatePct, rateIncrease]);
-            if (pool == "energy_shield" && Flag(Stat.MaximumEnergyShieldLeechAmountPerLeechIsDoubled)) instance *= 2;
-            if (pool == "life" && Flag(Stat.MaximumLifeLeechRatePctPerMinuteIsDoubled)) rate *= 2;
-            if (pool == "life" && Flag(Stat.KeystoneEternalYouth)) rate *= .5m;
-            if (pool == "life" && Flag(Stat.IsRemoraLinkTarget))
+            if (isEs && Flag(Stat.MaximumEnergyShieldLeechAmountPerLeechIsDoubled)) instance *= 2;
+            if (isLife && Flag(Stat.MaximumLifeLeechRatePctPerMinuteIsDoubled)) rate *= 2;
+            if (isLife && Flag(Stat.KeystoneEternalYouth)) rate *= .5m;
+            if (isLife && Flag(Stat.IsRemoraLinkTarget))
                 rate = Input(Stat.OverrideMaximumLifeLeechRatePermyriadPerMinuteFromRemoraLink);
-            if (pool == "energy_shield" && Flag(Stat.KeystoneGhostReaver)) rate *= 2;
-            instance = Math.Max(0, replacement?.Invoke(instanceVirtual) ?? instance);
-            rate = Math.Max(0, replacement?.Invoke(rateVirtual) ?? rate);
+            if (isEs && Flag(Stat.KeystoneGhostReaver)) rate *= 2;
+            instance = Math.Max(0, replacement?.Invoke(meta.InstanceVirtual) ?? instance);
+            rate = Math.Max(0, replacement?.Invoke(meta.RateVirtual) ?? rate);
             if (blocked) (instance, rate) = (0, 0);
-            resources.Add(new(pool, maximum, blocked, instance, rate));
+            resources.Add(new(meta.Pool, maximum, blocked, instance, rate));
         }
         return new(all, resources);
     }

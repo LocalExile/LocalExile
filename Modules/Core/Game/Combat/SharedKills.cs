@@ -41,11 +41,12 @@ public static partial class Game
     public static void ShareKill(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient = null) =>
         ShareKillCore(host, id, m, variety, at, shares, now, gravebindRecipient,
-            host.Instance.World.MonsterOrigins.ContainsKey(id));
+            host.Instance.World.MonsterOrigins.ContainsKey(id),
+            DescribeMonster(m, at, GameEvents.TakeKillRecipients(host, m)));
 
     static void ShareKillCore(Player host, uint id, SpawnedMonster m, MonsterCatalog.Variety variety,
         (int X, int Y) at, IReadOnlyList<PartyExperienceShare> shares, double now, Player? gravebindRecipient,
-        bool sharedWorldMonster)
+        bool sharedWorldMonster, MonsterInfo monster)
     {
         var instance = host.Instance;
         // ShatterCorpseLocked removes the monster from MonsterOrigins before ShareKill runs; callers that may shatter
@@ -72,11 +73,11 @@ public static partial class Game
                 return Task.CompletedTask;
             });
         }
-        var monster = ModMonster(m, at);
         if (gravebindRecipient is { } recipient && ClaimGravebindPartyKill(m))
         {
             int epoch = recipient.ProjectileEpoch;
-            recipient.KillShares.Enqueue(_ => ApplyGravebindPartyKill(recipient, host, id, m, variety, at, epoch));
+            recipient.KillShares.Enqueue(_ =>
+                ApplyGravebindPartyKill(recipient, host, id, m, variety, at, epoch, monster));
         }
         foreach (var share in shares)
         {
@@ -96,9 +97,11 @@ public static partial class Game
                         if (xp > 0) await GainExperience(other, xp, $"party kill: {m.Rarity} {m.Label} (by {CharacterName(host)})");
                     }
                     // Retail party parity: every living party member within kill range receives kill flask charges.
-                    if (MonsterGrantsKillFlaskCharges(m))
+                    int speciesFlaskPct = SpeciesFlaskChargesPct(other, m);
+                    if (MonsterGrantsKillFlaskCharges(m, speciesFlaskPct))
                         await GainKillCharges(other, m.Rarity, $"party kill: {m.Rarity} {m.Label}",
-                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m));
+                            BleedingKillFlaskChargesPct(other, inflictedBleed), MarkedKillFlaskGain(other, m),
+                            speciesFlaskPct);
                     if (!other.Closed && !other.LeavingArea && other.PlayerLife > 0
                         && QuestsOf(other).LevelAfterKill(other.Layout.Id, variety.Id) is int level and > 1
                         && level <= CharacterStats.LevelStarts.Count)
@@ -129,7 +132,7 @@ public static partial class Game
     }
 
     static async Task ApplyGravebindPartyKill(Player recipient, Player source, uint id, SpawnedMonster monster,
-        MonsterCatalog.Variety variety, (int X, int Y) position, int epoch)
+        MonsterCatalog.Variety variety, (int X, int Y) position, int epoch, MonsterInfo death)
     {
         int? deathEpoch;
         bool onslaught, wardBreak, corpseConsumed;
@@ -164,21 +167,46 @@ public static partial class Game
         if (MapDeathMarkDuration(recipient, monster) is > 0 and var markMs)
             await ApplyMapDeathMarkOnKill(recipient, markMs);
         if (monster.TauntedAtDeath) RecordTauntedKillLocked(recipient, now);
-        await GameEvents.RunMonsterKilled(new(recipient, ModMonster(monster, position)));
+        await GameEvents.RunMonsterKilled(new(recipient, death) { Producer = source });
         if (onslaught) await SendKillOnslaught(recipient);
         if (wardBreak) await SendWardBreak(recipient);
         await ApplyJewelRound5PunishmentOnKillLocked(recipient, CharacterPlayerStats(recipient), now);
-        if (deathEpoch is int died) await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died);
+        if (deathEpoch is int died)
+            await PlayerDiedAtEpoch(recipient, "death from life lost on kill", died, cause: DeathCause.LifeLostOnKill);
         if (corpseConsumed)
             await SendWorldRemoval(recipient, id, $"0x02bd corpse 0x{id:x} ({monster.Label}) consumed on kill");
         await ExplodeOnKill(recipient, id, monster, position);
-        await GameEvents.RunKill(new(recipient, monster, variety.Id, position) { CreditedByGravebind = true });
+        await GameEvents.RunKill(new(recipient, monster, variety.Id, position)
+        {
+            CreditedByGravebind = true, Producer = source, RecipientsAtDeath = death.RecipientsAtDeath,
+        });
+    }
+
+    // A point earned exactly at a boundary belongs to the interval that just ended.
+    // Sample before cleanup discards Withered history or a later tick changes the spread.
+    static void CommitDotDeathLocked(GameArea area, uint id, SpawnedMonster monster, double damageEnd,
+        DegenLootSource? expiring = null)
+    {
+        double sample = Math.BitDecrement(damageEnd);
+        monster.Poisons.RememberDotDeath(damageEnd);
+        monster.BleedSourcesAtDeath = monster.Bleeds.InflictersAt(sample);
+        CaptureLootAilmentsAtDeath(monster, sample);
+        monster.WitherStacksAtDeath = ReadWithered(monster, sample).Count;
+        RecordDegenLoot(area, monster, sample, expiring);
+        monster.Contagion.Clear(damageEnd);
+        if (monster.Contagion.HasPendingSpread) monster.EssenceDrain.Clear(damageEnd);
+        monster.Dead = true;
+        CleanupDeadMonsterLocked(area, id, monster, reapDamageEnd: damageEnd);
     }
 
     // A hit has an exact killing skill. On a degeneration death, the oldest active effect supplies the loot modifiers.
     static void RecordDegenLoot(GameArea area, SpawnedMonster monster, double at, DegenLootSource? expiring = null)
     {
+        // The ordinary death snapshot uses the payment frame. A delayed kill can
+        // precede either edge of Shock, including one already removed from presentation.
+        monster.ShockedAtDeath = monster.Ailments.ShockedAtDeath(at);
         var loot = DegenLootSource.Earliest(expiring, monster.Ignites.EarliestLootAt(at));
+        loot = DegenLootSource.Earliest(loot, monster.HeraldBurns.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Bleeds.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Poisons.EarliestLootAt(at));
         loot = DegenLootSource.Earliest(loot, monster.Decay.EarliestLootAt(at));
@@ -201,7 +229,7 @@ public static partial class Game
         life == 0 && !(m.Variety is { } variety && Monsters.DegenDeathClipDiffers(variety.Id))
             ? InstanceProtocol.DeathKindDegen : InstanceProtocol.DeathKindNormal;
 
-    // An ignite, bleed or poison killed the monster on the runner's tick: the kill is the one's whose hit landed last,
+    // An unsourced ignite, bleed or poison killed the monster on the runner's tick: the kill is the one's whose hit landed last,
     // on their own connection (their client gets the corpse, their kill effects and rewards; the others their shares).
     public static async Task DotKilled(Player player, uint id,
         SpawnedMonster m)
@@ -212,6 +240,29 @@ public static partial class Game
             return;
         }
         await MonsterKilled(player, id, m, byHit: false);
+    }
+
+    // Finish on the area's frame. A departing source may never drain its personal KillShares.
+    // Use the same scoped view as other cross-player kills, without privatizing the area's drops.
+    static async Task FinishIgniteKill(Player runner, InstanceState? instance, Player? owner, uint id, SpawnedMonster m)
+    {
+        if (instance is not null)
+        {
+            if (owner is not null && IsStillIn(owner, instance))
+            {
+                UseOwnView(owner, instance);
+            }
+            else
+            {
+                owner = null;
+                if (!StayInArea(ref runner, instance)) return;
+            }
+        }
+        else if (runner.Instance is not null || runner.Closed || runner.LeavingArea) return;
+
+        // The death record may have awaited the send gate. Restore the source captured under mutation.
+        m.LastHitBy = owner;
+        await MonsterKilled(owner ?? runner, id, m, byMinion: owner is null, byHit: false);
     }
 
     static Player? OtherDotKillOwner(Player player, SpawnedMonster monster) =>
@@ -235,6 +286,8 @@ public static partial class Game
     // This player's frame: the shares of the host's kills.
     public static async Task ApplyKillShares(Player player)
     {
+        // A party soul is already in this player's budget. The revision coalesces pack kills and survives reload.
+        if (VaalSoulsUnpresented(player)) await SendVaalSouls(player);
         while (player.KillShares.TryDequeue(out var share)) await share(player);
     }
 }

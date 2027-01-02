@@ -154,7 +154,7 @@ public static partial class Game
         double lifetime = SkillDurationModifiers.Seconds(Get(Stat.BaseSkillEffectDuration), stat => source.Effects[stat], Get);
         if (limit <= 0 || lifetime <= 0) return;
         double now = AreaTime(player);
-        var sentinels = area.Monsters.Concat(area.DormantMonsters)
+        var sentinels = area.Monsters.Concat(area.DormantRoster)
             .Where(pair => pair.Value.SummonerId == id && pair.Value.Variety?.Row == PuritySentinelVariety
                 && !pair.Value.Dead && pair.Value.Life > 0 && pair.Value.ExpiresAt > now)
             .OrderBy(pair => pair.Value.ExpiresAt).ThenBy(pair => pair.Key).ToArray();

@@ -12,6 +12,24 @@ public sealed class AtlasModule : IModule
 {
     /// <summary>Maximum passive points from normal map bonus objectives (100), Nightmare/T17 maps (5), and total retail 3.29 cap.</summary>
     internal const int MapCompletionPoints = 100;
+
+    internal static IReadOnlyList<Player>? BossRecipientsAtDeath(Player player, string variety)
+    {
+        if (!EldritchInfluence.IsPrimordialBoss(variety)
+            && !AtlasFeature.IsPinnacleOrAtziriBoss(player.Layout.Id, variety)) return null;
+        var peers = new List<Player>();
+        bool sawPlayer = false;
+        foreach (var peer in player.Instance?.PlayersSnapshot ?? [])
+        {
+            if (ReferenceEquals(peer, player)) sawPlayer = true;
+            if (peer.HasClient && peer.Connection.PlayerSent
+                && AtlasFeature.EligibleForBossProgress(peer, player))
+                peers.Add(peer);
+        }
+        if (!sawPlayer && AtlasFeature.EligibleForBossProgress(player, player))
+            peers.Insert(0, player);
+        return peers;
+    }
     internal const int NightmareMapPoints = 5;
 
     /// <summary>Computes the character's earned Atlas Passive Skill Points from all 3.29 sources:
@@ -30,7 +48,7 @@ public sealed class AtlasModule : IModule
             if (!bonus.Contains(node.Id)) continue;
             if (node.IsNightmareMap) nightmare++;
             else if (node.IsUniqueMap) unique++;
-            else if (node.IsNormalMap && !node.RequiresSpecificItem) normal++;
+            else if (node.HasBonusObjective) normal++;
         }
         int mapPoints = AtlasPointRules.Points(AtlasPointRules.Source.NormalMaps, Math.Min(MapCompletionPoints, normal))
             + AtlasPointRules.Points(AtlasPointRules.Source.UniqueMaps, Math.Min(AtlasFeature.UniqueMapPointsCap, unique))
@@ -78,12 +96,22 @@ public sealed class AtlasModule : IModule
         return peers.Contains(player) ? peers : [player, .. peers];
     }
 
+    // Deferred kills can run outside the frame. Both active and dormant roster reads can rebuild indexes.
+    internal static Task<bool> CheckBossRoster(Player player, Func<GameArea, bool> check)
+    {
+        var area = player.Area;
+        if (area.Owned || (!area.Driven && !player.Frames.Running)) return Task.FromResult(check(area));
+        return player.Frames.Run(() => Task.FromResult(area.Owned && ReferenceEquals(player.Area, area)
+            && check(area)));
+    }
+
     static async Task CompleteMapOnBossKill(Player player, MonsterInfo monster)
     {
         // A Valdo Map completes Valdo's Oubliette when it is cleared (ValdoMaps), never its layout's own node.
         if (ValdoMaps.InValdoMap(player)) return;
         if (AtlasProgress.OfArea(PlayerOf(player).AreaId) is not { } node
-            || !AtlasProgress.CompletesMap(node, monster, player.Area)) return;
+            || !AtlasProgress.CompletesMap(node, monster)
+            || !await CheckBossRoster(player, area => AtlasProgress.CompletesMap(node, monster, area))) return;
         await AtlasFeature.DropHigherTierMapOnCompletion(player, monster, node);
         await AtlasFeature.DropScryingOrbOnCompletion(player, monster, node);
         await CompleteMapObjective(player, node, monster.Name, monster);
@@ -116,6 +144,9 @@ public sealed class AtlasModule : IModule
                     && completedRun.Mods.Get(Stat.MapZanaInfluence) == 1
                     && completedRun.Mods.Get(Stat.AstrolabeEnabledMap) == 1)
                     await global::Game.AwardAchievementItem(peer, "DeepwaterCrossContamination1_3");
+                // A saved completion can also unlock its recipe on the next login.
+                if (AtlasFeature.UnleashedRequirement(player.Layout.Id) != 0
+                    && !AtlasFeature.EligibleForBossProgress(peer, player)) continue;
                 bool again = AtlasProgress.Completed(data).Contains(node.Id);
                 bool completed = AtlasProgress.Complete(data, [node]);
                 bool meetsBonus = mapRun is { Atlas: true } run && AtlasProgress.MeetsBonusObjective(run, node);
@@ -131,10 +162,12 @@ public sealed class AtlasModule : IModule
                 {
                     if (completed || witnessed)
                     {
+                        bool pastMasks = AtlasProgress.IsPastMasks(node);
+                        if (pastMasks) await AtlasFeature.Refresh(peer, excludeReplay: node.Id);
                         await Send(peer, AtlasProgress.NodeMessage(node, bonus: completed ? bonus : alreadyBonus,
                             witnessed: witnessed, tangleCount: tangle, cleansingCount: cleansing),
                             $"0x01a4 Atlas map {(completed ? "completed" : "witnessed")}: {node.Name} ({node.Id}) by {description}{(witnessed ? " [Maven witnessed]" : "")}");
-                        await AtlasFeature.Refresh(peer);
+                        if (!pastMasks) await AtlasFeature.Refresh(peer);
                         if (completed) await modPeer.Tell($"Atlas: {node.Name} completed.");
                     }
                     // A map completed before: the client announces any 0x1a4 after the area entry as "{0} (Complete)"
@@ -142,7 +175,7 @@ public sealed class AtlasModule : IModule
                     // corner shows every run's completion; the node is already in both sets.
                     else
                     {
-                        if (again)
+                        if (again && !(bonus && AtlasProgress.IsPastMasks(node)))
                             await Send(peer, AtlasProgress.NodeMessage(node, bonus: alreadyBonus, witnessed: false,
                                 tangleCount: tangle, cleansingCount: cleansing),
                                 $"0x01a4 Atlas map completed again: {node.Name} ({node.Id}) by {description}");
@@ -183,18 +216,37 @@ public sealed class AtlasModule : IModule
         AstrolabesAndVaults.LoadData();
         AtlasAnomalies.LoadData();
         ValdoMaps.LoadData();
-        VoidbornReliquary.LoadData();
+        ReliquaryVaults.LoadData();
     }
 
-    /// <summary>Empties the per-instance tables of the Valdo Maps and the Voidborn Reliquary when this module unloads, so
-    /// a hot reload of the Atlas module does not keep the old load's state (and assembly) alive.</summary>
+    /// <summary>Empties the per-instance tables of the Valdo Maps when this module unloads, so a hot reload of
+    /// the Atlas module does not keep the old load's state (and assembly) alive.</summary>
     sealed class FoilRewardTables : IDisposable
     {
         public void Dispose()
         {
             EldritchInfluence.PersistAllActive();
+            MavenWitnessing.ClearTables();
             ValdoMaps.ClearTables();
-            VoidbornReliquary.ClearTables();
+        }
+    }
+
+    // Game can outlive Atlas. Give each load distinct delegates so an old cleanup cannot detach a replacement.
+    sealed class PlayerRestoreScope : IDisposable
+    {
+        readonly Func<Player, Task> requirements = new(AtlasFeature.RestoreSavedProgress);
+        readonly Func<Player, IEnumerable<(string Log, byte[] Message)>> messages = new(AtlasFeature.Restore);
+
+        public PlayerRestoreScope()
+        {
+            RestoreAtlasRequirements = requirements;
+            ExtraPlayerMessages = messages;
+        }
+
+        public void Dispose()
+        {
+            Interlocked.CompareExchange(ref RestoreAtlasRequirements, null, requirements);
+            Interlocked.CompareExchange(ref ExtraPlayerMessages, null, messages);
         }
     }
 
@@ -225,12 +277,16 @@ public sealed class AtlasModule : IModule
         ValdoMaps.Register(module.Manifest.Id);
         NightmareMaps.Register(module.Manifest.Id);
         module.Lifetime.Own(new FoilRewardTables());
-        VoidbornReliquary.Register(module.Manifest.Id);
-        ExtraPlayerMessages = player => AtlasFeature.Restore(player);
+        ReliquaryVaults.Register(module.Manifest.Id);
+        module.Lifetime.Own(new PlayerRestoreScope());
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyScry);
         GameEvents.MapOpening.Add(module.Manifest.Id, AtlasProgress.ApplyCompletionQuantity);
         GameEvents.MapOpening.Add(module.Manifest.Id, VoidstoneRewards.DeviceOpening);
-        GameEvents.MapOpening.Add(module.Manifest.Id, request => request.OnActivated.Add(MavenWitnessing.ConsumeFearedWitnesses));
+        MavenWitnessing.RegisterInvitationSlots(module.Manifest.Id);
+        GameEvents.MapOpening.Add(module.Manifest.Id, MavenWitnessing.PlanInvitation);
+        GameEvents.MapOpening.Add(module.Manifest.Id,
+            request => request.OnActivated.Add(MavenWitnessing.ConsumeInvitationWitnesses));
+        GameEvents.PlayerDied.Add(module.Manifest.Id, (player, _) => MavenWitnessing.OnPlayerDied(player));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, VoidstoneRewards.TempleCreated);
         GameEvents.Drops.Add(module.Manifest.Id, VoidstoneRewards.Equipment);
         // After VoidstoneRewards: the Orb of Intention's extra strands go on its strand drops too.
@@ -248,6 +304,7 @@ public sealed class AtlasModule : IModule
         GameEvents.PlayerEntered.Add(module.Manifest.Id, OriginatorPetals.OnEntered);
         GameEvents.PlayerLeaving.Add(module.Manifest.Id, OriginatorPetals.OnLeaving);
         GameEvents.PlayerDeath.Add(module.Manifest.Id, OriginatorPetals.OnDeath);
+        module.Lifetime.Own(OriginatorPetals.CleanupOnUnload());
         GameHooks.MapAtlas.Add(module.Manifest.Id, (_, map, _, stats) =>
             AtlasFeature.FilterArenaEncounters(map.Area.Id, stats));
         GameEvents.AreaPopulated.Add(module.Manifest.Id, EldritchInfluence.OnAreaPopulated);
@@ -258,7 +315,8 @@ public sealed class AtlasModule : IModule
             row == PlayerInventories.AtlasUpgrades
                 ? MapBossFights.VoidstoneItems(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player))
                 : null);
-        GameEvents.EnterMessages.Add(module.Manifest.Id, player => AtlasFeature.PrimordialEnterMessages(player));
+        GameEvents.BeforeEnterMessages.Add(
+            module.Manifest.Id, player => AtlasFeature.PrimordialBeforeEnterMessages(player));
         GameEvents.AreaRuleset.Add(module.Manifest.Id, AtlasFeature.PrimordialAreaRuleset);
         GameEvents.AreaRuleset.Add(module.Manifest.Id, MavenWitnessing.AreaRulesetFor);
         GameEvents.AreaQuestFlags.Add(module.Manifest.Id, MavenWitnessing.TransientAreaFlags);
@@ -301,11 +359,13 @@ public sealed class AtlasModule : IModule
             int n = await AtlasFeature.EnsureUnlocked(player);
             await PlayerOf(player).Tell(n == 0 ? "Atlas: beacons and invitations already unlocked." : $"Atlas: granted {n} beacon/invitation flag(s).");
         });
+        GameEvents.KillRecipients.Add(module.Manifest.Id, BossRecipientsAtDeath);
         GameEvents.MonsterKilled.Add(module.Manifest.Id, async kill =>
         {
             await EldritchAltars.OnMonsterKilled(kill.Player, kill.Monster);
             await CompleteMapOnBossKill(kill.Player, kill.Monster);
-            await AtlasFeature.RecordPinnacleBossFlags(kill.Player, kill.Monster, InstanceClients(kill.Player));
+            await AtlasFeature.RecordPinnacleBossFlags(kill.Player, kill.Monster,
+                kill.Monster.RecipientsAtDeath ?? InstanceClients(kill.Player));
             await EnvoyEncounters.OnBossKilled(kill.Player, kill.Monster);
             await MavenWitnessing.OnMonsterKilled(kill.Player, kill.Monster);
         });
@@ -321,26 +381,31 @@ public sealed class AtlasModule : IModule
         {
             if (kill.PlayerKill) return;
             var monster = global::Game.ModMonster(kill.Monster, kill.At);
-            bool eldritchOrBoss = EldritchInfluence.ContextOf(kill.Player) is { } eCtx
-                && EldritchInfluence.IsEldritchMonster(eCtx, monster.ObjectId, kill.VarietyId)
-                || kill.VarietyId is EldritchInfluence.InfiniteHungerVariety
-                    or EldritchInfluence.BlackStarVariety
-                    or EldritchInfluence.EaterOfWorldsVariety
-                    or EldritchInfluence.SearingExarchVariety;
-            if (eldritchOrBoss)
+            if (EldritchInfluence.IsPrimordialBoss(kill.VarietyId))
+            {
+                var peers = kill.RecipientsAtDeath ?? BossRecipientsAtDeath(kill.Player, kill.VarietyId)!;
+                kill.Later(() => EldritchAltars.ProcessMonsterKill(kill.Player, monster, peers));
+            }
+            else if (EldritchInfluence.ContextOf(kill.Player) is { } eCtx
+                && EldritchInfluence.IsEldritchMonster(eCtx, monster.ObjectId, kill.VarietyId))
                 kill.Later(() => EldritchAltars.OnMonsterKilled(kill.Player, monster));
             if (AtlasProgress.OfArea(kill.Player.Layout.Id) is { } node
-                && node.FinalBosses.Contains(kill.VarietyId)
-                && AtlasProgress.CompletesMap(node, monster, kill.Player.Area))
+                && node.FinalBosses.Contains(kill.VarietyId))
             {
                 kill.Later(() => CompleteMapOnBossKill(kill.Player, monster));
             }
             if (AtlasFeature.IsPinnacleOrAtziriBoss(kill.Player.Layout.Id, kill.VarietyId))
-                kill.Later(() => AtlasFeature.RecordPinnacleBossFlags(kill.Player, monster, InstanceClients(kill.Player)));
+            {
+                var peers = kill.RecipientsAtDeath
+                    ?? BossRecipientsAtDeath(kill.Player, kill.VarietyId)
+                    ?? InstanceClients(kill.Player);
+                kill.Later(() => AtlasFeature.RecordPinnacleBossFlags(kill.Player, monster, peers));
+            }
             if (EnvoyEncounters.PostBossEnvoyForKill(kill.Player.Layout.Id, kill.VarietyId) is not null)
                 kill.Later(() => EnvoyEncounters.OnBossKilled(kill.Player, monster));
             if (kill.Player.Layout.Id is MavenWitnessing.MavenHubAreaId or MavenWitnessing.MavenBossAreaId
-                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash))
+                || MavenWitnessing.IsVoidWitnessArea(kill.Player.Layout.Hash)
+                || MavenWitnessing.WatchesConqueror(kill.Player, kill.VarietyId))
                 kill.Later(() => MavenWitnessing.OnMonsterKilled(kill.Player, monster));
         });
         GameEvents.Command(module.Manifest.Id, "atlas_complete", "/atlas_complete <map name or AtlasNode id | all> (dev: mark Atlas maps completed, saved)",
@@ -511,7 +576,12 @@ public static class AtlasFeature
     // Only passive bonuses are present here. Invitation modifiers and scripted rewards are applied separately.
     internal static void FilterArenaEncounters(string areaId, Dictionary<uint, int> atlas)
     {
-        if (!IsBossDestination(areaId)) return;
+        // Reliquaries have a relic chest and no monster packs to guard an additional strongbox.
+        if (!IsBossDestination(areaId))
+        {
+            if (ReliquaryVaults.IsVault(areaId)) atlas.Remove(Stat.MapNumExtraStrongboxes);
+            return;
+        }
         atlas.Remove(Stat.MapNumExtraStrongboxes);
         atlas.Remove(Stat.MapSpawnExtraTormentSpirits);
     }
@@ -532,7 +602,8 @@ public static class AtlasFeature
         "KiracOnTheMapDeviceSeen", "KiracOnTangleLureSeen", "KiracOnCleansingFireLureSeen",
         "KiracOnCleansingFireKey1Seen", "KiracOnCleansingFireKey2Seen",
         "KiracOnTangleKey1Seen", "KiracOnTangleKey2Seen",
-        "ShaperDefeated", "ElderDefeated", "SirusDefeated",
+        // ShaperDefeated disambiguates the shared Shaper/Uber Elder node on old saves.
+        "ElderDefeated", "SirusDefeated",
     ];
 
     /// <summary>Map-device beacons and Maven invitation gates (Player +0x1d0, bit = id − 1). Applied onto
@@ -553,26 +624,32 @@ public static class AtlasFeature
 
     internal static readonly int[] DeviceSlotLeagueFlags = [6, 7];
 
-    /// <summary>Previously granted in error: they skip Maven/Kirac phases or toast on every area.</summary>
-    internal static readonly int[] StripLeagueFlags = [885, 374, 212, 328, 317, 318, 347, 319];
+    // Keep earned boss recipe requirements when the development beacon command runs.
+    internal static readonly int[] StripLeagueFlags = [374, 317];
 
     internal static async Task<bool?> KiracStarterConversation(Player player, uint id, SpawnedNpc npc)
     {
         const int tookStarterMap = 216, enteredMap = 1037;
         const int introductionOption = 3;
         var flags = player.Character.LeagueQuestFlags;
+        bool alreadyDone;
+        lock (flags) alreadyDone = flags.Contains(tookStarterMap) || flags.Contains(enteredMap);
         if (player.Layout.Id != "2_11_endgame_town" || npc.Npc.Id != "Metadata/NPC/Epilogue/Kirac"
             || !player.Character.HasQuestFlag(Quests.EndGameAvailable)
-            || flags.Contains(tookStarterMap) || flags.Contains(enteredMap)) return null;
+            || alreadyDone) return null;
 
         // NPCTalk 2257 has a start flag but is categorized as Gossip. The next rows, 2258 and 2297,
         // have the manual-start sentinel. Leave their choices visible before the pre-granted Atlas
         // flags can advance unrelated automatic Elder and Maven conversations.
-        if (global::Game.Npcs.TalkOf(npc.Npc, introductionOption) is { StartLeagueFlag: int introduced } introduction
-            && !flags.Contains(introduced))
+        bool notIntroduced = false;
+        if (global::Game.Npcs.TalkOf(npc.Npc, introductionOption) is { StartLeagueFlag: int introduced } introduction)
         {
-            await global::Game.ExecuteQuestConversation(player, id, npc, introduction);
-            if (player.InNpcTalk) return true;
+            lock (flags) notIntroduced = !flags.Contains(introduced);
+            if (notIntroduced)
+            {
+                await global::Game.ExecuteQuestConversation(player, id, npc, introduction);
+                if (player.InNpcTalk) return true;
+            }
         }
         return false;
     }
@@ -582,7 +659,8 @@ public static class AtlasFeature
     internal static List<int> KiracHeardFlags(Player player, NpcCatalog.Talk talk)
     {
         if (talk.Npc != 410 || talk.RewardOffer is not null) return [];
-        return [.. talk.HeardLeagueFlags.Where(f => !player.Character.LeagueQuestFlags.Contains(f))];
+        lock (player.Character.LeagueQuestFlags)
+            return [.. talk.HeardLeagueFlags.Where(f => !player.Character.LeagueQuestFlags.Contains(f))];
     }
 
     // ---- Pinnacle & Atziri LeagueProgressQuestFlags (client.db QuestFlags / LeagueProgressQuestFlags) ----
@@ -624,21 +702,82 @@ public static class AtlasFeature
         return false;
     }
 
+    // MapDeviceRecipes.__col12 on the four-fragment UberBoss rows is a league flag, independent of
+    // the character's LeagueProgressQuestFlags. EldritchInfluence and MemoryTears own their story flags.
+    const int ShaperComplete = 318, UberElderComplete = 319, SirusComplete = 347;
+    const int CortexComplete = 91, MavenComplete = 885;
+
+    internal static bool EligibleForBossProgress(Player peer, Player source) =>
+        !peer.Closed && !peer.LeavingArea && ReferenceEquals(peer.Instance, source.Instance)
+        && peer.PlayerLife > 0 && !HardcoreProgressBlocked(peer);
+
+    internal static int UnleashedRequirement(string area) => area switch
+    {
+        "MapWorldsShapersRealm" or "MapAtlasShapersRealm" => ShaperComplete,
+        "MapWorldsElderArenaUber" => UberElderComplete,
+        "AtlasExilesBoss5" => SirusComplete,
+        "Synthesis_MapBoss" => CortexComplete,
+        MavenWitnessing.MavenBossAreaId => MavenComplete,
+        _ => 0,
+    };
+
+    // Old saves have account Atlas completions. Shaper and Uber Elder share node 145, so the
+    // character that cleared it must also supply the matching kill flag. Never infer both from that node.
+    static IEnumerable<int> SavedRequirements(IReadOnlySet<string> completed, Func<string, bool> earned)
+    {
+        if (completed.Contains("SirusBoss")) yield return SirusComplete;
+        if (completed.Contains("MavenBoss")) yield return MavenComplete;
+        // The ordinary and Unleashed nodes share the area. OfArea resolves the ordinary node first.
+        if (completed.Contains("Synthesis_MapBoss") || completed.Contains("UberCortexBoss"))
+            yield return CortexComplete;
+        if (completed.Contains("ShaperBoss"))
+        {
+            if (earned("ShaperDefeated")) yield return ShaperComplete;
+            if (earned("UberElderDefeated")) yield return UberElderComplete;
+        }
+    }
+
+    internal static Task RestoreSavedProgress(Player player)
+    {
+        if (!Saves.IsOpen) return Task.CompletedTask;
+        global::Game.EnsureAccountAtlasMigrated(player);
+        return RestoreRequirements(player, AtlasProgress.Completed(WorldOf(PlayerOf(player)).AccountData));
+    }
+
+    static async Task RestoreRequirements(Player player, IReadOnlySet<string> completed)
+    {
+        if (!Saves.IsOpen || HardcoreProgressBlocked(player)) return;
+        var character = player.Character;
+        List<int>? missing = null;
+        if (completed.Count > 0)
+        {
+            foreach (int id in SavedRequirements(completed, character.EarnedQuestFlag))
+                if (!character.HasLeagueQuestFlag(id)) (missing ??= []).Add(id);
+        }
+        // Party credit can precede a player's first personal map completion.
+        missing = EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.Tangle, missing);
+        missing = EldritchInfluence.AddStoryPrerequisites(player, PrimordialBoss.CleansingFire, missing);
+        if (missing is null) return;
+        PersonalStashOf(player).ChangeLeagueQuestFlags(missing, true);
+        await SyncLeagueQuestFlagsFromStash(player, missing);
+    }
+
     /// <summary>Sets character <c>LeagueProgressQuestFlags</c> (<c>KilledAtziri</c>, <c>KilledAtziri2</c>,
     /// normal and <c>Uber*Defeated</c> pinnacle flags) for every live party member in the boss arena.</summary>
     internal static async Task RecordPinnacleBossFlags(Player player, MonsterInfo monster, IEnumerable<Player> peers)
     {
         string areaId = player.Layout.Id;
         string varietyId = monster.VarietyId;
-        if (!IsPinnacleOrAtziriBoss(areaId, varietyId)) return;
+        if (!IsPinnacleOrAtziriBoss(areaId, varietyId) || ValdoMaps.InValdoMap(player)) return;
 
         // Uber Elder requires both The Elder and The Shaper dead before crediting defeat.
         if (areaId == "MapWorldsElderArenaUber")
         {
             string other = varietyId == UberElderElderVariety ? UberElderShaperVariety : UberElderElderVariety;
-            bool otherAlive = player.Area.Monsters.Values.Any(m =>
-                !m.Dead && m.Life > 0 && m.Variety?.Id == other && (monster.ObjectId == 0 || m.ObjectId != monster.ObjectId));
-            if (otherAlive) return;
+            if (!await AtlasModule.CheckBossRoster(player, area =>
+                !area.Monsters.Values.Concat(area.DormantRoster.Values).Any(m =>
+                    !m.Dead && m.Life > 0 && m.Variety?.Id == other
+                    && (monster.ObjectId == 0 || m.ObjectId != monster.ObjectId)))) return;
         }
 
         var run = global::Game.MapRunOf(player);
@@ -683,13 +822,20 @@ public static class AtlasFeature
                 if (IsUberBossRun(player, run, Stat.AtlasKeystoneUberCortex)) flags.Add("UberVenariusDefeated");
                 break;
         }
-        if (flags.Count == 0) return;
-
-        foreach (var peer in peers)
+        int requirement = UnleashedRequirement(areaId);
+        if (flags.Count == 0 && requirement == 0) return;
+        foreach (var peer in peers.ToArray())
         {
-            var missing = flags.Where(f => !ClientHasQuestFlag(peer, f)).ToList();
-            if (missing.Count > 0)
-                await SetQuestFlags(peer, missing);
+            if (!EligibleForBossProgress(peer, player)) continue;
+            try
+            {
+                if (requirement > 0 && !peer.Character.HasLeagueQuestFlag(requirement))
+                    await SetLeagueQuestFlags(peer, [requirement]);
+                if (!EligibleForBossProgress(peer, player)) continue;
+                var missing = flags.Where(f => !ClientHasQuestFlag(peer, f)).ToList();
+                if (missing.Count > 0) await SetQuestFlags(peer, missing);
+            }
+            catch (Exception ex) when (ex is IOException or ObjectDisposedException or SocketException) { }
         }
     }
 
@@ -775,8 +921,12 @@ public static class AtlasFeature
     internal static async Task<int> EnsureUnlocked(Player player)
     {
         var missing = UnlockFlags.Where(f => !ClientHasQuestFlag(player, f)).ToList();
-        var missingLeague = UnlockLeagueFlags.Where(id => !player.Character.LeagueQuestFlags.Contains(id)).ToList();
-        var presentStrip = StripLeagueFlags.Where(id => player.Character.LeagueQuestFlags.Contains(id)).ToList();
+        List<int> missingLeague, presentStrip;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            missingLeague = UnlockLeagueFlags.Where(id => !player.Character.LeagueQuestFlags.Contains(id)).ToList();
+            presentStrip = StripLeagueFlags.Where(id => player.Character.LeagueQuestFlags.Contains(id)).ToList();
+        }
         int n = 0;
         if (missing.Count > 0)
         {
@@ -793,12 +943,13 @@ public static class AtlasFeature
         return n;
     }
 
-    /// <summary>One 0x1a3 before 0x21: the sets replace without a completion event. 0x1a4 is only for a new completion.
+    /// <summary>One 0x01a3 before 0x21 replaces the sets, then 0x01a4 restores completions beyond the masks.
     /// Atlas tree unlock/active flags are put on the connection here, before <c>PlayerForCreation</c> reads them.</summary>
     internal static IEnumerable<(string Log, byte[] Message)> Restore(Player player)
     {
-        global::Game.EnsureAccountAtlasMigrated(player);
+        int activeBefore = AtlasActivePreset(player);
         ApplyTreeFlags(player);
+        bool activeReset = AtlasActivePreset(player) != activeBefore;
         var modPlayer = PlayerOf(player);
         MapBossFights.EnsureVoidstonesMigrated(ItemsOf(player), PersonalStashOf(player), ItemsFor(player), CharacterName(player));
         var data = WorldOf(modPlayer).AccountData;
@@ -816,19 +967,31 @@ public static class AtlasFeature
         foreach (int slot in slots.Order())
             yield return ($"0x01a5 Atlas voidstone entry: slot {slot} (region bit {AtlasProgress.RegionBit(slot)}) = 1",
                 AtlasProgress.VoidstoneDeltaMessage(slot, socketed: true));
-        yield return ($"0x01a3 Atlas progress, {completed.Count} map(s) completed, {bonusCompleted.Count} bonus, {witnessed.Count} Maven witnessed, voidstones 0x{stones:X2} ({slots.Count}), tangle {tangle}, cleansing {cleansing}, lines {memoryLines.Count}, shaped {shapedRegions.Count}",
+        yield return ($"0x01a3 Atlas progress, {completed.Count} map(s) completed, "
+                + $"{AtlasProgress.BonusObjectives(data)} bonus objective(s), {witnessed.Count} Maven witnessed, "
+                + $"voidstones 0x{stones:X2} ({slots.Count}), tangle {tangle}, cleansing {cleansing}, "
+                + $"lines {memoryLines.Count}, shaped {shapedRegions.Count}",
             AtlasProgress.FullMessage(completed, bonusCompleted, stones, tangle, cleansing, AtlasProgress.ScryPairs(data),
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
                 shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null));
-        // The presets in the player batch were built before the budget above changed: send them again so the tree's
-        // counter follows on this login.
-        if (pointsChanged)
-            foreach (var message in global::Game.AtlasPresetMessages(player, "after the map points"))
+        foreach (var replay in ReplayCompletions(completed, bonusCompleted, tangle, cleansing))
+            yield return replay;
+        // The presets in the player batch were built before the budget above changed or a locked active tree fell back
+        // to tree I: send them again so the tree's counter and active tab follow on this login.
+        if (pointsChanged || activeReset)
+            foreach (var message in global::Game.AtlasPresetMessages(player, (pointsChanged, activeReset) switch
+            {
+                (true, true) => "after the map points and the tree fell back",
+                (true, false) => "after the map points",
+                _ => "after the tree fell back",
+            }))
                 yield return message;
     }
 
-    /// <summary>Completed bonus objectives needed for Atlas trees I, II and III.</summary>
+    /// <summary>Completed bonus objectives needed for Atlas trees I, II and III (<c>AtlasTrees.UnlockObjective</c>:
+    /// "Unlocked at 50 / 100 bonus Atlas objectives completed"), counted by
+    /// <see cref="AtlasProgress.BonusObjectives"/>.</summary>
     internal static readonly int[] TreeUnlockMaps = [0, 50, 100];
 
     /// <summary>AtlasTrees' flag columns for trees II and III: Unlocked (329, 331) and Active (330, 332).</summary>
@@ -841,7 +1004,7 @@ public static class AtlasFeature
     public static bool TreeUnlocked(Player player, int tree) =>
         tree == 0 || (tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
             && (player.Character.AtlasPassives[tree].Count > 0
-                || AtlasProgress.BonusCompleted(WorldOf(PlayerOf(player)).AccountData).Count >= TreeUnlockMaps[tree]));
+                || AtlasProgress.BonusObjectives(WorldOf(PlayerOf(player)).AccountData) >= TreeUnlockMaps[tree]));
 
     /// <summary>Sets Atlas UI flags (CompletedMap and trees II/III) on the connection from the account+league Atlas state.
     /// The client shows the tree selector when more than one tree is unlocked and starts on the
@@ -852,59 +1015,85 @@ public static class AtlasFeature
         var data = WorldOf(PlayerOf(player)).AccountData;
         var completed = AtlasProgress.Completed(data);
         int completedCount = completed.Count;
-        int bonusCount = AtlasProgress.BonusCompleted(data).Count;
-        changed |= completedCount > 0
-            ? player.Character.LeagueQuestFlags.Add(CompletedMapFlag)
-            : player.Character.LeagueQuestFlags.Remove(CompletedMapFlag);
-        // Retail 3.25-3.29 5th & 6th Map Device slots: 1st milestone unlocks 5th slot (LQF 6), 2nd unlocks 6th (LQF 7).
-        // Milestones: (1) complete a non-Valdo T17 Nightmare map, (2) complete Maven's Invitation: The Atlas (10-way, LQF 983).
-        bool hasT17 = AtlasProgress.Maps.Any(n => n.IsNightmareMap && completed.Contains(n.Id));
-        bool hasMaven10 = player.Character.LeagueQuestFlags.Contains(983);
-        int slotMilestones = (hasT17 ? 1 : 0) + (hasMaven10 ? 1 : 0);
+        int bonusCount = AtlasProgress.BonusObjectives(data);
+        // Snapshot stash flags and active preset before locking LeagueQuestFlags so stash I/O never runs under the character lock.
         var savedLqfs = Saves.IsOpen ? PersonalStashOf(player).LeagueQuestFlags : [];
-        bool slot5 = slotMilestones >= 1 || savedLqfs.Contains(Quests.League.Unlocked5thMapDeviceSlot);
-        bool slot6 = slotMilestones >= 2 || savedLqfs.Contains(Quests.League.Unlocked6thMapDeviceSlot);
-        changed |= slot5
-            ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked5thMapDeviceSlot)
-            : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked5thMapDeviceSlot);
-        changed |= slot6
-            ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked6thMapDeviceSlot)
-            : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
         int active = AtlasActivePreset(player);
-        for (int tree = 1; tree < TreeFlags.Length; tree++)
+        bool Unlocked(int tree) => tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
+            && (player.Character.AtlasPassives[tree].Count > 0 || bonusCount >= TreeUnlockMaps[tree]);
+        // A tree that locks again (an old save that counted unique maps, or its last node refunded) cannot stay the
+        // active one: allocation there is refused, so fall back to tree I.
+        if (active > 0 && !Unlocked(active) && Saves.IsOpen)
         {
-            bool unlocked = tree < TreeUnlockMaps.Length && tree < player.Character.AtlasPassives.Length
-                && (player.Character.AtlasPassives[tree].Count > 0 || bonusCount >= TreeUnlockMaps[tree]);
-            changed |= unlocked ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Unlocked) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Unlocked);
-            bool on = unlocked && active == tree;
-            changed |= on ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Active) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Active);
+            SetAtlasActivePreset(player, 0);
+            active = 0;
+        }
+        lock (player.Character.LeagueQuestFlags)
+        {
+            changed |= completedCount > 0
+                ? player.Character.LeagueQuestFlags.Add(CompletedMapFlag)
+                : player.Character.LeagueQuestFlags.Remove(CompletedMapFlag);
+            // Retail 3.25-3.29 5th & 6th Map Device slots: 1st milestone unlocks 5th slot (LQF 6), 2nd unlocks 6th (LQF 7).
+            // Milestones: (1) complete a non-Valdo T17 Nightmare map, (2) complete Maven's Invitation: The Atlas (10-way, LQF 983).
+            bool hasT17 = AtlasProgress.Maps.Any(n => n.IsNightmareMap && completed.Contains(n.Id));
+            bool hasMaven10 = player.Character.LeagueQuestFlags.Contains(983);
+            int slotMilestones = (hasT17 ? 1 : 0) + (hasMaven10 ? 1 : 0);
+            bool slot5 = slotMilestones >= 1 || savedLqfs.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            bool slot6 = slotMilestones >= 2 || savedLqfs.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            changed |= slot5
+                ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked5thMapDeviceSlot)
+                : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked5thMapDeviceSlot);
+            changed |= slot6
+                ? player.Character.LeagueQuestFlags.Add(Quests.League.Unlocked6thMapDeviceSlot)
+                : player.Character.LeagueQuestFlags.Remove(Quests.League.Unlocked6thMapDeviceSlot);
+            for (int tree = 1; tree < TreeFlags.Length; tree++)
+            {
+                bool unlocked = Unlocked(tree);
+                changed |= unlocked ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Unlocked) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Unlocked);
+                bool on = unlocked && active == tree;
+                changed |= on ? player.Character.LeagueQuestFlags.Add(TreeFlags[tree].Active) : player.Character.LeagueQuestFlags.Remove(TreeFlags[tree].Active);
+            }
         }
         return changed;
     }
 
-    /// <summary>Re-evaluates the tree flags and sends the league flags again (S→C 0x2bc) when they changed, emitting
-    /// S→C 0x01d5 award toasts when Atlas trees II or III unlock.</summary>
+    /// <summary>Re-evaluates the tree flags and sends the league flags again (S→C 0x2bc) when they changed, persisting
+    /// newly unlocked Atlas slots/trees through <see cref="Game.SetLeagueQuestFlags"/> so AccountStash, raw9, siblings,
+    /// and AwardDisplay (0x01d5) stay unified.</summary>
     internal static async Task SyncTreeFlags(Player player)
     {
-        bool hadSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
-        bool hadSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
-        bool hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
-        bool hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
-        if (!ApplyTreeFlags(player) || !player.Connection.PlayerSent) return;
-        await global::Game.SendWorldRecord(player, player.Id,
-            InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)), "0x02bc Atlas tree flags");
-        if (!hadSlot5 && player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot))
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.LegionMapDeviceAward),
-                "0x01d5 award display: 5th Map Device slot unlocked");
-        if (!hadSlot6 && player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot))
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.SixthMapDeviceSlotUnlocked),
-                "0x01d5 award display: 6th Map Device slot unlocked");
-        if (!hadTree2 && player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked))
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock1),
-                "0x01d5 award display: Atlas tree II unlocked");
-        if (!hadTree3 && player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked))
-            await Send(player, InstanceProtocol.AwardDisplay(InstanceProtocol.AwardDisplayRow.AtlasPassiveAllocationSetUnlock2),
-                "0x01d5 award display: Atlas tree III unlocked");
+        bool hadSlot5, hadSlot6, hadTree2, hadTree3;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            hadSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            hadSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            hadTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
+            hadTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
+        }
+        if (!ApplyTreeFlags(player)) return;
+        bool hasSlot5, hasSlot6, hasTree2, hasTree3;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            hasSlot5 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked5thMapDeviceSlot);
+            hasSlot6 = player.Character.LeagueQuestFlags.Contains(Quests.League.Unlocked6thMapDeviceSlot);
+            hasTree2 = player.Character.LeagueQuestFlags.Contains(TreeFlags[1].Unlocked);
+            hasTree3 = player.Character.LeagueQuestFlags.Contains(TreeFlags[2].Unlocked);
+        }
+        var newlyUnlocked = new List<int>();
+        if (!hadSlot5 && hasSlot5) newlyUnlocked.Add(Quests.League.Unlocked5thMapDeviceSlot);
+        if (!hadSlot6 && hasSlot6) newlyUnlocked.Add(Quests.League.Unlocked6thMapDeviceSlot);
+        if (!hadTree2 && hasTree2) newlyUnlocked.Add(TreeFlags[1].Unlocked);
+        if (!hadTree3 && hasTree3) newlyUnlocked.Add(TreeFlags[2].Unlocked);
+        if (newlyUnlocked.Count > 0 && !HardcoreProgressBlocked(player))
+            await global::Game.SetLeagueQuestFlags(player, newlyUnlocked);
+        else if (player.Connection.PlayerSent)
+        {
+            int[] bits;
+            lock (player.Character.LeagueQuestFlags)
+                bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+            await global::Game.SendWorldRecord(player, player.Id,
+                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits), "0x02bc Atlas tree flags");
+        }
     }
 
     public sealed record AtlasSkillBook(string ItemId, int LeagueFlag, string? GrantFlag, int PassivePoints, int RespecPoints);
@@ -931,15 +1120,18 @@ public static class AtlasFeature
     {
         var flags = player.Character.LeagueQuestFlags;
         int pinnacle = 0, memory = 0, maven = 0;
-        foreach (var book in _atlasSkillBooks.Values)
-            if (flags.Contains(book.LeagueFlag) || book == adding)
-            {
-                // The 6 pinnacle boss books give one point, the 3 memory boss books two.
-                if (book.PassivePoints >= 2) memory += book.PassivePoints;
-                else pinnacle += book.PassivePoints;
-            }
-        foreach (int mavenFlag in _mavenInvitationFlags)
-            if (flags.Contains(mavenFlag)) maven++;
+        lock (flags)
+        {
+            foreach (var book in _atlasSkillBooks.Values)
+                if (flags.Contains(book.LeagueFlag) || book == adding)
+                {
+                    // The 6 pinnacle boss books give one point, the 3 memory boss books two.
+                    if (book.PassivePoints >= 2) memory += book.PassivePoints;
+                    else pinnacle += book.PassivePoints;
+                }
+            foreach (int mavenFlag in _mavenInvitationFlags)
+                if (flags.Contains(mavenFlag)) maven++;
+        }
         return AtlasPointRules.Points(AtlasPointRules.Source.PinnacleBooks, pinnacle)
             + AtlasPointRules.Points(AtlasPointRules.Source.MemoryBooks, memory)
             + AtlasPointRules.Points(AtlasPointRules.Source.MavenInvitations, maven);
@@ -952,7 +1144,9 @@ public static class AtlasFeature
     {
         if (!_atlasSkillBooks.TryGetValue(type.Id, out var book)) return false;
         if (HardcoreProgressBlocked(player)) return false;
-        if (player.Character.LeagueQuestFlags.Contains(book.LeagueFlag))
+        bool alreadyEarned;
+        lock (player.Character.LeagueQuestFlags) alreadyEarned = player.Character.LeagueQuestFlags.Contains(book.LeagueFlag);
+        if (alreadyEarned)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0058 use {type.Id}: league flag {book.LeagueFlag} already earned");
             return false;
@@ -985,7 +1179,12 @@ public static class AtlasFeature
             return true;
         });
         if (!ok || taken is null) return false;
-        player.Character.LeagueQuestFlags.Add(book.LeagueFlag);
+        int[] bits;
+        lock (player.Character.LeagueQuestFlags)
+        {
+            player.Character.LeagueQuestFlags.Add(book.LeagueFlag);
+            bits = [.. Quests.League.Bits(player.Character.LeagueQuestFlags)];
+        }
         player.Character.AtlasPassivePoints = nextPoints;
         uint invId = PlayerInventories.InventoryId(row);
         await Send(player, InstanceItems.InventoryChange(invId, items.NextRevision(row), [item.Id],
@@ -997,7 +1196,7 @@ public static class AtlasFeature
         if (player.Connection.PlayerSent)
         {
             await global::Game.SendWorldRecord(player, player.Id,
-                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, Quests.League.Bits(player.Character.LeagueQuestFlags)),
+                InstanceEntities.PlayerLeagueQuestFlagsUpdate(player.Id, bits),
                 $"0x02bc Atlas Book of Skill league flag {book.LeagueFlag}");
         }
         if (book.GrantFlag is { Length: > 0 } grantFlag && ClientHasQuestFlag(player, grantFlag))
@@ -1026,7 +1225,8 @@ public static class AtlasFeature
         }
         if (!TreeUnlocked(player, preset))
         {
-            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas tree tab {preset} refused: locked (needs {TreeUnlockMaps[preset]} completed maps)");
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas tree tab {preset} refused: locked "
+                + $"(needs {TreeUnlockMaps[preset]} bonus objectives)");
             await SendAtlasSlots(player, "Atlas tab locked");
             return;
         }
@@ -1105,7 +1305,8 @@ public static class AtlasFeature
     internal static byte[]? VaultPassMessage(Player player)
     {
         if (ActiveBattlePassId.Length == 0) return null;
-        int bonus = AtlasProgress.BonusCompleted(WorldOf(PlayerOf(player)).AccountData).Count;
+        // BattlePasses.MapCompletionCount is 100 since BattlePassTwelve: the regular maps with a bonus objective.
+        int bonus = AtlasProgress.BonusObjectives(WorldOf(PlayerOf(player)).AccountData);
         return InstanceMapDevice.AtlasVaultPass((ushort)Math.Clamp(bonus, 0, ushort.MaxValue), ActiveBattlePassId,
             purchased: false, active: true);
     }
@@ -1118,9 +1319,10 @@ public static class AtlasFeature
     internal static (byte Row, byte? PreloadGroup)? PrimordialAreaRuleset(Player player) =>
         IsPrimordialInfluencedArea(player) ? (InstanceRulesets.PrimordialInfluenceRulesetRow, null) : null;
 
-    /// <summary>Sends the initial S→C 0x2c9 sub-id 0 payload when entering an Eldritch-influenced map so the Primordial
-    /// Altar HUD tracker reflects accumulated altar mods.</summary>
-    internal static IReadOnlyList<(string Log, byte[] Message)> PrimordialEnterMessages(Player player)
+    /// <summary>Sends the initial S→C 0x2c9 sub-id 0 payload before <c>0x0021</c>
+    /// (<see cref="GameEvents.BeforeEnterMessages"/>) when entering an Eldritch-influenced map so the Primordial
+    /// Altar HUD tracker initializes with any accumulated altar mods as the client attaches to the area.</summary>
+    internal static IReadOnlyList<(string Log, byte[] Message)> PrimordialBeforeEnterMessages(Player player)
     {
         if (!IsPrimordialInfluencedArea(player))
             return [];
@@ -1153,10 +1355,8 @@ public static class AtlasFeature
         ScryOffers.Remove(player);
         if (sourceObjectId != 0 && player.TalkingTo == sourceObjectId && AtlasProgress.OfArea(player.Layout.Id) is { IsNormalMap: true } source)
             ScryOffers.AddOrUpdate(player, new(player.Instance, sourceObjectId, source.Id));
-        if (player.TalkingTo != 0)
+        if (EndNpcTalk(player))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue before scrying");
         }
         await Send(player, InstanceWaypoints.OpenUi(InstanceWaypoints.AtlasScryingUi, 1, sourceObjectId),
@@ -1193,10 +1393,8 @@ public static class AtlasFeature
         await SendScryPairs(player, data);
         if (player.Layout.Id == AtlasAnomalies.NamelessSeerArea)
             await AtlasAnomalies.ConsumeAnomaly(player, 1836);
-        if (player.TalkingTo != 0)
+        if (EndNpcTalk(player))
         {
-            player.TalkingTo = 0;
-            player.InNpcTalk = false;
             await Send(player, InstanceNpcs.Talk(0), "0x0084 close Nameless Seer dialogue after scry");
         }
         await PlayerOf(player).Tell($"Atlas Scrying: {to.Name} now drops the divination cards from {from.Name}.");
@@ -1262,15 +1460,16 @@ public static class AtlasFeature
         foreach (var (row, entry) in QuestItems.Carried(items))
         {
             if (catalog.ByHash(entry.Item.TypeHash) is not { } type) continue;
-            foreach (var alt in MapDeviceAlterations)
-            {
-                if (string.Equals(type.Id, alt.ItemId, StringComparison.OrdinalIgnoreCase)
-                    && !player.Character.LeagueQuestFlags.Contains(alt.LeagueFlag)
-                    && !toAttach.Any(a => a.LeagueFlag == alt.LeagueFlag))
+            lock (player.Character.LeagueQuestFlags)
+                foreach (var alt in MapDeviceAlterations)
                 {
-                    toAttach.Add((row, entry, alt.ItemId, alt.QuestFlag, alt.PickUpFlag, alt.LeagueFlag));
+                    if (string.Equals(type.Id, alt.ItemId, StringComparison.OrdinalIgnoreCase)
+                        && !player.Character.LeagueQuestFlags.Contains(alt.LeagueFlag)
+                        && !toAttach.Any(a => a.LeagueFlag == alt.LeagueFlag))
+                    {
+                        toAttach.Add((row, entry, alt.ItemId, alt.QuestFlag, alt.PickUpFlag, alt.LeagueFlag));
+                    }
                 }
-            }
         }
         if (toAttach.Count == 0) return;
         string? character = CharacterName(player);
@@ -1420,6 +1619,31 @@ public static class AtlasFeature
         await Send(player, AtlasTreeNamesMessage(player), $"0x003c Atlas tree names (preset {rename.Preset})");
     }
 
+    static bool HasSocketedAtlasJewel(Player player, IReadOnlyCollection<ushort> nodes)
+    {
+        if (Passives.AtlasJewelSlots.Count == 0) return false;
+        foreach (var i in ItemsOf(player).Items(PlayerInventories.PassiveJewels))
+        {
+            if (!Passives.IsAtlasJewelSlot(i.X)) continue;
+            if (Passives.AtlasJewelNodeForSlot(i.X) is ushort socket)
+            {
+                if (nodes.Contains(socket)) return true;
+                continue;
+            }
+            int cur = i.X;
+            for (int depth = 0; depth < 8 && Passives.ClusterParent(cur) is int parent && parent != cur; depth++)
+            {
+                if (Passives.AtlasJewelNodeForSlot(parent) is ushort rootSocket)
+                {
+                    if (nodes.Contains(rootSocket)) return true;
+                    break;
+                }
+                cur = parent;
+            }
+        }
+        return false;
+    }
+
     static async Task<bool> RefuseIncompleteAtlasPreset(Player player, byte preset)
     {
         if (!global::Game.AtlasPresetsNeedingReload(player).Contains(preset)) return false;
@@ -1445,6 +1669,12 @@ public static class AtlasFeature
             await SendAtlasSlots(player, "Atlas refund all (empty)");
             return;
         }
+        if (HasSocketedAtlasJewel(player, nodes))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0040 Atlas refund all preset {preset} refused: remove socketed jewels first");
+            await SendAtlasSlots(player, "Atlas refund all refused: remove socketed jewels first");
+            return;
+        }
         var links = AtlasPassiveNodes.Links;
         uint perNode = AtlasGoldRespecCost;
         long totalCost = 0;
@@ -1456,6 +1686,8 @@ public static class AtlasFeature
             if (!stale) totalCost += perNode;
         }
         uint goldLeft = 0;
+        // Read before the clear: with no saved active preset, the first preset with nodes is the active one.
+        int activeBefore = ActivePresetOr(player, preset);
         var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? new List<ushort>() : p).ToArray();
         string? error = Saves.Atomically(() =>
         {
@@ -1481,6 +1713,7 @@ public static class AtlasFeature
         if (totalCost > 0)
             await Send(player, InstanceEntities.Gold(goldLeft), $"0x02aa gold: {goldLeft} (Atlas refund all, {totalCost} paid)");
         await SendAtlasSlots(player, "Atlas refund all");
+        RunPresetChanged(player, preset, activeBefore);
         await Send(player, InstanceProtocol.GameMessage(InstanceProtocol.GameMessageSource.BackendError,
             InstanceProtocol.BackendErrorId.FullAtlasPassiveSkillRefund),
             "0x0018 full Atlas passive skill refund");
@@ -1504,6 +1737,14 @@ public static class AtlasFeature
             await SendAtlasSlots(player, "Atlas free reset (empty)");
             return;
         }
+        if (HasSocketedAtlasJewel(player, nodes))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0041 Atlas free reset preset {preset} refused: remove socketed jewels first");
+            await SendAtlasSlots(player, "Atlas free reset refused: remove socketed jewels first");
+            return;
+        }
+        // Read before the clear: with no saved active preset, the first preset with nodes is the active one.
+        int activeBefore = ActivePresetOr(player, preset);
         var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? new List<ushort>() : p).ToArray();
         Saves.Atomically(() =>
         {
@@ -1515,6 +1756,7 @@ public static class AtlasFeature
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= 0x0041 Atlas free reset preset {preset}: {refunded} node(s) cleared");
         await SyncTreeFlags(player);
         await SendAtlasSlots(player, "Atlas free reset");
+        RunPresetChanged(player, preset, activeBefore);
     }
 
     // C→S 0x3e/0x3f: a click in the Atlas passive tree. Validate the node, the budget and the respec points (or gold
@@ -1525,17 +1767,35 @@ public static class AtlasFeature
         byte preset, uint node, bool allocate, bool gold = false)
     {
         if (await RefuseIncompleteAtlasPreset(player, preset)) return;
-        if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || node > ushort.MaxValue
-            || AtlasPassiveNodes.Find((ushort)node) is not { } passive || passive.Id == "atlas_start_node")
+        if (preset >= player.Character.AtlasPassives.Length || !TreeUnlocked(player, preset) || node > ushort.MaxValue)
         {
             Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas passive {(allocate ? "allocate" : "refund")} {node} refused: " +
                 (preset < player.Character.AtlasPassives.Length && !TreeUnlocked(player, preset) ? $"preset {preset} locked" : "preset or node unknown"));
             await SendAtlasSlots(player, "Atlas refused");
             return;
         }
-        player.Character.AtlasPreset = preset;
         var nodes = player.Character.AtlasPassives[preset];
-        var links = AtlasPassiveNodes.Links;
+        int activeBefore = ActivePresetOr(player, preset), active = preset;
+        var activeClusters = AtlasClusterPassives.ActiveJewels(player, nodes);
+        var passive = AtlasPassiveNodes.Find((ushort)node) ?? AtlasClusterPassives.FindClusterNode(activeClusters, (ushort)node, ItemsFor(player), LeagueFor(player));
+        if (passive is null || passive.Id == "atlas_start_node")
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas passive {(allocate ? "allocate" : "refund")} {node} refused: preset or node unknown");
+            await SendAtlasSlots(player, "Atlas refused");
+            return;
+        }
+        var jewelItems = ItemsOf(player).Items(PlayerInventories.PassiveJewels);
+        if (!allocate && (Passives.AtlasSlotForJewelNode((ushort)node) is int jewelSlot
+                && jewelItems.Any(i => i.X == jewelSlot)
+            || activeClusters.Any(c => c.SocketNode == (ushort)node
+                || c.Layout.ChildSockets.Any(child => (ushort)(c.Layout.Base + child.Value) == (ushort)node
+                    && jewelItems.Any(i => i.X == child.Key)))))
+        {
+            Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: remove the socketed jewel first");
+            await SendAtlasSlots(player, "Atlas jewel socket occupied");
+            return;
+        }
+        var links = AtlasClusterPassives.BuildClusterLinks(AtlasPassiveNodes.Links, activeClusters);
         bool hardMode = LeagueFor(player).HardMode;
         ushort respec = AtlasRespecPoints(player);
         if (links.Count > 0 && (allocate
@@ -1584,19 +1844,24 @@ public static class AtlasFeature
             }
             // A refund spends one respec point (0x141ef3710) or gold (0x141ef5ad0), and may not take away the points
             // that the remaining nodes use (a node granting points, such as Unwavering Vision).
-            // A stale node (icon-only, off the graph or cut off from the start) is refunded free.
+            // A stale node (icon-only, off the graph or cut off from the start) and cluster small/notable nodes are refunded free.
             var rest = nodes.Where(n => n != node).ToList();
             bool stale = links.Count > 0 && (passive.IsJustIcon || !links.ContainsKey((ushort)node)
                 || !AtlasPassives.IsReached(nodes, (ushort)node, links, AtlasPassives.StartGraphId));
-            if ((!gold && respec == 0 && !stale) || rest.Count + extraSpent > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
+            bool freeCluster = activeClusters.Any(c =>
+                (ushort)node >= c.Layout.Base && (ushort)node < c.Layout.Base + c.Layout.Total
+                && c.Layout.ByOffset.GetValueOrDefault((ushort)node - c.Layout.Base)
+                    is ClusterJewelLayout.Kind.Small or ClusterJewelLayout.Kind.Notable);
+            bool free = stale || freeCluster;
+            if ((!gold && respec == 0 && !free) || rest.Count + extraSpent > AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, rest, hardMode))
             {
                 Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas refund {passive.Name} ({node}) refused: " +
-                    (!gold && respec == 0 && !stale ? "no respec points" : "the remaining nodes need its points"));
+                    (!gold && respec == 0 && !free ? "no respec points" : "the remaining nodes need its points"));
                 await SendAtlasSlots(player, "Atlas refund refused");
                 return;
             }
             var nextPresets = player.Character.AtlasPassives.Select((p, i) => i == preset ? rest : p).ToArray();
-            if (gold && !stale)
+            if (gold && !free)
             {
                 goldCost = AtlasGoldRespecCost;
                 string? error = Saves.Atomically(() =>
@@ -1616,24 +1881,43 @@ public static class AtlasFeature
             }
             else
             {
-                ushort nextRespec = stale ? respec : (ushort)(respec - 1);
+                ushort nextRespec = free ? respec : (ushort)(respec - 1);
                 Saves.Atomically(() =>
                 {
                     global::Game.SaveAccountAtlasPassives(player, nextPresets, player.Character.AtlasPassivePoints);
-                    if (!stale) SetAtlasRespecPoints(player, nextRespec);
+                    if (!free) SetAtlasRespecPoints(player, nextRespec);
                 });
                 respec = nextRespec;
             }
             nodes.Remove((ushort)node);
-            if (nodes.Count == 0) await SyncTreeFlags(player);
+            if (nodes.Count == 0)
+            {
+                await SyncTreeFlags(player);
+                // Refunding a locked tree's last node moves the active preset back to tree I.
+                active = ActivePresetOr(player, preset);
+            }
         }
+        player.Character.AtlasPreset = active;
         Console.WriteLine($"[gateway] {player.Connection.Remote} <= Atlas preset {preset} {(allocate ? "allocate" : "refund")} " +
             $"{passive.Name} ({node}), {nodes.Count}/{AtlasPassiveNodes.Budget(player.Character.AtlasPassivePoints, nodes, hardMode)} " +
             $"points, {(goldCost > 0 ? $"{goldCost} gold paid" : $"{respec} respec")}");
         if (goldCost > 0)
             await Send(player, InstanceEntities.Gold(goldLeft), $"0x02aa gold: {goldLeft} (Atlas respec, {goldCost} paid)");
         await SendAtlasSlots(player, "Atlas changed");
-        GameEvents.RunAtlasPresetChanged(player, preset);
+        RunPresetChanged(player, preset, activeBefore);
+    }
+
+    /// <summary>The saved active preset, or <paramref name="fallback"/> with saves closed.</summary>
+    static int ActivePresetOr(Player player, int fallback) => Saves.IsOpen ? AtlasActivePreset(player) : fallback;
+
+    /// <summary>Fires <see cref="GameEvents.AtlasPresetChanged"/> for the preset whose allocations changed, then for
+    /// the active preset when the change moved it away from <paramref name="activeBefore"/> (a locked tree fell back,
+    /// or the cleared preset was the unsaved default).</summary>
+    static void RunPresetChanged(Player player, int changed, int activeBefore)
+    {
+        GameEvents.RunAtlasPresetChanged(player, changed);
+        if (ActivePresetOr(player, activeBefore) is var active && active != activeBefore && active != changed)
+            GameEvents.RunAtlasPresetChanged(player, active);
     }
 
     static string VoidstoneScopeKey(Player player) =>
@@ -1682,7 +1966,7 @@ public static class AtlasFeature
         foreach (var peer in InGame.Keys)
         {
             if (peer.Closed || peer.LeavingArea || !peer.Connection.PlayerSent || !sent.Add(peer)) continue;
-            if (!string.Equals(VoidstoneScopeKey(peer), scope, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!Saves.SaveNames.Equals(VoidstoneScopeKey(peer), scope)) continue;
             try { await SendToPeer(peer, isPeer: true); }
             catch (Exception ex) when (ex is IOException or ObjectDisposedException or InvalidOperationException) { }
         }
@@ -1775,8 +2059,11 @@ public static class AtlasFeature
         {
             const int voidstoneSocketedFlag = 290, pickedUpVoidstoneFlag = 607;
             var missing = new List<int>(2);
-            if (!player.Character.LeagueQuestFlags.Contains(voidstoneSocketedFlag)) missing.Add(voidstoneSocketedFlag);
-            if (!player.Character.LeagueQuestFlags.Contains(pickedUpVoidstoneFlag)) missing.Add(pickedUpVoidstoneFlag);
+            lock (player.Character.LeagueQuestFlags)
+            {
+                if (!player.Character.LeagueQuestFlags.Contains(voidstoneSocketedFlag)) missing.Add(voidstoneSocketedFlag);
+                if (!player.Character.LeagueQuestFlags.Contains(pickedUpVoidstoneFlag)) missing.Add(pickedUpVoidstoneFlag);
+            }
             if (missing.Count > 0) newLeagueFlags = missing;
 
             await Send(player, InstanceItems.InventoryChange(PlayerInventories.InventoryId(localFrom!.Value),
@@ -1885,7 +2172,7 @@ public static class AtlasFeature
         return true;
     }
 
-    internal static async Task Refresh(Player player)
+    internal static async Task Refresh(Player player, string? excludeReplay = null)
     {
         var modPlayer = PlayerOf(player);
         var data = WorldOf(modPlayer).AccountData;
@@ -1901,7 +2188,22 @@ public static class AtlasFeature
                 witnessedAreas: witnessed,
                 memoryLines: memoryLines.Count > 0 ? memoryLines : null,
                 shapedRegions: shapedRegions.Count > 0 ? shapedRegions : null),
-            $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, {completed.Count} completed, {bonusCompleted.Count} bonus, {witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
+            $"0x01a3 Atlas voidstones 0x{stones:X2} ({slots.Count} socketed), tangle {tangle}, cleansing {cleansing}, "
+                + $"{completed.Count} completed, {AtlasProgress.BonusObjectives(data)} bonus objective(s), "
+                + $"{witnessed.Count} witnessed, lines {memoryLines.Count}, shaped {shapedRegions.Count}");
+        foreach (var (log, message) in ReplayCompletions(completed, bonusCompleted, tangle, cleansing, excludeReplay))
+            await Send(player, message, log);
+    }
+
+    static IEnumerable<(string Log, byte[] Message)> ReplayCompletions(IReadOnlySet<string> completed,
+        IReadOnlySet<string> bonusCompleted, byte tangle, byte cleansing, string? exclude = null)
+    {
+        // The fixed masks omit these rows. In an active area the client may announce replayed completions again.
+        foreach (var node in AtlasProgress.CompletionsPastMasks(completed))
+            if (node.Id != exclude)
+                yield return ($"0x01a4 Atlas mod node restored: {node.Name} ({node.Id})",
+                    AtlasProgress.NodeMessage(node, bonus: bonusCompleted.Contains(node.Id),
+                        tangleCount: tangle, cleansingCount: cleansing));
     }
 
     /// <summary>Stones actually in shared AtlasUpgrades1, not the save (a missing item still left the old 4-slot mask and

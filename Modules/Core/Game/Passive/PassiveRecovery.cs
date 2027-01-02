@@ -58,7 +58,7 @@ public static partial class Game
     {
         var stash = PersonalStashOf(player);
         var atlas = LoadAccountAtlasPassives(stash);
-        if (atlas is null || !atlas.Presets.Any(HasUnavailableAtlasPassives)) return atlas;
+        if (atlas is null || !atlas.Presets.Any(p => HasUnavailableAtlasPassives(player, p))) return atlas;
         return Saves.Atomically(() =>
         {
             // Re-read under the account save lock so a concurrent edit of another preset survives.
@@ -68,6 +68,12 @@ public static partial class Game
             for (int i = 0; i < Math.Min(current.Presets.Count, player.Character.AtlasPassives.Length); i++)
             {
                 var saved = current.Presets[i];
+                // Presets are account-wide, but jewels belong to one character. Presets holding any node in an Atlas
+                // cluster socket's reserved 39-id block (including nested medium/small offsets 12..38) are excluded
+                // from auto-recovery so another character's login never prunes them.
+                if (Passives.AtlasJewelSlots.Any(pair => saved.Contains(pair.Value)
+                    && Passives.ClusterBlockBase(pair.Key) is int block
+                    && saved.Any(id => id >= block && id < block + PassiveTree.ClusterBlockSize && AtlasPassiveNodes.Find(id) is null))) continue;
                 if (RecoverAtlasPreset(AtlasPassiveNodes, saved) is not { } kept) continue;
                 stash.ChangeModuleData($"atlas.recovery.v1.{i}", _ => JsonSerializer.Serialize(new
                     { AscendancyCatalog.Revision, Nodes = saved }));

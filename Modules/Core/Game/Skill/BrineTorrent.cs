@@ -259,14 +259,18 @@ public static partial class Game
         {
             if (art is null || !Active) return 0;
             uint id = Player.TakeObjectId();
-            var visual = new Visual(id, default);
-            (brineVisuals ??= []).Add(id, visual);
-            Player.TrackProjectileObject(id);
+            Visual visual;
+            lock (unremoved)
+            {
+                if (!Active) return 0;
+                visual = unremoved[id] = new Visual(id, default, Player.Area);
+                (brineVisuals ??= []).Add(id, visual);
+                visual.Registration = Player.RegisterProjectileObject(id);
+            }
             var effect = new EffectObject(at.X, at.Y, art) { Flags0 = EffectObject.FixedRotation, Scale = scale };
             Create(id, () =>
             {
-                if (visual.Ended) return null;
-                visual.Created = true;
+                if (!visual.TryCreate()) return null;
                 return InstanceEntities.CreateObject(id, InstanceEntities.ObjectTypeHash(EffectObject.TypePath), effect.Blob());
             }, wake: true, log: log);
             return id;
@@ -274,17 +278,24 @@ public static partial class Game
 
         internal void RemoveBrineVisual(uint id)
         {
-            if (brineVisuals is null || !brineVisuals.Remove(id, out var visual)) return;
-            visual.Ended = true;
-            if (!Active) { RetireSkillEffectObject(id); return; }
-            WorldRecords(id, () => Player.UntrackProjectileObject(id) && visual.Created
-                ? [InstanceProtocol.RemoveObject(id)] : null, remove: true);
+            Visual? visual;
+            lock (unremoved)
+                if (brineVisuals is null || !brineVisuals.Remove(id, out visual)) return;
+            bool made = visual.End();
+            if (!Active)
+            {
+                RemoveInactive(visual, made);
+                return;
+            }
+            RemoveVisual(visual, () => Player.UntrackProjectileObject(id, visual.Registration) && visual.Created
+                ? [InstanceProtocol.RemoveObject(id)] : null);
         }
 
         void ClearBrineTorrent()
         {
             if (brineGroundArea is { } area && BrineAreas.TryGetValue(area, out var ground))
             {
+                // Undo the zone and its temporary stats even if the area parks before the next step.
                 if (area.Driven && !area.Owned) area.Defer(RemovePatches);
                 else RemovePatches(area);
 
@@ -294,11 +305,8 @@ public static partial class Game
                         if (ReferenceEquals(ground.Patches[i].Source, this)) RemoveBrinePatch(a, ground, i);
                 }
             }
-            if (brineVisuals is not null)
-            {
-                foreach (uint id in brineVisuals.Keys) RetireSkillEffectObject(id);
-                brineVisuals.Clear();
-            }
+            // Invalidate retires them from unremoved.
+            lock (unremoved) brineVisuals?.Clear();
         }
     }
 }

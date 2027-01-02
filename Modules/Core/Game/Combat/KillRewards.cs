@@ -46,8 +46,13 @@ public static partial class Game
         return new(item with { Identified = false, ItemLevel = (byte)Math.Clamp(level + 2, 80, 100) }, type);
     }
 
-    static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster) =>
-        (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety)
+    static int SpeciesFlaskChargesPct(Player player, SpawnedMonster monster) => monster.Variety is { } variety
+        ? FlaskCharges.SpeciesKillIncrease(variety.ActiveSpeciesModsOrEmpty, ItemsFor(player).Mods) : 0;
+
+    // A variety whose own row gives more charges gives them without experience or items too (KaomArcherEmerge has
+    // both MonsterNoDropsOrExperience and +200; "no flask charges" is a stat of its own).
+    static bool MonsterGrantsKillFlaskCharges(SpawnedMonster monster, int speciesPct) =>
+        (!MonsterGivesNoRewards(monster) || monster.Variety?.Id == PenancePhantasmVariety || speciesPct > 0)
             && monster.Effects[Stat.MonsterGrantsNoFlaskCharges] == 0;
 
     // A kill with none of these effects costs the same single stat read as Adrenaline alone.
@@ -176,22 +181,42 @@ public static partial class Game
             ? (0u, experience.Gems) : experience;
     }
 
+    /// <summary>Call BEFORE committing kill quest flags: whether this kill is a first-time campaign kill for the killer
+    /// or for a peer in the instance who takes its quest credit (SharedKills), so its first-kill loot rolls once.
+    /// Every kill path (direct hit, minion, projectile) asks this.</summary>
+    public static bool AnyFirstKill(Player killer, string varietyId)
+    {
+        if (HasUnsetKillQuestFlag(killer, varietyId)) return true;
+        if (killer.Instance is not { } instance) return false;
+        foreach (var peer in instance.Presence.PlayersExcept(killer.Id))
+        {
+            // As SharedKills takes a peer: one still bound to this instance, so its area (and the monsters read below)
+            // is the killer's, on this frame.
+            if (peer is not { Closed: false, LeavingArea: false } other || !other.Connection.PlayerSent
+                || !ReferenceEquals(other.Instance, instance) || HardcoreProgressBlocked(other)) continue;
+            if (HasUnsetKillQuestFlag(other, varietyId)) return true;
+        }
+        return false;
+    }
+
     /// <summary>Call BEFORE committing kill quest flags or quest item drops: returns true if this kill advances a
     /// first-time campaign kill objective for <paramref name="player"/> (<c>On.Killed</c>, <c>On.KilledAll</c> when
     /// the last boss in the group falls, Act 10 Kitava's Heart before <see cref="Quests.EndGameAvailable"/> is earned,
     /// or <c>On.Drops</c> for a needed quest item like Hailrake's Medicine Chest / Weaver's Maligaro's Spike).</summary>
     public static bool HasUnsetKillQuestFlag(Player player, string varietyId)
     {
+        // An instance flag (Quests.InstanceFlag: the Brine King's per-instance ending, Avarius's shortcut) is never
+        // saved on the character, so it says nothing about a first kill.
         var flags = QuestFlagsOnKill(player, varietyId);
         for (int i = 0; i < flags.Count; i++)
-            if (!player.Character.HasQuestFlag(flags[i])) return true;
+            if (!Quests.IsInstanceFlag(flags[i]) && !player.Character.HasQuestFlag(flags[i])) return true;
 
         // Multi-boss fights (Solaris & Lunaris, Gemling Legion, Vastiri Desert, etc.): grant on the final boss kill.
         foreach (var rule in QuestsOf(player).KilledAllOf(player.Layout.Id, varietyId))
         {
             bool anyUnset = false;
             foreach (string flag in rule.Flags)
-                if (!player.Character.HasQuestFlag(flag)) { anyUnset = true; break; }
+                if (!Quests.IsInstanceFlag(flag) && !player.Character.HasQuestFlag(flag)) { anyUnset = true; break; }
             if (!anyUnset) continue;
             bool anyOtherAlive = false;
             foreach (var other in player.Area.Monsters.Values)
@@ -214,7 +239,8 @@ public static partial class Game
             bool carried = QuestItems.Carried(ItemsOf(player)).Any(c => c.Item.Item.TypeHash == type.Hash);
             bool onGround = player.Instance.Ground.All().Any(e => e.Item.Item.TypeHash == type.Hash
                 && QuestDropVisibleTo(player, e.Id));
-            if (QuestItems.Drops(type.Quest, f => ClientHasQuestFlag(player, f), carried, onGround, lqf => player.Character.LeagueQuestFlags.Contains(lqf)))
+            if (QuestItems.Drops(type.Quest, f => ClientHasQuestFlag(player, f), carried, onGround,
+                player.Character.HasLeagueQuestFlag))
                 return true;
         }
 
@@ -346,14 +372,18 @@ public static partial class Game
             {
                 int bossDropStart = drops.Count;
                 AddMutewindBoots(player, boss.Id, m.Level, drops, rng);
-                // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone.
-                if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss))
+                // The Incarnations' encounter-only uniques drop through AtlasBosses.Drops alone; Oshabi's guaranteed
+                // weighting is rolled by OshabiEncounter.Drops from the same rows and must not also roll independently.
+                if (!AtlasBosses.IsFear(boss) && !AtlasBosses.IsDread(boss)
+                    && boss.Id != "Metadata/Monsters/LeagueHarvest/Oshabi/OshabiBoss")
                     drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current,
                         uberForbidden: boss.Id is AtlasBosses.EaterOfWorlds or AtlasBosses.SearingExarch
                             && IsUberBossDrop(boss.Id, map, DropDataProvider.Default.Current, player.Layout.Id, areaLevel)));
                     AddPactBossRewards(player, boss.Id, m.Level, drops, rng);
                 // Roll world.db drop_boss_items (fragments, crests, memory echoes, Uber fragments, boss-only currency,
-                // and boss unique pools), skipping bosses owned by dedicated module drop handlers.
+                // and boss unique pools), skipping bosses owned by dedicated module drop handlers. Harvest T4 bosses
+                // roll their exclusive unique through EncounterJewels above and their Blossom in HarvestLifeforce, so
+                // BossDrops must skip them to avoid rolling the Blossom a second time.
                 bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
                     || Sirus.OwnsKill(player, boss) && !sirusClaimed // his loot rolls from drop_boss_pools once, on the final phase
                     || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal);
@@ -378,6 +408,25 @@ public static partial class Game
                         snapshot: data, fragmentQuantityFactor: bossFragIiq, areaQuantityFactor: isUber ? 1 : loot.AreaQuantityFactor))
                         if ((fearedUniques || reward.Item.Rarity != ItemRarity.Unique) && modded?.AllowsBossReward(reward.Type.Id) != false)
                             drops.Add(reward);
+                }
+                // The atlas stat "additional chance of a Watcher's Eye from the Elder boss": one more independent roll
+                // on an Elder kill, not a bigger weight. 0 or less rolls nothing and consumes no draw, so the other
+                // drops keep their random sequence; 100 or more always adds one. The Shaper-escort removal below strips
+                // it when the Shaper did not survive. Uber Elder (ElderUber) is not matched here.
+                int watchersEyeChance = mapMods?.Get(Stat.MapElderBossWatchersEyeDropAdditionalChancePct) ?? 0;
+                if (boss.Id == AtlasBosses.Elder && watchersEyeChance > 0
+                    && (watchersEyeChance >= 100 || rng.NextDouble() * 100 < watchersEyeChance)
+                    && modded?.AllowsBossReward("Metadata/Items/Jewels/JewelPrismatic") != false)
+                {
+                    var uniques = UniquesFor(player);
+                    if (uniques.Find("Watcher's Eye") is { } watchersEye
+                        && ItemsFor(player).Find("Metadata/Items/Jewels/JewelPrismatic")
+                            is { Supported: true }
+                        && uniques.Create(watchersEye with
+                            { ItemLevel = (byte)Math.Clamp(m.Level
+                                + ItemDrops.ItemLevelBonus(MonsterRarity.Unique), 1, 100) }, rng) is { } jewel
+                        && ItemsFor(player).ByHash(jewel.TypeHash) is { } jewelDropType)
+                        drops.Add(new(jewel with { Identified = false }, jewelDropType));
                 }
                 if (ElderFight.UsesShaperEscort(player.Layout.Id, boss) && !ElderFight.ShaperSurvived(m))
                     for (int i = drops.Count - 1; i >= bossDropStart; i--)
@@ -436,7 +485,8 @@ public static partial class Game
                     if (original.Type.Class == ItemDrops.GoldClass) continue;
                     var converted = conversion switch
                     {
-                        1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext),
+                        1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext,
+                            secondaryArea: map?.Area.SecondaryDivinationCardArea),
                         2 => pool.MapAtTier(mapTier, m.Level, m.Rarity, rng, iir, corruptEightMods: false),
                         _ => null,
                     };
@@ -489,7 +539,8 @@ public static partial class Game
             // The Atlas "map boss drops ..." stats belong to the map's own boss, not to every unique in the map (rogue
             // exiles, league uniques).
             if (m.Rarity == MonsterRarity.Unique && mapTier > 0 && MapEssences.IsMapBoss(player, m.Variety))
-                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights, equity));
+                drops.AddRange(AtlasBossExtraDrops(player, m.Level, mapTier, cardArea, rng, modded?.Weights,
+                    killContext, equity));
             // A map's own boss and Synthesised drops: only in a map, so other kills build no iterator for them.
             if (mapMods is not null)
             {
@@ -502,7 +553,8 @@ public static partial class Game
                         var reward = rng.Next(4) switch
                         {
                             0 => pool.Scarab(rng, m.Level, mapMods, modded?.Weights, killContext),
-                            1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext),
+                            1 => pool.Card(rng, m.Level, cardArea, mapTier, modded?.Weights, killContext,
+                                secondaryArea: map?.Area.SecondaryDivinationCardArea),
                             2 => pool.GemDrop(m.Level, rng, context: killContext),
                             _ => null,
                         };
@@ -518,7 +570,7 @@ public static partial class Game
         if (modded is { Stacks.Count: > 0 }) drops.AddRange(ModStacks(player, modded));
         drops = ModdedDrops(player, modded, drops, m.Level, m.Rarity, iir, balance.EquipmentRarityMultiplier, rng);
         drops.AddRange(MadeDrops(player, modded));
-        modded?.ApplyTransforms(drops);
+        if (modded is { HasTransforms: true }) modded.ApplyTransforms(drops, rng);
         if (m.Effects[Stat.MonsterEquipmentDropsConvertedToGoldPct] is > 0 and var toGold)
             EquipmentToGold(player, drops, toGold, m.Level, rng);
         if (noMaps) drops.RemoveAll(d => d.Type.Class is "Map" or "MapKey");

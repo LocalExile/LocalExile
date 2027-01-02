@@ -15,13 +15,13 @@ static class PostUniqueTiles
         {
             var keys = new TileKey?[8];
             for (int o = 0; o < 8; o++)
-                if ((mask & 1 << o) != 0) keys[o] = tile.Key.Rotate(o);
+                if ((mask & 1 << o) != 0) keys[o] = tile.RotatedKey(o);
             var found = new List<(short Height, int Orientation, int X, int Y)>();
             for (int y = y0; y < y0 + height; y++)
                 for (int x = x0; x < x0 + width; x++)
                 {
                     if (grid[x, y] is not { IsOrigin: true } e || e.Tile.Tag.Length != 0) continue;
-                    var key = e.Tile.Key.Rotate(e.Orientation);
+                    var key = e.Tile.RotatedKey(e.Orientation);
                     int w = key.Width, h = key.Height;
                     if (!Open(x, y) && !Open(x, y + h) && !Open(x + w, y) && !Open(x + w, y + h)) continue;
                     var matches = Enumerable.Range(0, 8).Where(o => keys[o] is { } k && k.Equals(key)).ToList();

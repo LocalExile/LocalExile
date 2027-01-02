@@ -7,7 +7,8 @@ public static partial class Game
     /// but deals secondary damage (<c>display_skill_deals_secondary_damage</c>: Bear Trap, Herald of Ice's shatter):
     /// its own <c>secondary_*_base_*_damage</c> hit through conversion with the generic, area and projectile buckets
     /// only (<see cref="PlayerHitDamage"/>, no added attack or spell damage), the twelve <c>secondary_*_damage</c>
-    /// ranges, the critical chance (the skill's base with the generic increases) and multiplier, the critical-weighted
+    /// ranges, the critical chance (the skill's base with generic, weapon-conditional global, Herald added base, and
+    /// skill-type crit increases) and multiplier, the critical-weighted
     /// Damage per Use (these skills ask for the average, not DPS) and the secondary ailment rows. Display rows only:
     /// a placed trap's actual hit uses the same secondary damage inputs.
     /// </summary>
@@ -34,10 +35,12 @@ public static partial class Game
         var conversion = DamageStats.Conversion(merged, Stats, attack: null);
         var modifiers = supported.Supports.SelectMany(s => s.Stats).Select(s => (s.Key, s.Value)).ToList();
         bool area = get(Stat.IsAreaDamage) != 0, projectile = get(Stat.BaseIsProjectile) != 0;
+        bool isHerald = false;
         long herald = 0;
         double heraldHitMore = 1, heraldDotMore = 1;
         if (SkillsFor(player).EffectId(supported.Effect) is { } effectId && IsHeraldAura(effectId))
         {
+            isHerald = true;
             herald = get(Stat.DamagePlusPctWithHeraldSkills);
             var heraldAura = skillId != 0 && player.Auras.TryGetValue(skillId, out var active) ? active
                 : player.Auras.Values.FirstOrDefault(a => a.IsHerald
@@ -52,10 +55,12 @@ public static partial class Game
         var ailmentRaw = heraldDotMore == 1 ? raw : raw.Scale(heraldDotMore);
         var hit = PlayerHitDamage.Resolve(hitRaw, get, conversion, spell: false, area: area, projectile: projectile,
             supportModifiers: modifiers, skillTypes: types, secondary: true, additionalIncreased: herald);
-        int chance = SpellCriticalStrike.Chance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level), Player, Own,
-            playerIncrease: Player(Stat.CriticalStrikeChancePlusPct));
-        int multiplier = CriticalHitMultiplier((long)DamageModel.BaseCriticalStrikeMultiplier
-            + Player(Stat.BaseCriticalStrikeMultiplierPlus) + Own(Stat.BaseCriticalStrikeMultiplierPlus), playerStats, supported.Stats);
+        var weapons = WeaponProfileFor(player, activeSet: true);
+        long skillCritIncrease = SkillTypeCriticalIncrease(player, supported, Player, Own);
+        int chance = SecondaryCriticalChance(SkillsFor(player).SpellCritChance(supported.Effect, supported.Level),
+            weapons, Player, Own, herald: isHerald, extraIncrease: skillCritIncrease);
+        int multiplier = SupportedCriticalMultiplier(player, supported, hitWeapon: null, playerStats,
+            weapons: weapons, forceSecondary: true);
         chance = CriticalProhibitedBy(playerStats, attack: false, supported.Stats) ? 0 : DisplayedCriticalChance(player, chance, Player);
         double factor = CriticalStrikePolicy.DamageFactor(playerStats, chance, multiplier,
             CriticalExtraRollsFor(player, playerStats, supported.Stats));

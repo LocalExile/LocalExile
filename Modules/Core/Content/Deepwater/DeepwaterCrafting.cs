@@ -151,8 +151,11 @@ public static class DeepwaterCrafting
         return (((baseCost * classMul) / 100) * levelMul) / 100;
     }
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     // ---- inventory 105 / 106 validation & C→S 0x010f quick-move ----
 
@@ -301,14 +304,16 @@ public static class DeepwaterCrafting
                 await modPlayer.Send(InstanceNpcs.Talk(player.TalkingTo), $"0x0084 npc 0x{player.TalkingTo:x}: options refreshed after refusal");
             return false;
         }
-        player.TalkingTo = 0;
-        player.InNpcTalk = false;
-        player.NpcFinishFlag = null;
-        player.NpcFinishLeagueFlag = null;
-        player.NpcTalkScript = null;
-        await modPlayer.Send(InstanceNpcs.Talk(0), $"0x0084 object 0: Vesper's dialogue ends (FinishNPCChat, NPCTalk {talk.Row})");
-        await modPlayer.Send(InstanceWaypoints.OpenUi(CraftingUi), $"0x007b open DeepwaterCraftingWindow (kind 0x{CraftingUi:x2}, NPCTalk {talk.Row})");
+        await OpenCrafting(NpcDialogue.ForOption(player), talk, "Vesper");
         return false;
+    }
+
+    internal static async Task OpenCrafting(NpcDialogue dialogue, NpcCatalog.Talk talk, string speaker)
+    {
+        if (await DeepwaterProgression.CloseTalk(dialogue,
+            $"0x0084 object 0: {speaker}'s dialogue ends (NPCTalk {talk.Row})") is not { } closed) return;
+        await Send(dialogue.Player, InstanceWaypoints.OpenUi(CraftingUi),
+            $"0x007b open DeepwaterCraftingWindow (kind 0x{CraftingUi:x2}, NPCTalk {talk.Row})", still: closed.Current);
     }
 
     // ---- executing a craft (C→S 0x02ca ruleset 172 op 2 DoCraft) ----
@@ -849,7 +854,7 @@ public static class DeepwaterCrafting
     {
         if (VatDisplayIndex < 0) return;
         var display = new RewardDisplayData(vat.Copy, vat.Original, vat.OpenAttempts);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), vat.Id, member =>
             global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.RewardDisplayUpdate(vat.Id, (byte)VatDisplayIndex, display),
                 $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} display: {what}, open {vat.OpenAttempts}"));
     }
@@ -861,7 +866,7 @@ public static class DeepwaterCrafting
         int index = info.Components.ToList().IndexOf("StateMachine");
         if (index < 0) return;
         var update = states.Set("has_item", vat.Copy is not null && vat.Revealed ? 1 : 0).Set("take", take ?? vat.TakeState).Set(name, value);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), vat.Id, member =>
             global::Game.SendWorldRecord(PlayerOf(member), vat.Id, InstanceEntities.StateMachineUpdate(vat.Id, (byte)index, update),
                 $"0x02bc GhostflameCraftingOutput 0x{vat.Id:x} {name} = {value}"));
     }
@@ -883,7 +888,7 @@ public static class DeepwaterCrafting
 
         bool ownsVats;
         lock (group.Gate) ownsVats = isHubOwner && group.Owner is not null
-            && group.Owner.Equals(modPlayer.Character, StringComparison.OrdinalIgnoreCase);
+            && Saves.SaveNames.Equals(group.Owner, modPlayer.Character);
         if (!ownsVats || clicked.Copy is null)
         {
             await DeepwaterLoot.EndAction(player);
@@ -1063,7 +1068,8 @@ public static class DeepwaterCrafting
             $"0x02bb GhostflameCraftingOutput 0x{vat.Id:x} at ({vat.X}, {vat.Y}), has_item {(vat.Copy is not null ? 1 : 0)}, open {vat.OpenAttempts}, take {vat.TakeState}"))
             return;
         await global::Game.SendWorldRecord(modPlayer, vat.Id, InstanceProtocol.EnterWakeZone(vat.Id));
-        if (info.Blocking) player.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest);
+        if (info.Blocking) player.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest,
+            collisionRadius: null, blocks: null, phased: true);
     }
 
     static async Task RecreateVat(Player player, Vat vat, uint oldId)
@@ -1071,13 +1077,13 @@ public static class DeepwaterCrafting
         var members = DeepwaterLoot.Members(player).ToList();
         foreach (var member in members)
             member.RemoveBlocker(oldId);
-        await global::Game.SendToAreaMembers(members, async member =>
-        {
-            await global::Game.SendWorldRemoval(PlayerOf(member), oldId, $"0x02bc remove GhostflameCraftingOutput 0x{oldId:x}");
-            await CreateVat(member, vat);
-        });
+        await DeepwaterLoot.SendAbout(members, oldId, member =>
+            global::Game.SendWorldRemoval(PlayerOf(member), oldId,
+                $"0x02bc remove GhostflameCraftingOutput 0x{oldId:x}"));
+        await global::Game.SendToAreaMembers(members, member => CreateVat(member, vat));
         if (VatInfo is { Blocking: true } info)
             foreach (var member in members)
-                member.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest);
+                member.SetObjectBlocker(vat.Id, vat.X, vat.Y, Math.Max(1, info.Size), info.ActorOrChest,
+                    collisionRadius: null, blocks: null, phased: true);
     }
 }

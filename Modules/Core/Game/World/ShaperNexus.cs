@@ -201,7 +201,7 @@ internal static class ShaperNexus
                     arena.Last = boss.Walk.Position(AreaTime(player));
                     if (!boss.Dead && boss.Life > 0) continue;
                 }
-                else if (player.Area.DormantMonsters.ContainsKey(arena.BossId)) continue;
+                else if (player.Area.DormantRoster.ContainsKey(arena.BossId)) continue;
                 if (NextForm.TryGetValue(arena.Variety, out var next))
                 {
                     double now = AreaTime(player);

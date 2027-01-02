@@ -14,6 +14,25 @@ public sealed partial class BetrayalEncounter
     const string Volatile = "Metadata/Monsters/LeagueBetrayal/BetrayalCatarinaHalfSkeleton";
     const string WaveKey = "Betrayal.Catarina.wave";
 
+    internal static void OnDrops(DropRoll roll)
+    {
+        if (roll.Monster.VarietyId != FinalForm) return;
+        roll.Changes.Add((drop, rng) =>
+        {
+            if (drop.Item.Rarity != ItemRarity.Unique) return [drop];
+            var items = ItemsFor(roll.Player);
+            if (drop.Item.Mods.Any(m => items.Mods.ByHash(m.Hash)?.Domain == VeiledOrbs.VeiledDomain)) return [drop];
+            var uniques = UniquesFor(roll.Player);
+            if (uniques.DefinitionOf(drop.Item) is not { } basis
+                || !BetrayalRewards.MastermindVeiledUniques.Contains(basis.Name))
+                return [drop];
+            if (BetrayalRewards.CreateVeiledUnique(uniques, basis, drop.Item.ItemLevel, rng) is not { } veiled)
+                return [drop];
+            return [drop with { Item = UniqueCatalog.WithUniqueSockets(veiled, drop.Type, items, rng,
+                naturalDropSockets: true) }];
+        });
+    }
+
     // The Ziggurat boss has no Garden controller. Her .ot hides the staff on
     // create_state_engage_0, while the default no_normal_staff=0 shows it.
     // Keep both mesh callbacks consistent until her first committed attack.
@@ -74,7 +93,7 @@ public sealed partial class BetrayalEncounter
         body.DamageImmune = waiting;
         if (waiting) body.BusyUntil = double.PositiveInfinity;
         else if (body.TemporarilyAllied && double.IsPositiveInfinity(body.BusyUntil)) body.BusyUntil = AreaTime(player);
-        body.TemporaryAllyUntil = waiting ? double.PositiveInfinity : 0;
+        body.SetTemporaryAllyUntil(waiting ? double.PositiveInfinity : 0);
     }
 
     // QuestStates 449–454. Reconstruct the tracker on re-entry without starting either fight again.
@@ -210,7 +229,7 @@ public sealed partial class BetrayalEncounter
             body.Aggro = false;
             body.ActionGeneration++;
             body.Walk.StopAt(AreaTime(player));
-            body.TemporaryAllyUntil = double.PositiveInfinity;
+            body.SetTemporaryAllyUntil(double.PositiveInfinity);
             await ActorStance(player, run.Member, KneelStance, "Catarina");
             run.ChoiceCell = cell;
             run.Choice = player.Instance.World.TakeObjectId();
@@ -261,7 +280,7 @@ public sealed partial class BetrayalEncounter
             var at = body.Walk.Position(now);
             if (!retire)
             {
-                if (body.Asleep || body.BusyUntil > now || MonsterActionFactor(body, now) <= 0) continue;
+                if (body.Asleep || body.Busy(now) || MonsterActionFactor(body, now) <= 0) continue;
                 clients ??= Clients(player);
                 if (clients.Where(c => c.PlayerLife > 0 && !InGracePeriod(c))
                     .MinBy(c => Distance(at, c.Walk.Position(now))) is not { } target) continue;
@@ -315,7 +334,7 @@ public sealed partial class BetrayalEncounter
         {
             if (body.Dead || !player.Area.Monsters.TryGetValue(run.Member, out var current) || current != body
                 || !run.Advance(Stage.Defeated)) return;
-            body.TemporaryAllyUntil = 0;
+            body.SetTemporaryAllyUntil(0);
             body.ScriptHeld = false;
             body.LifePhases = null;
             CaptureLethalStateLocked(player, body);

@@ -30,14 +30,21 @@ switch (args.FirstOrDefault())
             var paths = fs.EnumeratePaths().Where(GamePack.Covers)
                 .Select(p => (Path: p, Location: fs.Index.TryGetFile(p, out var l) ? l : throw new InvalidDataException(p)))
                 .OrderBy(f => f.Location.BundleIndex).ThenBy(f => f.Location.Offset).ToList();
-            string temp = GamePack.DefaultFile + ".tmp";
-            using (var zip = ZipFile.Open(temp, ZipArchiveMode.Create))
-                foreach (var (path, _) in paths)
-                {
-                    using var entry = zip.CreateEntry(path, CompressionLevel.Optimal).Open();
-                    entry.Write(fs.ReadFile(path));
-                }
-            File.Move(temp, GamePack.DefaultFile, overwrite: true);
+            string temp = $"{GamePack.DefaultFile}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                using (var zip = ZipFile.Open(temp, ZipArchiveMode.Create))
+                    foreach (var (path, _) in paths)
+                    {
+                        using var entry = zip.CreateEntry(path, CompressionLevel.Optimal).Open();
+                        entry.Write(fs.ReadFile(path));
+                    }
+                File.Move(temp, GamePack.DefaultFile, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temp);
+            }
             Console.WriteLine($"wrote {GamePack.DefaultFile}: {paths.Count} files, {new FileInfo(GamePack.DefaultFile).Length >> 20} MB");
         }
         return 0;

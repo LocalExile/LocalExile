@@ -249,8 +249,11 @@ public static partial class DeepwaterVelka
         ];
     }
 
-    static bool HasLeagueFlag(Player player, int flag) =>
-        player.Character.LeagueQuestFlags.Contains(flag);
+    static bool HasLeagueFlag(Player player, int flag)
+    {
+        lock (player.Character.LeagueQuestFlags)
+            return player.Character.LeagueQuestFlags.Contains(flag);
+    }
 
     static bool Near((int X, int Y) a, (int X, int Y) b, double distance)
     {
@@ -487,7 +490,8 @@ public static partial class DeepwaterVelka
                     await CreateObject(player, pre, transitionState: 1, blocked: false, states: null, hideMinimap: false,
                         tasks: LightTask(player, pre));
                     if (Info(PrePlacedLanternType) is { Blocking: true } preInfo)
-                        player.SetObjectBlocker(pre.Id, pre.X, pre.Y, Math.Max(1, preInfo.Size), preInfo.ActorOrChest);
+                        player.SetObjectBlocker(pre.Id, pre.X, pre.Y, Math.Max(1, preInfo.Size), preInfo.ActorOrChest,
+                            collisionRadius: null, blocks: null, phased: true);
                 }
             }
 
@@ -528,7 +532,8 @@ public static partial class DeepwaterVelka
                     .Set("visible", a.AltarEnabled ? 1 : 0);
                 await CreateObject(player, a.Altar, transitionState: 1, blocked: false, states: altarStates, hideMinimap: !a.AltarEnabled);
                 if (a.AltarEnabled && Info(DescensionObjectType) is { Blocking: true } altarInfo)
-                    player.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, Math.Max(1, altarInfo.Size), altarInfo.ActorOrChest);
+                    player.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, Math.Max(1, altarInfo.Size), altarInfo.ActorOrChest,
+                        collisionRadius: null, blocks: null, phased: true);
             }
         }
         finally { enc.Gate.Release(); }
@@ -576,7 +581,7 @@ public static partial class DeepwaterVelka
         var members = DeepwaterLoot.Members(player).ToList();
         foreach (var member in members)
             SetBarrierCells(member, barrier, closed);
-        await global::Game.SendToAreaMembers(members, async member =>
+        await DeepwaterLoot.SendAbout(members, barrier.Id, async member =>
         {
             if (tIdx >= 0)
                 await global::Game.SendWorldRecord(PlayerOf(member), barrier.Id,
@@ -592,7 +597,7 @@ public static partial class DeepwaterVelka
     {
         if (!blocked)
         {
-            if (player.DoorBarriers.Remove(barrier.Id)) player.UpdateBarrier();
+            if (player.RemoveDoorBarrier(barrier.Id)) player.UpdateBarrier();
             return;
         }
         if (player.Layout.Walkable is not { } walk) return;
@@ -607,7 +612,7 @@ public static partial class DeepwaterVelka
             }
         if (cells.Count > 0)
         {
-            player.DoorBarriers[barrier.Id] = cells;
+            player.SetDoorBarrier(barrier.Id, cells);
             player.UpdateBarrier();
         }
     }
@@ -684,7 +689,7 @@ public static partial class DeepwaterVelka
             if (!ClientHasQuestFlag(member, WaterWallSeenFlag))
                 await SetQuestFlags(member, [WaterWallSeenFlag]);
         if (taunt is not null)
-            await global::Game.SendToAreaMembers(members, member =>
+            await DeepwaterLoot.SendAbout(members, b.PreFight.Id, member =>
                 SendObjectStates(member, b.PreFight, taunt, "active=1 (Velka_Taunt)"));
         module.Log($"{CharacterName(player)}: saw Velka's water wall in Kishara's Rest (#29); set {WaterWallSeenFlag} (QF 3612)");
     }
@@ -750,12 +755,15 @@ public static partial class DeepwaterVelka
         foreach (var member in members)
             if (!ClientHasQuestFlag(member, VelkaSeenFlag))
                 await SetQuestFlags(member, [VelkaSeenFlag]);
-        await global::Game.SendToAreaMembers(members, async member =>
-        {
-            if (tpOn is not null) await SendObjectStates(member, a.Teleporter, tpOn, "active=1");
-            if (pfIntro is not null) await SendObjectStates(member, a.PreFight, pfIntro, "active=2, lantern=2 (emerge)");
-            if (rightSplash is not null) await SendObjectStates(member, a.RightPool, rightSplash, "splash=1");
-        });
+        if (tpOn is not null)
+            await DeepwaterLoot.SendAbout(members, a.Teleporter.Id,
+                member => SendObjectStates(member, a.Teleporter, tpOn, "active=1"));
+        if (pfIntro is not null)
+            await DeepwaterLoot.SendAbout(members, a.PreFight.Id,
+                member => SendObjectStates(member, a.PreFight, pfIntro, "active=2, lantern=2 (emerge)"));
+        if (rightSplash is not null)
+            await DeepwaterLoot.SendAbout(members, a.RightPool.Id,
+                member => SendObjectStates(member, a.RightPool, rightSplash, "splash=1"));
         module.Log($"{CharacterName(player)}: entered Kishara's Rest boss arena (#30); barrier sealed, ArenaTeleporter active, {VelkaSeenFlag} set");
     }
 
@@ -822,7 +830,7 @@ public static partial class DeepwaterVelka
     {
         if (a.PreFightRemoved) return;
         a.PreFightRemoved = true;
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+        await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), a.PreFight.Id, member =>
             global::Game.SendWorldRemoval(PlayerOf(member), a.PreFight.Id, $"0x02bd remove VelkaPreFight 0x{a.PreFight.Id:x}"));
     }
 
@@ -1259,7 +1267,7 @@ public static partial class DeepwaterVelka
         int nextPool = a.CressiePool == 2 ? 1 : 2;
         var dest = nextPool == 1 ? a.LeftPool : a.RightPool;
         if (!player.Area.Monsters.TryGetValue(a.CressieId, out var cressie) || cressie.Dead || cressie.Invulnerable) return;
-        if (cressie.BusyUntil > now)
+        if (cressie.Busy(now))
         {
             // Mid-swing: try again shortly rather than cut the swing.
             a.NextPoolSwapAt = Math.Min(a.NextPoolSwapAt, now + 1.0);
@@ -1289,13 +1297,17 @@ public static partial class DeepwaterVelka
         a.CressiePool = nextPool;
         var leftSplash = BaseStates(LeftEelLocatorType)?.Set("splash", nextPool == 1 ? 1 : 0);
         var rightSplash = BaseStates(RightEelLocatorType)?.Set("splash", nextPool == 2 ? 1 : 0);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
-        {
-            await global::Game.SendWorldRecord(PlayerOf(member), a.CressieId, InstanceProtocol.Teleport(a.CressieId, dest.X, dest.Y, worldZ: InstanceProtocol.FollowTerrainZ),
-                $"0x01b7 Cressie pool swap -> {(nextPool == 1 ? "Left" : "Right")} ({dest.X}, {dest.Y})");
-            if (leftSplash is not null) await SendObjectStates(member, a.LeftPool, leftSplash, $"splash={(nextPool == 1 ? 1 : 0)}");
-            if (rightSplash is not null) await SendObjectStates(member, a.RightPool, rightSplash, $"splash={(nextPool == 2 ? 1 : 0)}");
-        });
+        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), member =>
+            global::Game.SendWorldRecord(PlayerOf(member), a.CressieId,
+                InstanceProtocol.Teleport(a.CressieId, dest.X, dest.Y,
+                    worldZ: InstanceProtocol.FollowTerrainZ),
+                $"0x01b7 Cressie pool swap -> {(nextPool == 1 ? "Left" : "Right")} ({dest.X}, {dest.Y})"));
+        if (leftSplash is not null)
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), a.LeftPool.Id,
+                member => SendObjectStates(member, a.LeftPool, leftSplash, $"splash={(nextPool == 1 ? 1 : 0)}"));
+        if (rightSplash is not null)
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), a.RightPool.Id,
+                member => SendObjectStates(member, a.RightPool, rightSplash, $"splash={(nextPool == 2 ? 1 : 0)}"));
         await BossStates(player, a.CressieId, ("pool", nextPool));
         // DeepwaterEelBoss.ot's "Pool Leap" client Function eel_dive re-attaches her rider (DetachAllOfType + AddAttached of
         // DeepwaterBossNoClaws.ao), so only while Velka rides (Phase 1: rider = 1), as she dives into the new pool (G: the
@@ -1309,11 +1321,12 @@ public static partial class DeepwaterVelka
     {
         var leftOff = BaseStates(LeftEelLocatorType)?.Set("splash", 0);
         var rightOff = BaseStates(RightEelLocatorType)?.Set("splash", 0);
-        await global::Game.SendToAreaMembers(DeepwaterLoot.Members(player), async member =>
-        {
-            if (leftOff is not null) await SendObjectStates(member, a.LeftPool, leftOff, "splash=0");
-            if (rightOff is not null) await SendObjectStates(member, a.RightPool, rightOff, "splash=0");
-        });
+        if (leftOff is not null)
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), a.LeftPool.Id,
+                member => SendObjectStates(member, a.LeftPool, leftOff, "splash=0"));
+        if (rightOff is not null)
+            await DeepwaterLoot.SendAbout(DeepwaterLoot.Members(player), a.RightPool.Id,
+                member => SendObjectStates(member, a.RightPool, rightOff, "splash=0"));
     }
 
     /// <summary>A player who died in the arena while a boss stands gets Velka's remark (<c>Velka_PlayerDies_*</c>), once
@@ -1413,13 +1426,16 @@ public static partial class DeepwaterVelka
         var altarOn = BaseStates(DescensionObjectType)?.Set("enabled", 1).Set("visible", 1);
         int altarSize = Math.Max(1, Info(DescensionObjectType)?.Size ?? 3);
 
+        bool altarActorOrChest = Info(DescensionObjectType)?.ActorOrChest == true;
         foreach (var member in members)
-            member.SetBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize);
-        await global::Game.SendToAreaMembers(members, async member =>
-        {
-            if (tpOff is not null) await SendObjectStates(member, a.Teleporter, tpOff, "active=0");
-            if (altarOn is not null) await SendObjectStates(member, a.Altar, altarOn, "enabled=1, visible=1 (Velka Bloodline)");
-        });
+            member.SetObjectBlocker(a.Altar.Id, a.Altar.X, a.Altar.Y, altarSize, altarActorOrChest,
+                collisionRadius: null, blocks: null, phased: true);
+        if (tpOff is not null)
+            await DeepwaterLoot.SendAbout(members, a.Teleporter.Id,
+                member => SendObjectStates(member, a.Teleporter, tpOff, "active=0"));
+        if (altarOn is not null)
+            await DeepwaterLoot.SendAbout(members, a.Altar.Id,
+                member => SendObjectStates(member, a.Altar, altarOn, "enabled=1, visible=1 (Velka Bloodline)"));
 
         await GrantKill(player);
         await DropVictoryLoot(module, player, run, a, members);
@@ -1505,8 +1521,8 @@ public static partial class DeepwaterVelka
             var ground = new WorldItemObject(at.X, at.Y, drops[i].Item);
             // Quest items stay private to each eligible player (matching DeepwaterFairgraves.DropAllflame).
             uint id = member.Instance.Ground.Add(ground, member, shared: false);
-            await SendGroundItem(member, id, ground,
-                $"Velka quest drop {drops[i].Type.Name}", justDropped: true);
+            string name = ItemsFor(member).ByHash(ground.Item.TypeHash)?.Name ?? drops[i].Type.Name;
+            await SendGroundItem(member, id, ground, $"Velka quest drop {name}", justDropped: true);
         }
     }
 
@@ -1549,7 +1565,7 @@ public static partial class DeepwaterVelka
                 if (!PlayerActionCurrent(player, action) || player.PlayerLife == 0 || !a.BarrierClosed
                     || !PlayerWalk.InWalkUpRange(stop, (a.Teleporter.X, a.Teleporter.Y), tpReach)) return true;
                 var to = player.Layout.Near(a.Centre);
-                Interlocked.Increment(ref player.ActionCount);
+                BumpPlayerAction(player);
                 if (await global::Game.FadeTeleportPlayer(player, to, $"Allflame ArenaTeleporter 0x{a.Teleporter.Id:x}"))
                 {
                     await GameEvents.RunLocalGateUsed(player);

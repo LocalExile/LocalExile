@@ -265,10 +265,20 @@ public sealed class StashRules
                 rules._blightedMapMods.Add((ushort)blighted);
             if (modId == "AfflictionMapDeliriumStacks" && r.IntOrNull("HASH16") is int delirious)
                 rules._deliriousMapMods.Add((ushort)delirious);
-            var match = System.Text.RegularExpressions.Regex.Match(modId, "^Map(Conqueror|Elder)ContainsBoss([1-9])");
-            if (!match.Success || !int.TryParse(match.Groups[2].Value, out int guardian)
-                || guardian > AccountStash.SpecialGroups) continue;
-            int group = match.Groups[1].Value == "Conqueror" ? 2 : 3;
+            int group = 0, digitIndex = 0;
+            if (modId.StartsWith("MapConquerorContainsBoss", StringComparison.Ordinal))
+            {
+                group = 2;
+                digitIndex = "MapConquerorContainsBoss".Length;
+            }
+            else if (modId.StartsWith("MapElderContainsBoss", StringComparison.Ordinal))
+            {
+                group = 3;
+                digitIndex = "MapElderContainsBoss".Length;
+            }
+            if (group == 0 || modId.Length <= digitIndex) continue;
+            int guardian = modId[digitIndex] - '0';
+            if (guardian is < 1 or > 9 || guardian > AccountStash.SpecialGroups) continue;
             if (r.IntOrNull("HASH16") is int hash16)
                 rules._guardianMods[(ushort)hash16] = (group, guardian);
         }

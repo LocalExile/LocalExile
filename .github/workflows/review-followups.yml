@@ -1,0 +1,89 @@
+name: Sync PR review follow-ups
+
+on:
+  issues:
+    types: [opened, edited, deleted, closed, reopened, labeled, unlabeled, assigned, unassigned]
+  workflow_dispatch: {}
+
+permissions:
+  issues: write
+
+concurrency:
+  group: review-followups-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      contains(github.event.issue.labels.*.name, 'review-followup') ||
+      github.event.label.name == 'review-followup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const TRACKING_ISSUE = 2568;
+            const LABEL = 'review-followup';
+            const START = '<!-- review-followups:start -->';
+            const END = '<!-- review-followups:end -->';
+
+            const issues = await github.paginate(github.rest.issues.listForRepo, {
+              ...context.repo,
+              state: 'open',
+              labels: LABEL,
+              per_page: 100,
+            });
+
+            const items = issues
+              .filter(i => !i.pull_request && i.number !== TRACKING_ISSUE)
+              .sort((a, b) => a.number - b.number);
+
+            const unclaimed = items.filter(i => i.assignees.length === 0);
+            const inProgress = items.filter(i => i.assignees.length > 0);
+
+            const formatItem = (i, includeAssignees) => {
+              const prMatch = (i.body || '').match(/Found while reviewing #(\d+)/i);
+              const prSuffix = prMatch ? ` (from #${prMatch[1]})` : '';
+              const assignees = includeAssignees
+                ? ` — ${i.assignees.map(a => '@' + a.login).join(', ')}`
+                : '';
+              return `- [ ] #${i.number} — ${i.title}${prSuffix}${assignees}`;
+            };
+
+            const section = [
+              START,
+              '### Unclaimed',
+              unclaimed.length ? unclaimed.map(i => formatItem(i, false)).join('\n') : '_None right now._',
+              '',
+              '### In Progress',
+              inProgress.length ? inProgress.map(i => formatItem(i, true)).join('\n') : '_None right now._',
+              END,
+            ].join('\n');
+
+            const { data: tracker } = await github.rest.issues.get({
+              ...context.repo,
+              issue_number: TRACKING_ISSUE,
+            });
+
+            const body = tracker.body || '';
+            const startIdx = body.indexOf(START);
+            const endIdx = body.indexOf(END);
+            if (startIdx === -1 || endIdx <= startIdx) {
+              core.setFailed(`Tracking issue #${TRACKING_ISSUE} is missing ${START} / ${END} markers.`);
+              return;
+            }
+
+            const updated = body.slice(0, startIdx) + section + body.slice(endIdx + END.length);
+            if (updated === body) {
+              core.info('Tracking issue is already up to date.');
+              return;
+            }
+
+            await github.rest.issues.update({
+              ...context.repo,
+              issue_number: TRACKING_ISSUE,
+              body: updated,
+            });
+            core.info(`Updated #${TRACKING_ISSUE}: ${unclaimed.length} unclaimed, ${inProgress.length} in progress.`);

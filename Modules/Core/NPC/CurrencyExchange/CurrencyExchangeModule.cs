@@ -55,8 +55,7 @@ public sealed class CurrencyExchangeModule : IModule
         GameEvents.NpcOption.Add(module.Manifest.Id, async talk =>
         {
             if (!talk.Script.Contains("CurrencyExchangeWindow", StringComparison.Ordinal)) return false;
-            await WorldOf(talk.Player).NpcClose("0x0084 close NPC dialogue for the Currency Exchange");
-            await Open(talk.ModPlayer);
+            await Open(talk.ModPlayer, shortcut: true);
             return true;
         });
         GameEvents.Command(module.Manifest.Id, "exchange", "/exchange (opens the Currency Exchange)", (player, args) => Open(PlayerOf(player)));
@@ -125,20 +124,31 @@ public sealed class CurrencyExchangeModule : IModule
 
     Task Light(IPlayer player) => player.Send(Wire.OrdersWaiting(), "0x02fa orders wait to be claimed");
 
-    async Task Open(IPlayer player)
+    async Task Open(IPlayer player, bool shortcut = false)
     {
         var raw = PlayerOf(player);
-        if (!IsUnlocked(raw))
+        var dialogue = global::Game.NpcDialogue.ForOption(raw);
+        bool unlocked = IsUnlocked(raw);
+        if (shortcut || unlocked)
+        {
+            if (await CloseNpcForOtherPanel(raw, "0x0084 close NPC dialogue for the Currency Exchange",
+                raw.ActionCount, dialogue) is not { } closed) return;
+            dialogue = closed;
+        }
+        if (!unlocked)
         {
             await player.Tell("The Currency Exchange unlocks in Act 6 (Lioneye's Watch).");
             return;
         }
-        if (raw.TalkingTo != 0)
-            await WorldOf(player).NpcClose("0x0084 close NPC dialogue for the Currency Exchange");
-        raw.StashOpen = false;
-        raw.GuildStashOpen = false;
-        raw.TradeStashOpen = false;
-        await WorldOf(player).OpenWindow(Window, Wire.WindowUi, "0x007b open the Currency Exchange");
+        lock (raw.Npcs)
+        {
+            if (!dialogue.Current()) return;
+            raw.StashOpen = false;
+            raw.GuildStashOpen = false;
+            raw.TradeStashOpen = false;
+        }
+        await ModuleWorld.OpenWindow(raw, Window, InstanceWaypoints.OpenUi(Wire.WindowUi),
+            "0x007b open the Currency Exchange", dialogue);
     }
 
     ExchangeItems ItemsOf(IPlayer player) => ExchangeItems.For(WorldOf(player).Crafting);
@@ -314,22 +324,33 @@ public sealed class CurrencyExchangeModule : IModule
 
     static readonly string[] CurrencyExchangeFeeInputs = ["base_fee", "gold_fee", "items_per_gold"];
 
-    /// <summary>The table's fee by the option: gold per item, or for a cheap item items per gold, which a dearer fee makes fewer.</summary>
+    /// <summary>The table's fee by the option: gold per item, or for a cheap item items per gold, which a dearer fee
+    /// makes fewer; at least 1. A <see cref="ExchangeOptions.GoldFee"/> of exactly 0 makes it 0 (free), a negative or
+    /// non-finite one counts as 1, and a <c>currency_exchange_gold_fee</c> quantity still overrides the result either
+    /// way: exactly 0 is free, anything else at least 1.</summary>
     static uint FeeOf(IPlayer player, ExchangeItems.Row row)
     {
         double multiplier = Options.GoldFee;
-        double fee = Math.Max(1, Math.Round(row.ItemsPerGold ? row.Fee / Math.Max(multiplier, .01) : row.Fee * multiplier));
+        if (!double.IsFinite(multiplier) || multiplier < 0) multiplier = 1;
+        bool free = multiplier == 0;
+        double fee = free ? 0 :
+            Math.Max(1, Math.Round(row.ItemsPerGold ? row.Fee / Math.Max(multiplier, .01) : row.Fee * multiplier));
         if (Quantities.HasOverrides)
             fee = Quantities.OfDouble("currency_exchange_gold_fee", fee, CurrencyExchangeFeeInputs,
                 [row.Fee, multiplier, row.ItemsPerGold ? 1 : 0], LeagueFor(PlayerOf(player)));
-        return (uint)Math.Clamp(fee, 1, uint.MaxValue);
+        return fee == 0 ? 0 : (uint)Math.Clamp(fee, 1, uint.MaxValue);
     }
 
     Task SendFee(IPlayer player, uint item)
     {
         if (!ItemsOf(player).ByHash.TryGetValue(item, out var row)) return Task.CompletedTask;
         uint fee = FeeOf(player, row);
-        return player.Send(Wire.Fee(item, fee, row.ItemsPerGold), $"0x02f7 gold fee of {row.Id}: {fee}");
+        // The client takes a fee of 0 for one it has not heard yet, and works out items per gold as (amount + fee - 1)
+        // / fee in 32 bits: a free order goes out as a billion items per gold, which shows as 1 gold for any amount an
+        // order takes.
+        return fee == 0
+            ? player.Send(Wire.Fee(item, 1_000_000_000, true), $"0x02f7 gold fee of {row.Id}: free")
+            : player.Send(Wire.Fee(item, fee, row.ItemsPerGold), $"0x02f7 gold fee of {row.Id}: {fee}");
     }
 
     Task SendPartners(IPlayer player, uint item)
@@ -375,7 +396,8 @@ public sealed class CurrencyExchangeModule : IModule
             await player.Tell("Currency Exchange: maximum number of active orders reached.");
             return;
         }
-        ulong fee = FeeOf(player, want), gold = want.ItemsPerGold ? (request.WantCount + fee - 1) / fee : request.WantCount * fee;
+        ulong fee = FeeOf(player, want);
+        ulong gold = fee == 0 ? 0 : want.ItemsPerGold ? (request.WantCount + fee - 1) / fee : request.WantCount * fee;
         if (gold > uint.MaxValue)
         {
             await player.Send(Wire.Error(Wire.ErrorGenericOrderFailure), "0x02f9 Currency Exchange gold fee overflow");
@@ -485,6 +507,19 @@ public sealed class CurrencyExchangeModule : IModule
         var owner = PlayerOf(player);
         var inv = global::Game.ItemsOf(owner);
 
+        // Resolve stack-limit subscribers once before either transaction (they run outside SaveDatabase._gate); the
+        // order's item type is revalidated inside.
+        var orderBefore = BookOf(player).Orders.Find(o => o.Id == claim.Order);
+        if (orderBefore is null || orderBefore.State == Wire.OrderState.Listed) return;
+        uint itemBefore = bought ? orderBefore.Want : orderBefore.Have;
+        if (ItemsFor(owner).ByHash(itemBefore) is not { } catalogBefore) return;
+        var prototypeBefore = ItemCatalog.Create(catalogBefore);
+        var shapeBefore = global::Game.ShapeOf(prototypeBefore);
+        (int Limit, int FullLimit) limitsBefore = shapeBefore is null
+            ? (Math.Max(1, (int)catalogBefore.MaxStack), 0)
+            : PlayerInventories.ResolveStackLimits(prototypeBefore, global::Game.ShapeOf);
+        int maxStackBefore = limitsBefore.Limit;
+
         if (claim.ToCursor)
         {
             InventoryItem? removedCursor = null, addedCursor = null;
@@ -495,8 +530,10 @@ public sealed class CurrencyExchangeModule : IModule
                     || current.State == Wire.OrderState.Listed) return false;
                 uint item = bought ? current.Want : current.Have;
                 uint available = bought ? current.ClaimWant : current.ClaimHave;
-                if (available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType) return false;
-                int maxStack = Math.Max(1, (int)catalogType.MaxStack);
+                if (item != itemBefore || available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType) return false;
+                var prototype = ItemCatalog.Create(catalogType);
+                var shape = global::Game.ShapeOf(prototype);
+                int maxStack = maxStackBefore;
                 var held = inv.Items(PlayerInventories.Cursor).FirstOrDefault();
                 if (held is not null && (held.Item.TypeHash != item || held.Item.StackSize >= maxStack)) return false;
                 int room = held is null ? maxStack : maxStack - held.Item.StackSize;
@@ -512,8 +549,6 @@ public sealed class CurrencyExchangeModule : IModule
                 });
                 if (!savedOk || taken == 0 || cursorOrder is null) return false;
 
-                var prototype = ItemCatalog.Create(catalogType);
-                var shape = global::Game.ShapeOf(prototype);
                 if (held is null)
                 {
                     var created = prototype with { StackSize = (ushort)taken };
@@ -551,12 +586,12 @@ public sealed class CurrencyExchangeModule : IModule
                 || current.State == Wire.OrderState.Listed) return (0, (IReadOnlyList<PlayerInventories.Stacking>)[]);
             uint item = bought ? current.Want : current.Have;
             uint available = bought ? current.ClaimWant : current.ClaimHave;
-            if (available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType)
+            if (item != itemBefore || available == 0 || ItemsFor(owner).ByHash(item) is not { } catalogType)
                 return (0, (IReadOnlyList<PlayerInventories.Stacking>)[]);
             receivedType = catalogType;
-            int maxStack = Math.Max(1, (int)catalogType.MaxStack);
-            wanted = claim.PressKind == 0 ? available : Math.Min(available, (uint)maxStack);
-            return ItemMoves.ReceiveCurrency(inv, ItemCatalog.Create(catalogType), (int)wanted, global::Game.ShapeOf, into =>
+            var prototype = ItemCatalog.Create(catalogType);
+            wanted = claim.PressKind == 0 ? available : Math.Min(available, (uint)maxStackBefore);
+            return ItemMoves.ReceiveCurrency(inv, prototype, (int)wanted, global::Game.ShapeOf, into =>
                 WorldOf(player).AccountData.Change(SaveKey, json =>
                 {
                     var book = ExchangeBook.Parse(json);
@@ -564,7 +599,7 @@ public sealed class CurrencyExchangeModule : IModule
                         || debited != (uint)into) return null;
                     changed = updated;
                     return book.Serialize();
-                }));
+                }), limitsBefore);
         });
         if (changed is not null) await SendOrder(player, changed, "claimed");
         foreach (var stack in stacks)

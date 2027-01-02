@@ -13,6 +13,37 @@ namespace GameServer.Core.Diagnostics;
 public static class ServerLog
 {
     static int installed;
+    static PacketLogQueue? diagnosticQueue;
+    static volatile bool diagnosticsDrained;
+    static readonly Lock DiagnosticGate = new();
+
+    static PacketLogQueue? EnsureDiagnosticQueue()
+    {
+        if (diagnosticsDrained) return null;
+        if (Volatile.Read(ref diagnosticQueue) is { } existing) return existing;
+        lock (DiagnosticGate)
+        {
+            if (diagnosticsDrained) return null;
+            if (diagnosticQueue is null)
+                Volatile.Write(ref diagnosticQueue, new(Console.WriteLine, 4096, "diagnostic-log", "lines"));
+            return diagnosticQueue;
+        }
+    }
+
+    /// <summary>Queues a diagnostic without waiting for console output. Overflow is reported by the worker.</summary>
+    public static void EnqueueDiagnostic(string line) => EnsureDiagnosticQueue()?.Write(line);
+
+    /// <summary>Waits up to <paramref name="timeout"/> for queued diagnostic lines to drain at shutdown.</summary>
+    public static void DrainDiagnostics(TimeSpan timeout)
+    {
+        PacketLogQueue? queue;
+        lock (DiagnosticGate)
+        {
+            diagnosticsDrained = true;
+            queue = diagnosticQueue;
+        }
+        queue?.CompleteAndWait(timeout);
+    }
 
     public static void Install(string name)
     {
@@ -129,7 +160,7 @@ public sealed class TimestampedWriter(TextWriter inner, Func<DateTime>? clock = 
 /// ai (monster chase moves), packets (every message in both directions, hex), client (every C→S message, ticks too, hex), projectiles (each projectile release,
 /// flight visual, area object and end), sync (the server's position estimates every 50 ms, QPC stamped, for
 /// scripts/re/sync_report.py), combat (each kill explosion and its hits), hits (each per-victim hit feedback, stun recovery and life line), skills (each gem skill a stat rebuild
-/// resolves), budget (each world frame whose step, settle and write took longer than a frame). The older Game_MOVE_TRACE=1 and Game_LATENCY_METRICS=1 still turn on move and latency.
+/// resolves), drops (drop rolls and ground placements), budget (each world frame whose step, settle and write took longer than a frame). The older Game_MOVE_TRACE=1 and Game_LATENCY_METRICS=1 still turn on move and latency.
 /// </summary>
 public static class ServerTrace
 {
@@ -146,6 +177,7 @@ public static class ServerTrace
     public static readonly bool Combat = Enabled("combat");
     public static readonly bool Hits = Enabled("hits");
     public static readonly bool Skills = Enabled("skills");
+    public static readonly bool Drops = Enabled("drops");
     public static readonly bool Budget = Enabled("budget");
 
     public static bool Enabled(string category) => On.Contains("all") || On.Contains(category);

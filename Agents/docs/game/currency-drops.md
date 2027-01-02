@@ -21,7 +21,7 @@ are the Gateway's own table.
 
 ## 2. The core table
 
-world.db's `drop_currency_weights` (36 rows, all `core`/`estimated`, 34 enabled) is the pool; `ItemDrops.Currency` is the compiled
+world.db's `drop_currency_weights` (36 rows, all `core`/`estimated`, 33 enabled) is the pool; `ItemDrops.Currency` is the compiled
 24-entry fallback (sum 4049.51) used only while the table is empty or the database fails to load. The first 24 rows
 below are that fallback's; the rest are added by `sql/updates/*/*_currency_drop_gaps.sql`. The category is 35% of an
 item drop (`drop_multiplier_currency` scales that category only). Shares below are conditional on a currency drop,
@@ -68,9 +68,12 @@ measurement. Orb of Unmaking copies Orb of Regret, and Hinekora's Lock copies th
 | Instilling Orb | `CurrencyInstillingOrb` | 40 | 16 | uncommon, between Blessed and Regal |
 | Enkindling Orb | `CurrencyEnkindlingOrb` | 40 | 16 | uncommon, between Blessed and Regal |
 | Stacked Deck | `DivinationCardDeck` (a card base) | 50 | 2 | rare outside league mechanics, as Exalted |
-| Cartographer's Chisel | `CurrencyMapQuality` | 52 | 35 | fairly common in its range, near Chaos/Scouring |
+| Cartographer's Chisel | `CurrencyMapQuality` | 52 | 12 | disabled (see below) |
 | Fracturing Orb | `CurrencyFractureRare` | 68 | 0.2 | core drop since 3.28; very rare |
 | Orb of Unmaking | `CurrencyAtlasPassiveRefund` | 70 | 25 | as Orb of Regret (owner's judgment) |
+
+Ordinary Cartographer's Chisels (`CurrencyMapQuality`) no longer drop or appear in rewards.
+Existing stacks remain usable on maps. Maven's chisels keep their separate sources.
 
 Engineer's and Harbinger's Orbs are kept but `enabled = 0` (`pending_world`/`currency_drop_unusable_orbs`): the client's
 `CurrencyItems` gives both "This item is no longer usable." with an empty `Action`, and the 3.29.3d client does not start

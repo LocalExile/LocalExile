@@ -59,6 +59,7 @@ public sealed partial class DeepwaterModule : IModule
         DeepwaterLanterns.LoadGameData();
         DeepwaterLocker.LoadGameData();
         DeepwaterMonsters.LoadGameData();
+        DeepwaterAltars.LoadGameData();
         DeepwaterLoot.LoadGameData();
         DeepwaterEncounters.LoadGameData();
         DeepwaterExtraction.LoadGameData();
@@ -115,9 +116,11 @@ public sealed partial class DeepwaterModule : IModule
         public int ChestReach;
         public (int X, int Y) LockerAt, PortalAt;
         public int LockerReach, PortalReach;
-        public bool LockerOpen, DeckSpawned;
+        public bool LockerOpen, LockerLidOpen, DeckSpawned;
+        public NpcDialogue? LockerReopen;
         // Valerie's "Take Chart": the chart device opens with its reward window, and again once the reward is taken.
-        public bool DeviceAfterReward, DeviceWithReward;
+        public NpcDialogue? DeviceAfterReward;
+        public bool DeviceWithReward;
         // A started Chart or Voyage waiting at the deck's Bathysphere (DeepwaterStart), when its opening ends (instance
         // seconds, 0 once open), and a start waiting for the collection's confirmation (op 8).
         public MapDevice.Run? Armed;
@@ -144,6 +147,7 @@ public sealed partial class DeepwaterModule : IModule
         DeepwaterClientCalls.Log = module.Log;
         string id = module.Manifest.Id;
         GameEvents.ItemEnchantingQuery.Add(id, DeepwaterDucats.Enchantings);
+        GameHooks.MonsterSpawned.Add(id, DeepwaterMonsters.ShieldPhantasm);
         module.Lifetime.Own(Quests.Register(id, [new DeepwaterQuests()]));
         // The league monsters' more life (DeepwaterLifeScalingPerLevel) and Cursed Ducat toughness more life, as Harvest's grove monsters.
         module.Lifetime.Own(MonsterModEffects.HandOverMore([DeepwaterMonsters.LevelMoreLife, DeepwaterCursedDucats.CursedMoreLife], []));
@@ -163,6 +167,7 @@ public sealed partial class DeepwaterModule : IModule
             _hubOwners.Clear();
             _light.Clear();
             DeepwaterBuffs.ClearCache();
+            DeepwaterAltars.ClearCache(module);
             DeepwaterLanterns.ClearCache();
             DeepwaterClientCalls.Log = static _ => { };
         }));
@@ -186,6 +191,7 @@ public sealed partial class DeepwaterModule : IModule
         GameEvents.BeforeEnterMessages.Add(id, player =>
         {
             var modPlayer = PlayerOf(player);
+            DeepwaterAltars.Arrive(player);
             string area = modPlayer.AreaId;
             bool isEncounter = DeepwaterGrid.IsEncounter(area);
             if (area != HubId && !isEncounter) return [];
@@ -205,22 +211,26 @@ public sealed partial class DeepwaterModule : IModule
                         {
                             isEnded = existing.Phase == DeepwaterRun.RunPhase.Ended;
                             isController = !isEnded && existing.ControlsLanterns(modPlayer.Character);
-                            isOwner = !isEnded && modPlayer.Character.Equals(existing.Owner, StringComparison.OrdinalIgnoreCase);
+                            isOwner = !isEnded && Saves.SaveNames.Equals(modPlayer.Character, existing.Owner);
                         }
                         else
                         {
                             string expectedOwner = PlanOf(instance.Map)?.Owner ?? modPlayer.Character;
-                            isController = isOwner = modPlayer.Character.Equals(expectedOwner, StringComparison.OrdinalIgnoreCase);
+                            isController = isOwner = Saves.SaveNames.Equals(modPlayer.Character, expectedOwner);
                         }
                     }
                 }
                 var removed = new List<string>(2);
-                if (isController) player.Character.QuestFlags.Add(DeepwaterConstants.LanternController);
-                else if (player.Character.QuestFlags.Remove(DeepwaterConstants.LanternController)) removed.Add(DeepwaterConstants.LanternController);
-                if (isOwner) player.Character.QuestFlags.Add(DeepwaterConstants.MapOwner);
-                else if (!(isEnded && HubOwner(player)) && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner))
-                    removed.Add(DeepwaterConstants.MapOwner);
+                lock (player.Character.QuestFlagsLock)
+                {
+                    if (isController) player.Character.QuestFlags.Add(DeepwaterConstants.LanternController);
+                    else if (player.Character.QuestFlags.Remove(DeepwaterConstants.LanternController)) removed.Add(DeepwaterConstants.LanternController);
+                    if (isOwner) player.Character.QuestFlags.Add(DeepwaterConstants.MapOwner);
+                    else if (!(isEnded && HubOwner(player)) && player.Character.QuestFlags.Remove(DeepwaterConstants.MapOwner))
+                        removed.Add(DeepwaterConstants.MapOwner);
+                }
                 if (removed.Count > 0) CharacterSaves.ChangeQuestFlags(CharacterName(player), removed, on: false);
+                player.RefreshBlockers();
                 if (DeepwaterRuleset.Row is { } rules)
                     result.Add(($"0x001f ruleset DeepwaterRules (row {rules})", InstanceProtocol.AddRuleset(rules)));
             }
@@ -266,6 +276,7 @@ public sealed partial class DeepwaterModule : IModule
             Program.ViewOf.Value = player;
             try
             {
+                await DeepwaterAltars.Show(module, player);
                 await SpawnRowboat(module, player);
                 await SpawnCoastBathysphere(module, player);
                 var modPlayer = PlayerOf(player);
@@ -304,6 +315,7 @@ public sealed partial class DeepwaterModule : IModule
         });
         GameEvents.AreaTick.Add(id, GameEvents.Always(async (player, _) =>
         {
+            DeepwaterAltars.State(player);
             await DeepwaterBuffs.Tick(module, player);
             await DeepwaterUpgrades.TickAdrenaline(module, player);
             await DeepwaterProgression.TickQuestPickups(player);
@@ -327,6 +339,7 @@ public sealed partial class DeepwaterModule : IModule
             await DeepwaterExtraction.Tick(module, player, run, failRun);
             await DeepwaterVelka.Tick(module, player, run);
             await DeepwaterSpawners.Tick(module, player, run);
+            await DeepwaterTraps.Tick(module, player, run);
             await TickAutoLantern(module, player, run);
         }));
         // Flag loot before inventory insertion so it cannot merge into a secured stack.
@@ -412,6 +425,13 @@ public sealed partial class DeepwaterModule : IModule
         // The Drowning slow; the encounter buffs' chances (Craiceann's Call, Sailor's Lantern); final-lantern Adrenaline.
         GameEvents.PlayerStatSources.Add(id, (player, sources) =>
             DeepwaterUpgrades.PlayerStats(player, DeepwaterBuffs.PlayerStats(player, _light.WithSlow(player, sources))));
+        // The Blessings of the Deep: modifiers like passives', and right-click removable.
+        GameEvents.PlayerModifiers.Add(id, DeepwaterAltars.Modifiers);
+        GameEvents.BuffCancel.Add(id, (player, buff) => DeepwaterAltars.Cancel(module, player, buff));
+        // A refused move leaves the player here: the icons and stats of what an altar changed meanwhile are sent again.
+        GameEvents.TransferFailed.Add(id, player => DeepwaterAltars.Show(module, player));
+        // The Blessings of the Deep turn common currency into rarer as it drops.
+        GameEvents.GroundItemPreparing.Add(id, DeepwaterAltars.Convert);
         // Craiceann's Call crabs; Act 1 Deepwater Fairgraves (1_1_9); Kishara's Rest Velka & Cressie (#30);
         // chart_rare_monsters_drop_dead_mans_sulphur (0-alloc when inactive).
         GameEvents.MonsterKilled.Add(id, async kill =>

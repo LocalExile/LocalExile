@@ -8,7 +8,24 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
 
 ### Monsters: beyond `/spawn_mob`
 
+- Check Arc and Herald of Thunder against surviving Mystic Fetishes after the King's maze and on re-entry.
+- Check armour on bandit champions and the Frostfire Mage during movement and attacks.
 - Compare mercenary beacon, smoke mine and projectile explosion visuals during party play.
+- Compare the Wild Hellion's burning ground radius with Harvest encounter footage.
+- Check Daresso's Dream cage animations and distant wave targeting with players at opposite gates.
+- The Bladefalls of Rheniot, IzaroDaemon and the Guardians of Solaris (effects 5314, 5312, 5315) still land as circles.
+  They share the monster volley stats; time where their casts start the volleys on the client first.
+- The Bladefall rows 5319, 5321 and 5322 carry `active_skill_area_of_effect_radius_+%_final` 50, unused by the volleys.
+  The client's widths for 5319 and 5321 are without it; read 5322's on the client.
+- Kraityn's archers are granted Alira's cascade (8429) too, with their own arrow (6576): their cascade does not run
+  yet. Alira's arrow rain lays no chaos cloud.
+- The falling arrows of Ralakesh's archers' rains were not seen on screen. A summoned archer casts its rain directly,
+  and that hit does not wait for the arrows.
+- Depraved Trinity's 8479 / 8480 cascades use their own arm count and shape: `trigger_cascade_number_of_arms` arms
+  (not one more, as for Maligaro), stepping 5 cells whatever their A and B stats say.
+- Maligaro's cascade spikes do not apply 1488's `firestorm_base_area_of_effect_+%` -40.
+  His clone's Bladefall (1489) goes through the monsters' Firestorm path, which skips its -60 minion penalty.
+  Check on the client that a player's freeze does not pause the cascade (only a server-injected one was tried).
 - Reef still needs a visual check of Nassar on a second client joining mid-fight and after re-entry.
 - Verify customized attacks after possession and shared buff visuals during co-op viewer changes in the client.
 - Compare architect hazard contact widths, Expedition scatter and Legion projectile slowdown with encounter footage.
@@ -18,6 +35,7 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   areas are populated with their MonsterPacks and unique boss ([14](../docs/protocol/14-monster-packs.md));
   Twilight Strand has a provisional 45-monster calibration cap; complete official population and placement rules
   remain unresolved because the reference capture misses its opening.
+  The level 7+ Ruthless Strand still needs a live check of normal Hillock and his starter drop.
   Verify the weighting of extra members in packs without flagged entries against an official spawn.
   emerge monsters rise near the player ([10](../docs/protocol/10-chat-and-commands.md) §5).
   Compare Abyss pit clearance on the Blood Aqueduct stairs with the client after a pit opens.
@@ -25,6 +43,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   and cooldowns against an official encounter ([status](../status/monsters.md#partly-working)).
   Act 10 has three heart intervals and the allied finale; calibrate HP thresholds, AI weights and hazard geometry.
   Check Malachai’s two Act 4 cleanses, estimated heart thresholds and recovery against a reference fight.
+  Check Black Core re-entry during a heart phase and immediately after the heart dies in Act 4 and maps.
+  Compare Core's natural combat timing and recovery against a reference fight.
   Calibrate Act 5 Kitava's attack weights, shockwave reach, swipe hit intervals, darkness trails and X Blast radii
   against a campaign capture.
   Verify Casticus's raven release timing, lifetime and recipient of the summon skill's damage reduction against a
@@ -49,6 +69,26 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Act 11 pinnacle bosses (Maven, Infinite Hunger, Black Star, Eater of Worlds, Searing Exarch, and Incarnations of
   Neglect, Fear, and Dread) have dedicated multi-phase controllers and boss drop tables.
   Check Maven returns mid-memory and mid-beam, Hunter party kill credit and gate cleanup, and Colosseum swap timing.
+  Check Eater's sphere selection across the 29 markers, laser growth and five-second attack spacing.
+  Check normal Doom's 60-second repeat. Capture a fourth Uber Doom to verify the sphere count
+  after 6, 7 and 9 and the interval after a failed round. Verify the Uber wall spacing and star angle.
+  Time the first Uber stalker wave and check whether any new orbs appear after the first 18.
+  Check observer re-entry after integration with #2780. Compare the 3.30 actor skill list with
+  3.29.3d before changing the Doom laser slot to 0x4011.
+  Check the surviving client's view during an unload at the last charge or a stalker spawn.
+  Verify the death screen and boss life bar after simultaneous Drowning deaths on two clients.
+  Compare Doom queued during Hunger and the Uber beam's turns after a blink behind the boss with retail.
+  Verify the post-boss Envoy pose and dialogue for a party member. Check the three beam origins
+  when a moving target crosses the front of the boss. Join with a second client during the opening reply
+  to verify that Maven speaks once for the party, even if nobody attacks. Check small tentacles
+  after a party member's first hit on the Eater's energy shield. Check the lit cores and both waves of
+  links at the last charge. Check Maven's exit against her last syllable and the spacing of the
+  opening lines and Consume! in other languages.
+  Compare Eater's single beam width, aim lock, turn rate, tentacle spacing and return timing with retail.
+  Check Writhing Mass clearance at melee range and which arms appear when only their tips cross the edge.
+  Verify the entrance trigger distance and Doom pulse visuals. Check Hunger's landing timing at
+  maximum beam range on both difficulties.
+  Check late entrants see the current ring size and the positions of all active stalkers.
   Check the Infinite Hunger's pre-submerge visual and mire timing against retail. Verify party exits and late joins.
   Neglect's Sky Fall and dodges and Dread's tendrils and beam lanes have live coverage.
   Check the remaining encounters and tune Neglect's beam width and lock delay against a reference.
@@ -63,9 +103,8 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Historical LocalExile controls verify chase response, turning, pacing and native pause; this port awaits a rerun.
   Automated cadence and lifecycle checks retain interruption and stage-completion guards.
   Ordinary Melee follows resolved native clip clocks, including slow spans and published action-speed changes.
-- **Start:** the systems the 74 unsupported monster mods need (auras on allies, retaliation and on-death skills, ailments and
-  curses on the player; [14](../docs/protocol/14-monster-packs.md) §5), live calibration and passivity retest of
-  Act 1–10 boss controllers,
+- **Start:** the systems the 13 unsupported monster mods need ([14](../docs/protocol/14-monster-packs.md) §5), live
+  calibration and passivity retest of Act 1–10 boss controllers,
   ground sampling on mixed tiles and pack draw order, the varieties with BlightTower components
   (each needs its deserializer, schema.md; NPC, InteractionAction and Timer are written), tile spawner bosses
   (Marceus), and wiring campaign Bestiary, Blight, Delirium and Vaal Side Area encounters once their league
@@ -87,8 +126,13 @@ Items keep the Roadmap's priority groups, and are in rough priority order within
   Compare hired follower attack timing and ground effects with rendered encounters at different attack speeds.
   Emerge monsters: the official emerge distance and whether a pack rises together are unknown (the server's `.ais`
   files); types whose Transitionable lists more states (SpiderBoss: 3) are still created risen.
-  Corpse consumers still need authoritative final-death registration and identity; one-use consumption exists only as
-  Deathrattle's `SpawnedMonster.CorpseConsumed` flag, with no reservation shared between consumers.
+  Corpse consumers still need authoritative final-death registration and identity. One-use consumption is the
+  `SpawnedMonster.CorpseConsumed` flag. Revivals also share a reservation (`Game.MapRevives` / `MarkRaised`): restless
+  dead, revive-once, Synthesised allies, Soul Conduit, Revive Undead and Fleshrend raises ask it before taking a body.
+  The Strongbox revive does not ask (`StrongboxDaemonSpells.cs`). Eating, offerings, spectre raises, explosions and
+  player skills check the flag, not the reservation. A queued revival that pays nothing (restless dead
+  or a Valdo reviving pack) does not keep the body from the Synthesised ally and revive-once: they take it,
+  whichever kill handler ran first.
   Preserve zero-Life, type, spectre and owned restrictions; dead snapshots also need Actor's conditional death bytes.
   Check every new component with `scripts/re/frida/check-components.js`.
   Extend contact timing to off-hand/special actions only after resolving their actual AO, animation category and

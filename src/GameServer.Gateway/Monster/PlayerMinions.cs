@@ -83,7 +83,7 @@ public sealed class PlayerMinions
     public enum OutputKind { Packet, Life, EnergyShield, Experience, Flinch, Remove, Vaal, QuestFlags, QuestKill, QuestTransition, QuestRoomRemove, PlayerKill, Charges, Passives, GemInventory, MonsterType, GolemAction, GolemIncoming, RighteousFireRing, GroundItem }
     /// <summary>An exact retained RF owner and ring id for create/wake output; never the generic monster-target path.</summary>
     public sealed record RighteousFireRingReceipt(RighteousFireState State, uint Ring);
-    public sealed record Output(byte[] Packet, string? Log, uint? TargetId = null, SpawnedMonster? Target = null,
+    public record Output(byte[] Packet, string? Log, uint? TargetId = null, SpawnedMonster? Target = null,
         OutputKind Kind = OutputKind.Packet, double Until = 0, int Action = 0,
         AreaTransitionObject? Transition = null, MonsterInfo? Kill = null, IReadOnlyList<AcceptedCharges>? Charges = null, IReadOnlyList<(byte Row, uint[] Items)>? GemRows = null, long GemLayout = 0, (int X, int Y)? At = null, (ushort Row, byte Level)? MonsterType = null,
         RighteousFireRingReceipt? RighteousFireRing = null, uint? WorldId = null, bool CreatesObject = false, bool RemovesObject = false, byte DeathKind = 0)
@@ -92,6 +92,11 @@ public sealed class PlayerMinions
         /// and records are sent with the player as the viewer, so they never enter the area's shared record.</summary>
         public bool Private { get; init; }
 
+        /// <summary>When set on a direct skill-roster <see cref="OutputKind.Packet"/> output (requires <c>WorldId</c>),
+        /// invalidates that minion's committed skill signature only when admitted on either the batched or single-item
+        /// path.</summary>
+        public object? InvalidatesSkillSignature { get; init; }
+
         // Preserve the grounded fallback, but sample elevation only when the correction is admitted.
         public float? TeleportGroundZ { get; private init; }
 
@@ -99,6 +104,20 @@ public sealed class PlayerMinions
             float groundZ = InstanceProtocol.FollowTerrainZ) =>
             new([], log, id, monster, At: at, WorldId: id) { TeleportGroundZ = groundZ };
     }
+    // Only a removed quest wall needs the flag that identified it before CommitQuestFlags cleared the map.
+    public sealed record QuestRoomRelease : Output
+    {
+        public string? Flag { get; }
+        public WorldObject? Incarnation { get; init; }
+
+        public QuestRoomRelease(uint id, string? flag)
+            : base([], null, TargetId: id, Kind: OutputKind.QuestRoomRemove)
+        {
+            Flag = flag;
+            Private = true;
+        }
+    }
+
     public sealed record AcceptedCharges(bool KillEvent, bool Critical, MonsterRarity Rarity, string? Effect,
         IReadOnlyDictionary<uint, int>? Skill, bool Primary, double At, bool Killed = false, bool Frozen = false,
         int Poisons = 0, bool Bleeding = false, bool Marked = false, bool SelfBleeding = false, bool SelfPoisoned = false)
@@ -117,9 +136,15 @@ public sealed class PlayerMinions
     {
         public int KillChargesPct { get; init; }
         public int KillGainIncrease { get; init; }
+        public int SpeciesPct { get; init; }
     }
     public readonly List<Output> OutputQueue = [];
     public readonly List<FlaskReward> FlaskRewards = [];
+    /// <summary>The quest flags each committed kill changed and made effective, still to be published. They wait
+    /// here, not in the module that committed them, so a module reload before they are published does not lose
+    /// them.</summary>
+    public readonly System.Collections.Concurrent.ConcurrentQueue<(List<string> Changed, List<string> Effective)>
+        PendingKillQuestFlags = new();
     // Late kill notices must not pay twice, but the credit record need not keep a removed victim alive.
     public sealed class KillCredits
     {

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace GameServer.Data.Terrain.Generation;
@@ -46,13 +47,49 @@ public sealed class RawDat
 
     public string String(int row, int at) => StringAt(BinaryPrimitives.ReadUInt64LittleEndian(Row(row)[at..]));
 
+    ReadOnlySpan<byte> SliceList(int row, int at, int elemSize, out int count)
+    {
+        var r = Row(row);
+        ulong rawCount = BinaryPrimitives.ReadUInt64LittleEndian(r[at..]);
+        if (rawCount == 0) { count = 0; return default; }
+        ulong rawOffset = BinaryPrimitives.ReadUInt64LittleEndian(r[(at + 8)..]);
+        if (_varAt < 0 || _varAt > _data.Length
+            || rawCount > int.MaxValue
+            || rawOffset > (ulong)(_data.Length - _varAt))
+            throw new InvalidDataException($"RawDat list out of bounds (count={rawCount}, offset={rawOffset})");
+        int start = _varAt + (int)rawOffset;
+        int avail = _data.Length - start;
+        if (rawCount > (ulong)(avail / elemSize))
+            throw new InvalidDataException($"RawDat list length exceeds data (count={rawCount}, elemSize={elemSize}, avail={avail})");
+        count = (int)rawCount;
+        return _data.AsSpan(start, count * elemSize);
+    }
+
     /// <summary>A list (u64 count, u64 offset) of strings.</summary>
-    public string[] StringList(int row, int at) => List(row, at, 8, (d, i) => BinaryPrimitives.ReadUInt64LittleEndian(d[i..])).Select(StringAt).ToArray();
+    public string[] StringList(int row, int at)
+    {
+        var d = SliceList(row, at, 8, out int count);
+        if (count == 0) return [];
+        var result = new string[count];
+        for (int i = 0; i < count; i++)
+            result[i] = StringAt(BinaryPrimitives.ReadUInt64LittleEndian(d[(i * 8)..]));
+        return result;
+    }
 
     string StringAt(ulong offset)
     {
+        if (_varAt < 0 || _varAt >= _data.Length || offset >= (ulong)(_data.Length - _varAt)) return "";
+        int start = _varAt + (int)offset;
+        if (start + 1 >= _data.Length) return "";
+        if (BitConverter.IsLittleEndian)
+        {
+            var chars = MemoryMarshal.Cast<byte, char>(_data.AsSpan(start));
+            int end = chars.IndexOf('\0');
+            if (end >= 0) chars = chars[..end];
+            return chars.Length == 0 ? "" : new string(chars);
+        }
         var sb = new StringBuilder();
-        for (int i = _varAt + (int)offset; i + 1 < _data.Length; i += 2)
+        for (int i = start; i + 1 < _data.Length; i += 2)
         {
             char c = (char)BinaryPrimitives.ReadUInt16LittleEndian(_data.AsSpan(i));
             if (c == 0) break;
@@ -62,22 +99,35 @@ public sealed class RawDat
     }
 
     /// <summary>A list (u64 count, u64 offset) of i32.</summary>
-    public int[] I32List(int row, int at) => List(row, at, 4, (d, i) => BinaryPrimitives.ReadInt32LittleEndian(d[i..]));
+    public int[] I32List(int row, int at)
+    {
+        var d = SliceList(row, at, 4, out int count);
+        if (count == 0) return [];
+        var result = new int[count];
+        for (int i = 0; i < count; i++)
+            result[i] = BinaryPrimitives.ReadInt32LittleEndian(d[(i * 4)..]);
+        return result;
+    }
 
     /// <summary>A list of foreign rows (16 bytes each): their indexes.</summary>
-    public int[] RefList(int row, int at) => List(row, at, 16, (d, i) => (int)BinaryPrimitives.ReadUInt64LittleEndian(d[i..]));
+    public int[] RefList(int row, int at)
+    {
+        var d = SliceList(row, at, 16, out int count);
+        if (count == 0) return [];
+        var result = new int[count];
+        for (int i = 0; i < count; i++)
+            result[i] = (int)BinaryPrimitives.ReadUInt64LittleEndian(d[(i * 16)..]);
+        return result;
+    }
 
     /// <summary>A list of rows of the same table (8 bytes each): their indexes.</summary>
-    public int[] RefList8(int row, int at) => List(row, at, 8, (d, i) => (int)BinaryPrimitives.ReadUInt64LittleEndian(d[i..]));
-
-    T[] List<T>(int row, int at, int size, Func<ReadOnlySpan<byte>, int, T> read)
+    public int[] RefList8(int row, int at)
     {
-        var r = Row(row);
-        int count = (int)BinaryPrimitives.ReadUInt64LittleEndian(r[at..]);
-        int offset = (int)BinaryPrimitives.ReadUInt64LittleEndian(r[(at + 8)..]);
-        var result = new T[count];
-        var d = _data.AsSpan(_varAt + offset);
-        for (int i = 0; i < count; i++) result[i] = read(d, i * size);
+        var d = SliceList(row, at, 8, out int count);
+        if (count == 0) return [];
+        var result = new int[count];
+        for (int i = 0; i < count; i++)
+            result[i] = (int)BinaryPrimitives.ReadUInt64LittleEndian(d[(i * 8)..]);
         return result;
     }
 

@@ -3,12 +3,44 @@ using GameServer.Core.Protocol.Instance;
 public static class ChestAnimations
 {
     /// <summary>Delay between starting a breakable container's shatter animation (0x01bd) and popping its loot onto
-    /// the ground, so the container visibly breaks before items appear.</summary>
-    public const double BreakableDropDelaySeconds = 0.2;
+    /// the ground: the next server frame.</summary>
+    public const double BreakableDropDelaySeconds = NextFrame;
 
-    /// <summary>Delay between starting a chest's opening animation (0x01bd) and popping its loot onto the ground,
-    /// matching the lid swing so loot does not appear before the animation opens the chest.</summary>
-    public const double ChestDropDelaySeconds = 0.5;
+    /// <summary>Delay between starting a chest's opening animation (0x01bd) and popping its loot onto the ground: the
+    /// next server frame, as the lid starts to open.</summary>
+    public const double ChestDropDelaySeconds = NextFrame;
+
+    /// <summary>Per-item fountain interval matching retail PoE 3.30 captures (60–100 ms across Strongboxes, Vaal
+    /// Vessels, Expedition chests, and Heist caches).</summary>
+    public const double ChestFountainIntervalSeconds = 0.08;
+
+    /// <summary>Per-item fountain interval for breakable containers (barrels, pots, urns).</summary>
+    public const double BreakableFountainIntervalSeconds = 0.05;
+
+    /// <summary>Caps total spread for large multi-item bursts by batching items across steps.</summary>
+    public const double MaxFountainSpreadSeconds = 2.4;
+
+    /// <summary>Delay after sending Allflame <c>PirateChest03</c> <c>0x01b2</c> <c>"open"</c> (1,866 ms clip) before
+    /// its loot begins fountaining so items never appear before the lid begins opening.</summary>
+    public const double AllflameOpenDropDelaySeconds = 0.35;
+
+    /// <summary>Computes the batch size and step interval to fountain <paramref name="count"/> items at
+    /// <paramref name="staggerSeconds"/> per step, bounded by <paramref name="maxSpreadSeconds"/>.</summary>
+    public static (int BatchSize, double StepSeconds) FountainStep(int count, double staggerSeconds,
+        double maxSpreadSeconds = MaxFountainSpreadSeconds)
+    {
+        if (count <= 1 || !double.IsFinite(staggerSeconds) || staggerSeconds <= 0
+            || double.IsNaN(maxSpreadSeconds) || maxSpreadSeconds <= 0 || maxSpreadSeconds < staggerSeconds)
+            return (Math.Max(count, 0), 0);
+        if (double.IsPositiveInfinity(maxSpreadSeconds) || maxSpreadSeconds / staggerSeconds >= count - 1) return (1, staggerSeconds);
+        int maxSteps = Math.Max(1, (int)Math.Floor(maxSpreadSeconds / staggerSeconds + 1e-9));
+        int batchSize = Math.Max(1, (int)Math.Ceiling((double)count / (maxSteps + 1)));
+        return (batchSize, staggerSeconds);
+    }
+
+    // The shortest scheduled delay (an area delay lasts at least one frame). Not 0, which presents inside the caller:
+    // no personal view and no guard against a viewer who disconnects (DropAfterOpen).
+    const double NextFrame = 0.001;
 
     /// <summary>Opens an existing <c>Chest</c> entity in place via S→C 0x01bd (<see cref="InstanceProtocol.ChestUpdate"/>):
     /// no entity removal or recreation (no flash), plays the client's native directional open animation and SoundEvents
@@ -32,7 +64,7 @@ public static class ChestAnimations
     }
 
     /// <summary>Runs <paramref name="present"/> after <paramref name="delaySeconds"/> on live clients so already-committed
-    /// ground loot appears as the opening animation completes rather than before it starts; runs immediately for headless
+    /// ground loot appears after the opening animation has started; runs immediately for headless
     /// callers/tests. Callers must roll and commit items into <c>instance.Ground</c> before calling this method so leaving,
     /// disconnecting, or hot-reloading during the clip never loses loot. When <paramref name="personal"/> is true, wire
     /// presentation targets only the original opener (never another party member).</summary>

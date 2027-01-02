@@ -139,10 +139,13 @@ public sealed class MtxCatalog
 
     static List<InstanceMicrotransactions.Record> Load()
     {
-        var resolvable = Hashes("MtxTypeGameSpecific");
+        var resolvableList = Hashes("MtxTypeGameSpecific");
         var types = Hashes("MtxTypes");
-        if (resolvable is null || types is null) return [];
-        var list = new List<InstanceMicrotransactions.Record>();
+        if (resolvableList is null || types is null) return [];
+        var resolvable = new HashSet<uint>(resolvableList.Count);
+        for (int i = 0; i < resolvableList.Count; i++)
+            if (resolvableList[i] is uint rh) resolvable.Add(rh);
+        var list = new List<InstanceMicrotransactions.Record>(types.Count);
         for (int row = 0; row < types.Count; row++)
             if (types[row] is uint h && resolvable.Contains(h))
                 list.Add(new InstanceMicrotransactions.Record(h, (uint)row + 1));
@@ -168,7 +171,9 @@ public sealed class MtxCatalog
 public sealed class CosmeticEffects
 {
     sealed record RegisteredOverlay(long Id, string Owner, uint MtxTypeHash, Effect Effect);
-    sealed record Snapshot(Dictionary<uint, Effect> Effects, long OverlayRevision);
+    sealed record Snapshot(Dictionary<uint, Effect> Effects,
+        Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> ExplicitSkills,
+        long OverlayRevision);
 
     sealed class OverlayUndo(Action undo) : IDisposable
     {
@@ -356,13 +361,32 @@ public sealed class CosmeticEffects
     public static readonly byte[] CosmeticOnlySlots = [3, 12, 13, 14, 15, 16];
 
     readonly (Dictionary<uint, Effect> Effects, Dictionary<byte, Slot> Slots) _data;
+    readonly Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> _baseExplicitSkills;
     readonly Lock _snapshotLock = new();
     Snapshot _snapshot;
 
     public CosmeticEffects(string folder = "data")
     {
         _data = Load(folder);
-        _snapshot = new(_data.Effects, -1);
+        _baseExplicitSkills = IndexExplicitSkills(_data.Effects);
+        _snapshot = new(_data.Effects, _baseExplicitSkills, -1);
+    }
+
+    static Dictionary<(int GemRow, int SlotType),
+        List<SkillRestriction>> IndexExplicitSkills(Dictionary<uint, Effect> effects)
+    {
+        var index = new Dictionary<(int, int), List<SkillRestriction>>();
+        foreach (var effect in effects.Values)
+        {
+            if (effect.Skill is not { Gems.Count: > 0 } skill) continue;
+            foreach (int gemRow in skill.Gems)
+            {
+                var key = (gemRow, skill.SlotType);
+                if (!index.TryGetValue(key, out var list)) index[key] = list = [];
+                list.Add(skill);
+            }
+        }
+        return index;
     }
 
     Snapshot CurrentSnapshot()
@@ -376,17 +400,20 @@ public sealed class CosmeticEffects
             if (_snapshot.OverlayRevision == revision) return _snapshot;
             var overlays = _sharedOverlays;
             Dictionary<uint, Effect> effects;
+            Dictionary<(int GemRow, int SlotType), List<SkillRestriction>> explicitSkills;
             if (overlays.IsEmpty)
             {
                 effects = _data.Effects;
+                explicitSkills = _baseExplicitSkills;
             }
             else
             {
                 effects = new Dictionary<uint, Effect>(_data.Effects);
                 foreach (var entry in overlays)
                     effects[entry.MtxTypeHash] = entry.Effect;
+                explicitSkills = IndexExplicitSkills(effects);
             }
-            var rebuilt = new Snapshot(effects, revision);
+            var rebuilt = new Snapshot(effects, explicitSkills, revision);
             Volatile.Write(ref _snapshot, rebuilt);
             return rebuilt;
         }
@@ -394,6 +421,15 @@ public sealed class CosmeticEffects
 
     /// <summary>The effect of the cosmetic with this MtxTypeGameSpecific HASH32, or null.</summary>
     public Effect? Of(uint hash) => CurrentSnapshot().Effects.GetValueOrDefault(hash);
+
+    internal bool HasExplicitSkillEffect(ItemCatalog.BaseType gem, int slotType)
+    {
+        if (!CurrentSnapshot().ExplicitSkills.TryGetValue((gem.Row, slotType), out var restrictions)) return false;
+        foreach (var skill in restrictions)
+            if (skill.Classes.Count == 0 || skill.Classes.Contains(gem.ClassRow))
+                return true;
+        return false;
+    }
 
     /// <summary>The Cosmetics tab slot with this MicrotransactionSlot Id, or null.</summary>
     public Slot? SlotOf(byte id) => _data.Slots.GetValueOrDefault(id);
@@ -731,6 +767,15 @@ public sealed class SkillArt
     /// <summary>The BuffVisuals row this BuffVisualsArtVariations Id shows for the variation, or null for the buff's own.</summary>
     public ushort? BuffVisual(string id, int variation) =>
         _data.BuffVisuals.TryGetValue((id, variation), out ushort row) ? row : null;
+
+    /// <summary>Whether a BuffVisuals row has art for a buff sent as an aura source (EPKFiles2): some variations have
+    /// only the plain buff's (EPKFiles1, such as sirius_shock), or name NoEffect.epk, which draws nothing (Starforge's
+    /// and Voidforge's shock).</summary>
+    public bool HasAuraArt(ushort buffVisual) => !_withoutAuraArt.Contains(buffVisual);
+
+    readonly HashSet<ushort> _withoutAuraArt = [.. Rows("BuffVisuals")
+        .Where(row => row.Index <= ushort.MaxValue && (row.Texts("EPKFiles2") is not { } art
+            || art.All(epk => epk.EndsWith("/NoEffect.epk", StringComparison.OrdinalIgnoreCase)))).Select(row => (ushort)row.Index)];
 
     /// <summary>The projectile object a variation flies in place of <paramref name="projectile"/> (a Projectiles.dat Id):
     /// the ProjectilesArtVariations Id whose variant 0 is that projectile, at the variation; the projectile itself when

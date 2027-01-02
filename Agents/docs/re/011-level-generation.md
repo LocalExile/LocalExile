@@ -70,7 +70,12 @@ Checked: the first draw of Lioneye's Watch seed 1 is 1791095845 in the client tr
 `0x14202e270(area, world +0xd0)` lists the area's Topologies (WorldAreas in-memory +0x68 count / +0x70 rows) whose
 Topologies +0x2c equals world +0xd0, else those with 60 (the default; 59 = Deepwater variants), else retries with 1.
 World +0xd0 is S→C 0x1d's u8 at +0x28 (setter `0x142149550`), a LeagueCategoryToDisplayName id (59 = Deepwater, the
-Allflame leagues) or 60 for none; the Gateway sends `InstanceEvents.LeagueCategory` and generates with it.
+Allflame leagues) or 60 for none; the Gateway sends `InstanceEvents.LeagueCategory` and generates with it. An instance
+has one category, and the client also compares it with SpecialMapPins `__col5` (`0x140aa7530`), Quest `__col8`
+(`0x140246b00`, `0x140d6c510`, `0x140db9410`; 60 = any), WorldAreas `__col57` (the party portrait's travel button,
+`0x14020a100`; 60 = any), the object types' `league_category`, and single leagues' ids: 51 (SentinelLake) shows the
+inventory's Sentinel section (`0x140660fa0`) and allows its keys (`0x1401616a0`, `0x140dcc200`). So whatever replaces a
+league's category (a mod answering after the modules) takes that league's rows out of these.
 `0x14204d2c0` picks one (`PickIndexAndOrientation`, mask from Topologies +0x1c, a list of codes, 8 = all; every row
 lists `[0]` in 3.29.3b and 3.29.3c, so the orientation is 0). `0x14204cb90` then loads the graph (`0x141fffb90`: .dgr sets
 flag 1, .tgr not) and `0x14204c040` adds it as a subgraph: its master file (`0x1420429e0`: the area's TSI override at

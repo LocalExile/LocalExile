@@ -219,6 +219,11 @@ rule with stage 0 for a new use; skills with `skill_double_hits_when_dual_wieldi
 Strike, Riposte, Whirling Blades and their variants) swing both at once.
 Open: when `0x141b725a0` is called and what `+0x120` holds then (Multistrike repeats and channel stages may advance it).
 
+Server rule for on-hit weapon values: a hit reads `local_stun_threshold_reduction_+%` from the weapon that swings,
+also in Dual Strike's off-hand-only splash. A Mirage Warrior's hit takes that weapon's class for stun and critical
+multiplier. Shield hits take no weapon value, and a both-hand hit's stun uses the main hand's, unless only the off
+hand landed.
+
 `CharacterStats`/`PassiveBonus` compute the final attack speed from the player's passives: generic
 `attack_speed_+%`, `melee_attack_speed_+%`, one-/two-handed melee, all one-handed, `axe_` / `sword_` / `mace_` /
 `claw_` / `dagger_` / `wand_` / `bow_` / `staff_attack_speed_+%`, shield and dual-wield stats. Dual wielding (and
@@ -983,14 +988,19 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
   path reads the virtual base when the action starts. (The King crash first put down to this, `0xc0000005` at
   `0x19e37bf`, is `GeometryChannelBase::StartChannelling` reading a missing GeometryChannel row:
   [king-in-the-mists](../game/king-in-the-mists.md).)
+- **Harbinger trigger cascades** (Storm Call, Upheaval).
+  The actor's `0x1ab` aims at its target, and each spike, the first included, is a triggered `0x1ce` with its cell.
+  When the `0x1ab` is not sent, the skill lands once, as without a cascade.
+  The 3.29.3c client executes the repeats but draws no Upheaval line of its own (it reads a spike count of 0).
+  The King casts the first skill of its list that is off cooldown, so Upheaval and flameblast seldom come up.
 - **AI** (`StartMonsterAi`, `MonsterAiCadence`): decisions run at 50 ms intervals of elapsed game time.
   A late wake runs one decision and schedules the next from the current time; it never replays missed steps.
   Pause freezes game time, and disabled AI or a dead player does not accumulate work to replay afterward.
   Hostile monsters neither chase nor swing while the entry grace period still protects the player.
   Chasers take surround cells around the player (`MonsterSurround`); a negative footprint keeps its direct approach.
   A ranged chaser (its first effect a ranged attack, or a ranged weapon) stands off: its first ring lies one cell inside
-  its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30; `MinimumAttackDistance` 6 is not read
-  yet; a ranged spell user such as the Maven keeps the larger of that and its aggro range, as the map affixes gave it:
+  its reach (MonsterVarieties `MaximumAttackDistance`, the Sand Spitter's 30;
+  a ranged spell user such as the Maven keeps the larger of that and its aggro range, as the map affixes gave it:
   between 2026-11-02 and 2026-11-03 every ranged attacker had that, and Spitters shot from 65 cells while walking)
   and a full ring sends it inward, so it stops where its attack covers the player instead of walking to the melee
   contact ring (live 2026-10-29: Spitters chasing to the contact ring came in close).
@@ -1178,6 +1188,31 @@ Live 2026-10-17: Hungry Corpses walk up, swing (animated) and lower the player's
     `MaxOrdinaryKitSkills = 16` skills, enforce `MinRange` and `CooldownGroup`, reuse cached `GrantedSkill` arrays on
     unmodified Normal spawns, and expose module-agnostic `MonsterKitHooks` (`AddEffectFilter`, `AddComboBindings`,
     `AddClipEventObserver`, `AddActionLifecycleObserver`, `AddStateTransitions`).
+
+**Revive Undead (5147):** the server stands an ordinary undead corpse up with no rewards, already risen
+(a buried kind does not wait again). A corpse a player's Desecrate or Unearth placed is left alone. When the risen
+monster dies,
+its body bursts after the skill's effect duration (`base_skill_effect_duration`) for
+`revenant_revive_explode_damage_%` of its maximum life. Reading the percentage as a share of life, the physical
+secondary damage,
+the 15-cell radius and one corpse a cast are the server's choice. The pending burst is not saved: after a module reload
+or a saved area's restore the risen monster's body does not burst. The record of which bodies revivals took or raised is
+lost too, so restless dead can stand a risen monster's body up again; its no-reward mark stays.
+
+### Monster skills cast on a consumed corpse
+
+A skill with `cast_on_corpse_consume` is no move of its own: no monster or spectre kit picks it, except Droolmaw's
+`DroolmawSummonPillar` (3460) -- the boss kits have no consumed-corpse path, so its pillar stays an ordinary boss move.
+An ordinary (non-unique) monster whose variety also has a `corpse_skill_has_triggers` skill keeps it in the kit,
+and casts its summons when that skill takes a corpse.
+Its other effects are not cast (the Bestiary Kiweth minion's geyser).
+Unique boss, summoned and spectre kits do not hold it, except Droolmaw's pillar above.
+The pairing of the two stats is inferred; no AI script was read.
+
+**Necromancer Revive (2189-2191):** raises a corpse that has `undead_description` (`MonsterNecromancerRaisable`), up to
+`necromancer_additional_rarity_levels_can_be_raised` rarity levels above normal, never a unique one.
+The least time between casts (3 s; 2 s for a unique caster, the floor its kit gives every corpse skill), full life and
+once a body are the server's choice.
 
 ## 7. The death screen
 
@@ -1892,6 +1927,12 @@ then stops before the first cell the player cannot stand on (setup `0x141b5cc70`
 refuses a use whose line meets such a cell within the weapon's reach plus the player's size, or a ground aim beyond
 120 cells; the client discards a refused use. Live 2026-12-08: the client discarded 9 uses into walls and 7 past 120
 cells, and after both changes all 56 landings of a session matched the server's within 2 cells.
+A Predictive use on a monster gives its ID, so the server estimates the relative aim from both walkers at input
+time, from 250 ms before the simulation boundary through one tick after it. Both positions use the earlier
+frame limit when the monster runs in Lockstep. A buffered input keeps that relative aim across path changes.
+Observers get a ground aim within 120 cells that traces the same slide, even when the monster has crossed the player.
+Different offsets can trace the same cells up to a wall. If no legal aim reproduces the slide, observers get placement.
+The attack reservation and movement use one landing on the current simulation clock.
 
 **Leap Slam** (ActionTypes `LeapSlam` 0x9779) resolves its range independently of its damage radius.
 `0x1412fafd0` gives range 60, or 30 for `skill_behaviour_variation` 2 (Groundbreaking, from GrantedEffects.SkillID).
@@ -1913,6 +1954,8 @@ The client never creates that buff. The Gateway grants it for the use's own atta
 (Jatin_GGG, forum thread 2537995): movement skills are instant when first used and have their cast time when used
 consecutively, until a delay that attack or cast speed shortens (`MovementSkillDelay.cs`).
 Played live 2026-12-08 (held and repeated Flame Dash, Leap Slam): no end lag or snap back after a repeat.
+After a startup skip, Predictive Leap Slam uses the remaining clip time for its repeat deadline.
+Lockstep keeps the full swing, and a different attack may start at `hit_ground` in either mode.
 
 Landing occupancy is separate from a successful hit: `0x1419fe0f0` pushes overlapping enemy centers apart by
 source size + target size + 2, even without a hit roll. The server uses that geometry with its existing walkability,
@@ -2006,6 +2049,19 @@ and multiplier once and rolls them per monster; every monster gets its hit, life
 sweep's deaths run their loot, experience and quest work (`AreaSkillHit`). Before, a sweep recalculated the whole skill
 per monster and handled each death inline, spreading one sweep over up to 1.4 s in a crowd.
 
+In lockstep, Cyclone's walk follows the client's own tick (traced per frame 2026-12-22):
+
+- **Phase:** `CycloneChannelled::Tick` (`0x141d47910`) paths (`0x141d47c60`) in the action's first tick and every 100 ms
+  after, a still cursor included. Actor ticks after Positioned has walked the frame, so a path laid in frame N takes its
+  first step in N + 1. The server lays it at the start of N + 1, toward the target the client had in N
+  (`RepathLockstepCyclone`).
+- **Bodies:** its path block always asks for a phasing path (`+0x7a6`, set by the constructor `0x1412d1630`) and its steps'
+  blocked test answers no, so living bodies never stop or turn it (`PlayerWalk.OrderBodies`, `Player.PhasingBlockers`).
+  `PlayerWalk.StopAfter` clears `_orderBodies` before the stop frame's tick runs (`0x141e38420` clearing `+0x2c2` bit 4).
+- **End:** after 0x1ae the client plays the rig's `ChannelEnd` clip at its natural pace (208 ms for the Witch, Duelist and
+  Templar, 166 ms for the rest; attack speed does not scale it). A Move cuts it; any other action waits for its end
+  (`HoldForChannelEndClip`).
+
 An accepted channel owns `ChannelGeneration` as well as its action token.
 The initial timer starts only after payment succeeds; 0x199 invalidates the generation under the combat lock.
 Queued sweeps check it again after mana publication and inside each hit commit, so releasing and restarting the same
@@ -2020,6 +2076,18 @@ Blocked 0x197 updates are dropped. A moving Predictive channel can then reach it
 repeat) sets a marker that strikes its area when the skill duration ends, and that strike also calls down every other
 marker out; quality's chance strikes a new marker on cast. Storm Call and Vaal Storm Call capture the resolved skill
 art for their server-created marker and impacts.
+
+Consecrated Path's ground radius scales with the skill's area of effect.
+
+Vaal skill duration also reaches Vaal Cleave's buffs, Vaal Lightning Warp's delay and a Mercenary's Vaal Lightning
+Trap ground. It lengthens Vaal Molten Shell and Vaal Spark. It also lengthens the soul gain prevention of every Vaal
+gem whose data lets skill effect duration affect it; where the data lets buff effect duration affect it (the Vaal
+auras), increased skill effect duration applies there as well. Added projectiles lengthen Vaal Fireball's spiral.
+
+**Vaal shapes:** the player's Vaal Burning Arrow explosion has base radius 16 (PoB `skills/VaalBurningArrow`
+`radius = 16`; the 3.29.3c client's ground ring at +300% area spans about 30-33 cells, the server's 32); enemy and
+mercenary Vaal Burning Arrows keep 12. Area of effect widens the player's Vaal Glacial Hammer ring; the player's Vaal
+Ice Shot's Mirage Sharpshooters stand in a half circle in front of the caster.
 
 **Multi-strike** (`SkillMultiStrike.cs`, `GemAttackStrikeGap`): a gem attack whose StatSet carries
 `base_skill_number_of_additional_hits` repeats its whole sweep once per extra strike (Double Strike: 1). Each strike
@@ -3388,7 +3456,8 @@ BuffDefinitions row 1873 is `trauma`, with a countdown and stack count. The nati
   have the bool ([20](20-damage.md#outgoing-chill-freeze-and-shock-on-monsters)); the buff's shown value is increased
   by +0x82 percent. The client reads the BuffDefinitions row in memory as the
   .dat row (BuffVisualsKey at +0x55). **S→C 0x1c2** (class `0x1435e8418`): object header, u16 buff instance: removes it.
-  The Buffs component has no 0x2bc update reader; its creation blob holds the same entries ([04](04-player-entity.md)).
+  The Buffs component has no 0x2bc update reader; its creation blob holds the same buffs, every field present and no
+  flags byte ([04](04-player-entity.md) §4.3).
   Guard backends also require additional-data element 0: the remaining absorption capacity (or Immortal Call's
   consumed charge count). Getter `0x141f84000` dereferences Buff `+0x80` without a null check; an empty list
   crashes the HUD. Guard definitions are not `IsRecovery`, so no inline stat values precede that list.
@@ -4660,6 +4729,10 @@ to the same packet writer. Native icon was confirmed; corrected countdown awaits
   serialize with `NonBlocking` `Positioned` flags (`flags1 = 0x0a`, trailing `1` → `+0x1e6` bit `0x40`, matching
   `PetObject`) so the client never blocks player movement on the warrior's cell, and render via `BuffDefinitions`
   `1748` with `BuffVisuals` `1215` (`mirage_warrior_visual`).
+- **Molten Strike and Zenith balls of Mirage Warriors and Tawhoa's Chosen** (server rule): they launch from the struck
+  target only, none if it evades or blocks, even when other enemies are hit. If the sweep does not reach that target,
+  they launch from the enemy hit nearest the aim. The player's extra Strike targets also launch balls; the mirages pick
+  no extra ones.
 
 ### Channel release, action updates and combat deltas (3.29.3c client findings)
 

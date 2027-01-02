@@ -1,4 +1,6 @@
 using GameServer.Core.Protocol.Instance;
+using ChargeSource = System.Func<Player, System.Collections.Generic.Dictionary<uint, int>,
+    System.Collections.Generic.Dictionary<uint, int>>;
 
 /// <summary>
 /// Game-module modding hooks whose signatures reference <c>Game</c>-module types (<see cref="GemSupports.Applied"/>,
@@ -7,6 +9,35 @@ using GameServer.Core.Protocol.Instance;
 /// </summary>
 public static class GameHooks
 {
+    /// <summary>Dynamic sources that must contribute to charge limits and per-charge effects.
+    /// Ordinary PlayerStatSources subscribers still see the expanded charge stats.</summary>
+    public static readonly GameEvent<ChargeSource> BeforeCharges = new();
+
+    internal static Dictionary<uint, int> ApplyBeforeCharges(Player player, Dictionary<uint, int> sources)
+    {
+        if (!BeforeCharges.Any) return sources;
+        // Index the cached league list without boxing an enumerator. Per-player overrides are lazy.
+        var subscribers = BeforeCharges.Subscribers(player);
+        if (subscribers is IReadOnlyList<(string, ChargeSource)> cached)
+        {
+            for (int i = 0; i < cached.Count; i++) Apply(cached[i]);
+        }
+        else
+        {
+            foreach (var subscriber in subscribers) Apply(subscriber);
+        }
+        return sources;
+
+        void Apply((string Owner, ChargeSource Run) subscriber)
+        {
+            try { sources = subscriber.Run(player, sources) ?? sources; }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[events] {subscriber.Owner} {nameof(BeforeCharges)} failed (skipped): {ex}");
+            }
+        }
+    }
+
     /// <summary>Presentation accompanying an ActorOnKill record, including nonlethal releases.</summary>
     public static readonly GameEvent<Action<Game.KillPresentation>> ActorKill = new();
 
@@ -89,6 +120,8 @@ public static class GameHooks
         SkillTypes.Revision + Supports.Revision + SkillStats.Revision
         + GameEvents.GemLevelStats.Revision + GameEvents.SpellRepeatCount.Revision
         + GameEvents.RequirementAttribute.Revision + GameEvents.RequirementExemptions.Revision
+        + GameEvents.RequirementLevel.Revision + SkillCatalog.CooldownHookRevision
+        + GatewayProjectileSkillProfiles.ResolvedHookRevision
         + GameEvents.EquipmentHandRules.Revision
         + GameEvents.ItemExtraMods.Revision + GameEvents.FinalStatsBuilding.Revision
         + GameEvents.GrantedSkills.Revision + GameEvents.GrantedSkillExecutable.Revision + Quantities.Version;
@@ -171,6 +204,28 @@ public static class GameHooks
         var runtime = ServerLeagues.Resolve(null, league, GameServer.Core.Accounts.LeagueCatalog.Startup);
         foreach (var (owner, run) in MapAtlas.Subscribers(runtime))
             GameEventOwners.Guard(owner, nameof(MapAtlas), () => run(league, map, nodes, atlas));
+    }
+
+    /// <summary>The increased item quantity and rarity (percent) of the area the player loots in, campaign and maps: receives
+    /// the area's own (map mods, Atlas, Eldritch altars; 0 in the campaign) and returns the ones its monsters, chests,
+    /// strongboxes, gold and map drops use. A league that works out its own rewards from the map's stats
+    /// keeps the area's own: Expedition's artifacts, sulphite, Crescent Splinters, Harvest's lifeforce, Settlers ore and dust,
+    /// Abyss troves, blighted maps' chests, Heist's reward chests, the Deepwater charts, Hiveblood and a Beyond boss's
+    /// tainted currency, for example. Each is from -100 to <see cref="MaxAreaQuantityRarity"/>; several subscribers chain.</summary>
+    public static readonly GameEvent<Func<Player, (int Iiq, int Iir), (int Iiq, int Iir)>> AreaQuantityRarity = new();
+
+    /// <summary>The most increased quantity or rarity <see cref="AreaQuantityRarity"/> may give (1,000 times), so no
+    /// value makes one kill or container roll an unbounded number of items.</summary>
+    public const int MaxAreaQuantityRarity = 100_000;
+
+    internal static (int Iiq, int Iir) ResolveAreaQuantityRarity(Player player, (int Iiq, int Iir) area) =>
+        AreaQuantityRarity.Any ? ResolveAreaQuantityRarityCore(player, area) : area;
+
+    static (int Iiq, int Iir) ResolveAreaQuantityRarityCore(Player player, (int Iiq, int Iir) area)
+    {
+        foreach (var (owner, run) in AreaQuantityRarity.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(AreaQuantityRarity), () => area = run(player, area));
+        return (Math.Clamp(area.Iiq, -100, MaxAreaQuantityRarity), Math.Clamp(area.Iir, -100, MaxAreaQuantityRarity));
     }
 
     /// <summary>How far from the player, in cells (10 cells = 1 m), gold on the ground is picked up by itself: receives

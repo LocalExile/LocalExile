@@ -235,7 +235,13 @@ public static partial class Game
         var leech = HitLeechSources(playerStats, attack: true, gem.Stats, local);
         var impale = WeaponImpaleRules(playerStats, Stats, attack: true, gem.Stats, resolvedWeapon);
         var criticalImpale = WeaponImpaleRules(playerStats, Stats, attack: true, gem.Stats, resolvedWeapon, critical: true);
-        var blind = BlindHitInput.Capture(playerStats, gem.Stats, local);
+        bool offHand = hand == AttackHand.Off;
+        var blind = WithWeaponHandBlind(BlindHitInput.Capture(playerStats, gem.Stats, local),
+            playerStats, gem.Stats, offHand);
+        var ailmentStats = resolvedWeapon.ItemClass is null ? gem.Stats
+            : WithWeaponHandDebuffStats(gem.Stats, playerStats, local, offHand, weaponClass: resolvedWeapon.ItemClass)
+                ?? gem.Stats;
+        bool melee = SkillsFor(player).HasType(gem.Effect, "Melee");
         string poisonHand = hand == AttackHand.Off ? "off_hand" : "main_hand";
         var ailmentRows = AilmentPanelStats.Compute(
             new(poisonHand, Spell: false) { WeaponStats = local }, inputs.Raw, inputs.Conversion, inputs.Get);
@@ -256,25 +262,43 @@ public static partial class Game
                 int chance = AttackHitChanceAt(player, id, monster, now, contact, playerStats);
                 if (!contact.CannotBeEvaded && !monster.AttackEvasion.Hits(chance, now, player.AttackAccuracyRandom))
                     continue;
-                uint lifeBefore = monster.Life;
                 double arctic = MonsterArcticArmourFactor(monster, ProjectileWorldTime(player));
+                // Rolled before the hit is applied: a stun can give that same hit Culling Strike.
+                StunHit stun = default;
                 if (ApplyItemHitLocked(player, id, monster, now, playerStats, gem, true, critChance,
                     baseCritMult, criticalRoll, hitRolls, attack.Against(rng), mods, penetration, rng, out int damage,
                     out bool critical, out var resisted, out int multiplier, out var takenRules, leech, canCull: true,
-                    confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale, criticalImpale: criticalImpale) is not { } accepted)
+                    confirmChance: contact.CannotBeEvaded ? null : chance, impale: impale,
+                    criticalImpale: criticalImpale, ailmentsFollow: true,
+                    beforeHit: (cull, amount, mitigated, crit) =>
+                    {
+                        stun = OwnerStun(player, gem.Effect, monster, MonsterArcticInt(amount, arctic), mitigated,
+                            melee: false, spell: false, crit, playerStats, gem.Stats,
+                            localStunReduction: local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct),
+                            weaponClass: resolvedWeapon.ItemClass) with { Owner = player };
+                        return StunCullsLocked(ref stun, cull, monster, playerStats, gem.Stats, now, rng);
+                    }) is not { } accepted)
                     continue;
                 if (damage > 0 && !accepted.StageStarts)
+                {
                     AilmentsOnHitLocked(player, id, monster, resisted, spell: false, critical, multiplier, playerStats,
-                        gem.Stats, now, rng, sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind,
-                        hitOrigin: centre);
+                        ailmentStats, now, rng, attackGains: default,
+                        projectileDamage: false, projectileFreezeChance: 0,
+                        sourceEffect: gem.Effect, poison: poison, sourceSkill: skillId, blind: blind, hitOrigin: centre,
+                        weaponWitherChance: inputs.Secondary ? 0
+                            : local?.GetValueOrDefault(Stat.LocalWitheredOnHitFor2SecondsPctChance) ?? 0,
+                        weaponAllDamageChills: !inputs.Secondary
+                            && MasteryMechanics.WeaponAllDamageCanChill(playerStats, gem.Stats,
+                                spell: false, resolvedWeapon),
+                        hallowHandledByMelee: melee, secondaryHit: inputs.Secondary);
+                    if (melee && !monster.Invulnerable)
+                        HallowOnMeleeHit(player, monster, ailmentStats, now, playerStats);
+                }
                 if (accepted.StageStarts)
                 {
                     CommitProjectileBossStage(session, id, monster, session.Runtime.Now);
                     accepted = accepted with { StageStarts = false };
                 }
-                var stun = OwnerStun(player, gem.Effect, monster, MonsterArcticInt(damage, arctic), resisted, melee: false, spell: false,
-                    critical, playerStats, gem.Stats, lifeBefore,
-                    local?.GetValueOrDefault(Stat.LocalStunThresholdReductionPlusPct), resolvedWeapon.ItemClass) with { Owner = player };
                 CommitAcceptedHitLocked(player, id, monster, accepted, damage, now, label, playerKill: true, skill: gem.Stats, stun: stun);
                 ApplyMonsterReflectToPlayerLocked(player, id, monster, MonsterArcticPacket(resisted, arctic),
                     MonsterArcticInt(damage, arctic), critical, now, playerStats, gem.Stats, takenRules);

@@ -23,7 +23,20 @@ public sealed partial class UniqueCatalog
     bool RollEncounterModifiers(Definition definition, Random random, List<ItemMod> mods)
     {
         if (definition.RollGroups is not { Length: > 0 }) return true;
-        foreach (var pool in RollGroupPools(definition))
+        int own = mods.Count;
+        bool hooked = RollWeightHook is not null;
+        if (RollGroupModifiers(RollGroupPools(definition), definition, random, mods)) return true;
+        if (!hooked) return false;
+        mods.RemoveRange(own, mods.Count - own);
+        // Groups that share options can still run out of them.
+        if (!RollGroupModifiers(RollGroupPools(definition, stockWeights: true), definition, random, mods)) return false;
+        ReportTooFewOptions(definition);
+        return true;
+    }
+
+    bool RollGroupModifiers(IEnumerable<RollPool> pools, Definition definition, Random random, List<ItemMod> mods)
+    {
+        foreach (var pool in pools)
         {
             // A row the item already has is drawn again only from a pool that repeats.
             var options = pool.Options
@@ -37,7 +50,10 @@ public sealed partial class UniqueCatalog
                 if (options.Count == 0) return false;
                 // Weighted: Voices' 1-passive row has weight 5 of 1000 (poedb).
                 int weightOf(RollOption option) => (int)option.Weight;
-                int roll = random.Next(options.Sum(weightOf)), pick = 0;
+                // A mod's weights (RollWeightHook) can add up past an int.
+                long total = options.Sum(o => (long)weightOf(o));
+                long roll = total <= int.MaxValue ? random.Next((int)total) : random.NextInt64(total);
+                int pick = 0;
                 while (roll >= weightOf(options[pick])) roll -= weightOf(options[pick++]);
                 var chosen = options[pick];
                 if (pool.Repeats) options.RemoveAll(o => o.Excludes.Contains(chosen.Mod.Id));

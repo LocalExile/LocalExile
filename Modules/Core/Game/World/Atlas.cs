@@ -7,6 +7,9 @@ using GameServer.Modding;
 
 public static partial class Game
 {
+    /// <summary>Reconcile saved Atlas progress with online siblings before local player creation.</summary>
+    public static Func<Player, Task>? RestoreAtlasRequirements;
+
     /// <summary>Extra S→C messages next to the 0x3d Atlas presets, before 0x21. The Atlas module restores completed
     /// maps here so the client's HUD is not up yet and does not announce them.</summary>
     public static Func<Player, IEnumerable<(string Log, byte[] Message)>>? ExtraPlayerMessages;
@@ -103,15 +106,19 @@ public static partial class Game
 
     static readonly RuleTable<Player, int[]> IncompleteAtlasPresetsOnEntry = new();
 
-    static bool HasUnavailableAtlasPassives(IReadOnlyList<ushort> nodes) =>
-        nodes.Any(node => AtlasPassiveNodes.Find(node) is null);
+    static bool HasUnavailableAtlasPassives(Player player, IReadOnlyList<ushort> nodes)
+    {
+        if (nodes.All(node => AtlasPassiveNodes.Find(node) is not null)) return false;
+        var active = AtlasClusterPassives.ActiveJewels(player, nodes);
+        return nodes.Any(node => AtlasPassiveNodes.Find(node) is null && !AtlasClusterPassives.ContainsClusterNode(active, node));
+    }
 
     static List<List<ushort>> StoredAtlasPresets(Player player, SavedAccountAtlasPassives? account) =>
         account?.Presets ?? CharacterSaves.Load(CharacterName(player))?.AtlasPassivePresets ?? [];
 
     static bool AtlasPresetNeedsReload(Player player, int preset, IReadOnlyList<ushort> saved)
     {
-        if (HasUnavailableAtlasPassives(saved)) return true;
+        if (HasUnavailableAtlasPassives(player, saved)) return true;
         if (IncompleteAtlasPresetsOnEntry.TryGetValue(player, out var incomplete)) return incomplete.Contains(preset);
         // Hot reload discards the entry snapshot. Restored data alone cannot restore nodes filtered out on login.
         var active = player.Character.AtlasPassives;
@@ -124,21 +131,40 @@ public static partial class Game
         return [.. Enumerable.Range(0, saved.Count).Where(preset => AtlasPresetNeedsReload(player, preset, saved[preset]))];
     }
 
+    internal sealed class AtlasPassivesCasExhaustedException(string message) : InvalidOperationException(message);
+
     public static void SaveAccountAtlasPassives(Player player, IReadOnlyList<IReadOnlyList<ushort>> presets, ushort points)
     {
-        PersonalStashOf(player).ChangeModuleData(AtlasPassivesKey, current =>
+        const int MaxCasAttempts = 32;
+        var stash = PersonalStashOf(player);
+        for (int attempt = 0; attempt < MaxCasAttempts; attempt++)
         {
-            var saved = new SavedAccountAtlasPassives([.. presets.Select(p => p.ToList())], points);
-            var previous = StoredAtlasPresets(player, ReadAccountAtlasPassives(current));
+            string? beforeRaw = stash.ModuleData(AtlasPassivesKey);
+            var previous = StoredAtlasPresets(player, ReadAccountAtlasPassives(beforeRaw));
+            // Compute reload preservation outside AccountStash._lock so the callback never touches PlayerInventories._lock or ClusterJewelLayout.
+            var preserved = new List<(int Index, List<ushort> Nodes)>();
             for (int i = 0; i < previous.Count; i++)
+                if (AtlasPresetNeedsReload(player, i, previous[i]))
+                    preserved.Add((i, previous[i]));
+
+            bool committed = false;
+            stash.ChangeModuleData(AtlasPassivesKey, current =>
             {
-                if (!AtlasPresetNeedsReload(player, i, previous[i])) continue;
-                // Preserve the whole preset: an omitted node may supply points or connect a branch.
-                while (saved.Presets.Count <= i) saved.Presets.Add([]);
-                saved.Presets[i] = previous[i];
-            }
-            return JsonSerializer.Serialize(saved);
-        });
+                if (!string.Equals(current, beforeRaw, StringComparison.Ordinal))
+                    return null;
+                committed = true;
+                var saved = new SavedAccountAtlasPassives([.. presets.Select(p => p.ToList())], points);
+                foreach (var (index, nodes) in preserved)
+                {
+                    // Preserve the whole preset: an omitted node may supply points or connect a branch.
+                    while (saved.Presets.Count <= index) saved.Presets.Add([]);
+                    saved.Presets[index] = nodes;
+                }
+                return JsonSerializer.Serialize(saved);
+            });
+            if (committed) return;
+        }
+        throw new AtlasPassivesCasExhaustedException($"Failed to save account Atlas passives after {MaxCasAttempts} concurrent update attempts.");
     }
 
     public static string? SelectedAtlasLayout(Player player) =>
@@ -153,7 +179,7 @@ public static partial class Game
     {
         string? currentName = CharacterName(player);
         var candidates = new List<string>();
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var seen = new HashSet<string>(Saves.SaveNames);
         if (!string.IsNullOrWhiteSpace(currentName) && seen.Add(currentName))
             candidates.Add(currentName);
         if (!string.IsNullOrWhiteSpace(player.Character.Account) && !string.IsNullOrWhiteSpace(player.Character.League))
@@ -163,6 +189,8 @@ public static partial class Game
         }
         if (candidates.Count == 0) return;
 
+        // A name listed in another case counts as migrated: it can be this character's own from before a rename, whose
+        // respec points would be added twice.
         var stash = PersonalStashOf(player);
         var migratedAlready = ReadCsvSet(stash.ModuleData(AtlasMigratedCharsKey), StringComparer.OrdinalIgnoreCase);
         var pending = candidates.Where(c => !migratedAlready.Contains(c)).ToList();
@@ -376,12 +404,9 @@ public static partial class Game
         if (preset < 0 || preset >= player.Character.AtlasPassives.Length) return [];
         var allocated = player.Character.AtlasPassives[preset];
         if (allocated.Count == 0) return [];
-        var catalog = LeagueFor(player).HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
-        List<AtlasPassives.Node> nodes = new(allocated.Count);
-        foreach (ushort graphId in allocated)
-            if (catalog.Find(graphId) is { } node)
-                nodes.Add(node);
-        return global::AtlasStats.Compose(nodes);
+        var league = LeagueFor(player);
+        var catalog = league.HardMode ? HardModeAtlasPassives : AtlasPassiveNodes;
+        return global::AtlasStats.Compose(AtlasClusterPassives.Resolve(catalog, CharacterName(player), allocated, league));
     }
 
     /// <summary>Only for manual encounter rolls. ExtraTerrainFeatures.LeagueStruct already adds the primary

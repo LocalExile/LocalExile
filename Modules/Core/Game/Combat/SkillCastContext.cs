@@ -147,6 +147,7 @@ public static partial class Game
     sealed class AreaSweepSnapshot
     {
         public required IReadOnlyDictionary<uint, int> PlayerStats { get; init; }
+        public long PlayerStatsVersion { get; init; } = -1L;
         public required Func<uint, int> PlayerGet { get; init; }
         public required Func<uint, int> SkillGet { get; init; }
         public double AilmentArea { get; init; } = 1;
@@ -183,6 +184,7 @@ public static partial class Game
         public SweepCritical CritParams { get; init; }
         public bool CritRequiresShock { get; init; }
         public SweepStun? SweepStun { get; init; }
+        public SweepStun? OffSweepStun { get; init; }
         public SweepHitCoreFast HitCoreFast { get; init; } = null!;
         public bool WeaponAttack { get; init; }
         public bool ClawAttack { get; init; }
@@ -386,6 +388,7 @@ public static partial class Game
         public ((int X, int Y) Player, (int X, int Y) Centre)? Echo;
         public bool ShockConduit;
         public ushort FeedbackSequence;
+        public List<Task>? CritFlasks;   // critical strikes' flask charges still waiting for the flask bar
 
         // Stage 2: Contact Geometry & Target Selection
         public double HitAndAilmentMore;

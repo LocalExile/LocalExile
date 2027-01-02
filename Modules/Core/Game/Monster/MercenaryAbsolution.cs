@@ -71,7 +71,7 @@ public static partial class Game
                 if (limit <= 0 || lifetime <= 0) continue;
 
                 double now = AreaTime(player);
-                var sentinels = mark.Area.Monsters.Concat(mark.Area.DormantMonsters)
+                var sentinels = mark.Area.Monsters.Concat(mark.Area.DormantRoster)
                     .Where(pair => pair.Value.SummonerId == mark.Id && pair.Value.Variety?.Row == MercenaryAbsolutionSentinel
                         && !pair.Value.Dead && pair.Value.Life > 0 && pair.Value.ExpiresAt > now)
                     .OrderBy(pair => pair.Value.ExpiresAt).ThenBy(pair => pair.Key).ToArray();

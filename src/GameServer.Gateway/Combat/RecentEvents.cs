@@ -226,6 +226,10 @@ public sealed class RecentEvents
     ReadScope? Reader => reading is { } scope && ReferenceEquals(scope.Owner, this) ? scope : null;
     void Read(string key) => Reader?.Keys.Add(key);
 
+    /// <summary>Records a window-membership dependency on <paramref name="key"/> in the active <see cref="ReadScope"/>
+    /// without re-acquiring the event lock (used by cached stat-source fast paths).</summary>
+    public void NoteWindowRead(string key) => Read(key);
+
     public void RecordDependencies(Dependencies? dependencies)
     {
         if (dependencies is null || Reader is not { } scope) return;
@@ -351,6 +355,11 @@ public sealed class RecentEvents
     public long Amount(string key, double now)
     {
         Reader?.AmountKeys.Add(key);
+        lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
+    }
+
+    public long AmountUntracked(string key, double now)
+    {
         lock (gate) return amounts.TryGetValue(key, out var entries) ? SumAmount(entries, now) : 0;
     }
 
@@ -597,6 +606,30 @@ public sealed class RecentEvents
     {
         Read(key);
         lock (gate) return HappenedLocked(key, now);
+    }
+
+    public bool HappenedUntracked(string key, double now)
+    {
+        lock (gate) return HappenedLocked(key, now);
+    }
+
+    /// <summary>Checks whether the currently active recent events equal <paramref name="expected"/> without allocating
+    /// a snapshot set or recording membership reads on <paramref name="expected"/>.</summary>
+    public bool MatchesSnapshot(IReadOnlySet<string> expected, double now)
+    {
+        var raw = expected as EventSnapshot;
+        int active = 0;
+        lock (gate)
+        {
+            foreach (var (key, at) in last)
+            {
+                if (!Recent(at, now, Window(key))) continue;
+                bool present = raw is not null ? ((HashSet<string>)raw).Contains(key) : expected.Contains(key);
+                if (!present) return false;
+                active++;
+            }
+        }
+        return active == expected.Count;
     }
 
     bool HappenedLocked(string key, double now) =>

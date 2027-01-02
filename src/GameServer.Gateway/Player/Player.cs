@@ -250,6 +250,8 @@ public sealed class MonsterFirstBlow(int more)
 public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range, DamagePacket Damage)
 {
     public Action? AreaHitConfirmed { get; init; }
+    /// <summary>Set by the module when several releases stand for one attack; its receivers read it.</summary>
+    public object? SharedShot { get; init; }
     public double DamagingAilmentFactor { get; init; } = 1;
     public bool IntimidatingExert { get; init; }
     public int FireExposureChance { get; init; }
@@ -314,7 +316,12 @@ public sealed record MonsterAttack(ushort SkillId, double Seconds, double Range,
     public double PoisonSeconds { get; init; }
     public CorruptedBloodOnHit? CorruptedBlood { get; init; }
     public bool Ranged { get; init; }
+    /// <summary>A ranged skill whose use needs no line of sight to its target (blast_rain_no_los_required).</summary>
+    public bool NoSightRequired { get; init; }
     public double StunDurationIncrease { get; init; }
+    /// <summary>This hit's own reduction of the target's stun threshold, added to its user's
+    /// (a charge's, by distance).</summary>
+    public int StunThresholdReductionPct { get; init; }
     /// <summary>When and from where a projectile skill releases its shot; null: half the attack time, 1.5 cells ahead at
     /// the default height (no rig data for the variety).</summary>
     public MonsterRelease? Release { get; init; }
@@ -477,6 +484,8 @@ public sealed class NpcSale(SpawnedNpc npc, uint mine, uint theirs)
     public IReadOnlyList<Item> QuotedRewards = [];
     public string? QuoteError;
     public uint MineRevision, TheirsRevision;
+    // Set under Player.Npcs only if this sale also closed its speaker.
+    public uint? ClosedDialogueRevision;
 }
 
 // An open shop tab: the NPC, its inventory id (manager 1), the items left by id and the tab's 0xbf revision.
@@ -492,7 +501,10 @@ public sealed class OpenShop(SpawnedNpc npc, Dictionary<uint, (uint Tab, Invento
     public Dictionary<uint, (uint Tab, InventoryItem Item)> Items { get; } = items;
 
     /// <summary>The next revision of a tab's inventory (S→C 0xbf).</summary>
-    public uint NextRevision(uint tab) => _revisions[tab] = _revisions.GetValueOrDefault(tab) + 1;
+    public uint NextRevision(uint tab)
+    {
+        lock (_revisions) return _revisions[tab] = _revisions.GetValueOrDefault(tab) + 1;
+    }
     readonly Dictionary<uint, uint> _revisions = [];
 }
 
@@ -565,6 +577,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     /// <summary>When <c>true</c>, ground melee attacks (strikes, melee AoE swings, minion melee) cannot reach or hit this monster,
     /// while ranged attacks, projectiles, and spells remain able to target it.</summary>
     public bool MeleeUntargetable { get; set; }
+    /// <summary>Kept in the area (a broken-out Legion stasis shell waiting for release) but not a valid target: the client
+    /// draws its model without a life bar or hover, and server target selectors skip it.</summary>
+    public bool NonTargetable;
     public bool ProjectileUntargetable
     {
         get;
@@ -609,6 +624,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public IReadOnlyList<MonsterKitSkill> Kit { get => kit; init => kit = value; }
     public MonsterKitSource? KitSource { get; init; }
     public IReadOnlyList<int>? OwnedSkillEffects { get => ownedSkillEffects; init => ownedSkillEffects = value; }
+    /// <summary>The index of the area's monolith that released it, kept with the instance (SavedMonster).</summary>
+    public int? ReleasedFromMonolith { get; set; }
     /// <summary>The effect behind each id on the actor's skill list, so a mod's command can play any of the monster's own
     /// skills by the GrantedEffects Id the client shows. Empty when the spawn named none.</summary>
     public IReadOnlyList<(int Effect, ushort Id)> SkillIds { get; set; } = [];
@@ -633,6 +650,22 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool TemporarilyAllied => TemporaryAllyUntil > 0 && !Dead && Life > 0;
     public bool FightsForPlayers => AlliedFighter || TemporarilyAllied;
 
+    /// <summary>Updates <see cref="TemporaryAllyUntil"/> and invalidates area zones and motion state when
+    /// <see cref="TemporarilyAllied"/> changes.</summary>
+    public void SetTemporaryAllyUntil(double until) => SetTemporaryAllyUntil(until, ActiveArea?.Time ?? 0);
+
+    public void SetTemporaryAllyUntil(double until, double now)
+    {
+        bool wasAllied = TemporarilyAllied;
+        TemporaryAllyUntil = until;
+        if (wasAllied != TemporarilyAllied && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            if (originallyHostile) area.NotifyMonsterHostilityChanged(this, now);
+            area.NoteMonsterMotion();
+        }
+    }
+
     bool scripted;
     /// <summary>A controller drives every action (a Survivors gate boss): the ordinary AI neither chases nor swings.</summary>
     public bool Scripted { get => scripted; init => scripted = value; }
@@ -652,14 +685,30 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public void SetCombatMode(bool hostile, bool isScripted, IReadOnlyList<MonsterKitSkill>? nextKit = null,
         MonsterAttack? attack = null, IReadOnlyList<int>? ownedEffects = null)
     {
+        bool teamChanged = originallyHostile != hostile;
         originallyHostile = hostile;
         scripted = isScripted;
         if (nextKit is not null) SetKit(nextKit, attack, ownedEffects);
         else if (attack is not null) Attack = attack;
+        if (teamChanged && ActiveArea is { } area)
+        {
+            area.Zones.Invalidate();
+            if (!TemporarilyAllied) area.NotifyMonsterHostilityChanged(this, area.Time);
+            area.NoteMonsterMotion();
+        }
     }
     /// <summary>Non-blocking actor (e.g. Mirage Warrior): excluded from living collision so walkers pass through it. Read
     /// each frame, so a caller may give a monster its body later (false), in the area's frame.</summary>
-    public bool NonBlocking { get; set; }
+    public bool NonBlocking
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            field = value;
+            if (ActiveArea is { } area) area.MonsterMotionRevision++;
+        }
+    }
     /// <summary>Player-allied minion carrying Positioned +0x1e0 bit 15 (0x8000): players pass through it while hostile
     /// monsters and other minions still collide with it (0x141e65ae0, 0x141e36100).</summary>
     public bool AlliedMinion { get; init; }
@@ -667,9 +716,18 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The monster whose summoning skill brought it (MonsterAttack.Summon), whether its death gives no experience or items
     // (summoned_monsters_no_drops_or_experience), and when its own summoning skill is off cooldown.
     public uint? SummonerId;
+    /// <summary>The monster this one came from without being summoned (no <see cref="SummonerId"/>): the dead monster
+    /// whose death skill spawned it, the dead monster revived as it, or the monster whose Desecrate created it as a
+    /// corpse. Lets content trace a spawn to its source; not saved with the monster.</summary>
+    public uint? SpawnedBy;
     /// <summary>When a summoned monster's duration runs out (MonsterSummonInfo.Lifetime): it is retired then.</summary>
     public double ExpiresAt = double.PositiveInfinity;
     public bool NoRewards;
+    /// <summary>The summoner a minion's death still costs life, and the share per ten thousand; null once charged or
+    /// dropped. On the body, as <see cref="LifeShareKillPending"/> is, so it outlasts a module reload.</summary>
+    public (uint ParentId, SpawnedMonster Parent, int Permyriad)? LifeShare;
+    /// <summary>Its minions' deaths killed it and the kill has not run yet.</summary>
+    public bool LifeShareKillPending;
     public ItemDrops.Drop? AnimatedStrongboxWeapon;
     /// <summary>Hostile but not part of the area's remaining-monsters count (a hidden daemon an encounter spawns).</summary>
     public bool ExcludedFromRemaining;
@@ -682,6 +740,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public bool AlliedFighter;
     /// <summary>Optional target boundary for an allied fighter stationed at an encounter object.</summary>
     public ((int X, int Y) At, double Radius)? AlliedCombatAnchor;
+    /// <summary>The object of the encounter in whose fight this monster is, 0 for none. An allied fighter with
+    /// one attacks only the monsters that have the same.</summary>
+    public uint EncounterObject;
     /// <summary>An allied companion bound to a player (distinct from summoned minions and shrine allies).</summary>
     public bool IsAlliedCompanion;
     /// <summary>Content walks this ally while it has no target (its own follow): the AI's surround of the player leaves
@@ -883,20 +944,42 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         public GameArea Area { get; } = area;
         public uint Id { get; } = id;
+
+        // Before the next grid samples this body, even if it joins before the old table removes it.
+        // The argument is true when a different body is taking over this id in the same table.
+        public event Action<bool>? Ended;
+        internal void End(bool replaced)
+        {
+            foreach (var action in Delegate.EnumerateInvocationList(Ended))
+            {
+                try { action(replaced); }
+                catch (Exception ex) { Console.Error.WriteLine($"[monster] AreaBinding.Ended failed: {ex.GetType().FullName}"); }
+            }
+            Ended = null;
+        }
     }
     volatile AreaBinding? binding;
-    internal void Bind(AreaBinding? next)
+    internal void Bind(AreaBinding? next, bool replaced = false)
     {
-        if (binding is null && next is not null) { Walk.Placed += Placed; Walk.PathChanged += TrackPath; }
-        if (binding is not null && next is null) { Walk.Placed -= Placed; Walk.PathChanged -= TrackPath; }
+        if (binding is { } previous)
+        {
+            Walk.Placed -= Placed;
+            Walk.PathChanged -= TrackPath;
+            binding = null;
+            previous.End(replaced);
+        }
+        if (next is null) return;
+        Walk.Placed += Placed;
+        Walk.PathChanged += TrackPath;
         binding = next;
-        if (next is not null && Walk.HasPath) TrackPath();
+        if (Walk.HasPath) TrackPath();
     }
     public AreaBinding? Binding => binding;
     public GameArea? ActiveArea => binding?.Area;
     public event Action<GameArea, uint>? LeftArea;
     internal void OnLeftArea(GameArea area, uint id)
     {
+        if (binding is null) StopWatchingPath();
         foreach (var action in Delegate.EnumerateInvocationList(LeftArea))
         {
             try { action(area, id); }
@@ -995,11 +1078,16 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // The chill, freeze and shock the player's hits have put on it (MonsterElementalAilments); kept on the corpse.
     public readonly MonsterElementalAilments Ailments = new();
     // The ailments of kinds the rules define (RuleAilments); kept on the corpse.
-    public readonly RuleAilments RuleAilments = new();
+    public readonly RuleAilments RuleAilments = new() { TrackElapsed = true };
     // All outgoing attacks share this defender's sequence, in the area's frame. A new spawn starts fresh.
     public readonly GameServer.Core.World.EvasionEntropy AttackEvasion = GameServer.Core.World.EvasionEntropy.ForMonster();
     // While a swing runs (Clock seconds) the monster neither chases nor swings again.
     public double BusyUntil;
+    // A swing ordered at an ally and not shown yet also holds it, while the orderer still has that hit: asked on every
+    // read, so a canceled or dropped hit needs no release. BusyUntil stays a plain deadline underneath.
+    public Func<bool>? UnshownSwing;
+    public bool HasUnshownSwing => UnshownSwing?.Invoke() == true;
+    public bool Busy(double now) => now < BusyUntil || HasUnshownSwing;
     // A script holds this monster with an infinite BusyUntil (a boss waiting for its fight, a phase controller, a kneeling
     // member): minions do not pick it. A lurking or winding-up monster is also busy forever but is not held; see Game.MinionMayTarget.
     public bool ScriptHeld;
@@ -1008,6 +1096,9 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public int ActionGeneration;
     // A committed release can outlive a recipient. Keep these cancellations distinct from actor interruptions.
     public int RecipientDeathInvalidations { get; internal set; }
+    // Changes of recipient invalidate incoming hits without starting a new order on the actor.
+    internal int RecipientInvalidations;
+    public int ActorActionGeneration => unchecked(ActionGeneration - RecipientInvalidations);
     public int? SwingGeneration;
     /// <summary>Tracks <see cref="ActionGeneration"/> for one-shot <c>QueueMonsterAction</c> calls so interrupts reset
     /// their <see cref="BusyUntil"/> deadline just like ordinary swings.</summary>
@@ -1114,7 +1205,10 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Values and timed marks each player keeps on it, by (the player's Id, a key the rules name): a party shares its
     // monsters, so each source sets and clears only its own entries and never another participant's.
     readonly Dictionary<(uint Source, string Stat), int> sourceValues = [];
-    readonly Dictionary<(uint Source, string Key), double> sourceMarks = [];
+    readonly Dictionary<(uint Source, string Key), (double From, double Until)> sourceMarks = [];
+    List<(uint Source, string Key, double From, double Until)>? priorMarks;
+    List<(uint Source, string Stat, double From, double Until, int Value)>? priorValues;
+    public bool HasPriorSourceValues => priorValues is { Count: > 0 };
     /// <summary>Whether any source keeps a value on it.</summary>
     public bool HasSourceValues => sourceValues.Count > 0;
     /// <summary>Whether any source holds a nonzero value of <paramref name="stat"/>.</summary>
@@ -1131,49 +1225,306 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     {
         foreach (var ((source, key), value) in sourceValues) if (key == stat) yield return (source, value);
     }
+
+    // Copied resistance intervals stay out of sourceValues so an expired copy does not keep
+    // the source-value fast paths off. The source marks carry the same key and deadline.
+    readonly Dictionary<(uint Source, string Key), (double From, double Until, int Value)> copiedValues = [];
+    List<(uint Source, string Key, double From, double Until, int Value)>? priorCopiedValues;
+    public bool HasCopiedValues => copiedValues.Count > 0 || priorCopiedValues is { Count: > 0 };
+    public int StrongestCopiedValue(string key, double at)
+    {
+        int strongest = 0;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key && current.From <= at && at < current.Until && current.Value > strongest)
+                strongest = current.Value;
+        if (priorCopiedValues is not null)
+            foreach (var past in priorCopiedValues)
+                if (past.Key == key && past.From <= at && at < past.Until && past.Value > strongest)
+                    strongest = past.Value;
+        return strongest;
+    }
+    public void SetCopiedValue(uint source, string key, int value, double from, double until)
+    {
+        if (value == 0 || !(until > from)) return;
+        var entry = (source, key);
+        if (copiedValues.TryGetValue(entry, out var current))
+        {
+            if (current.Value == value && from <= current.Until && current.From <= until)
+            {
+                if (from >= current.From && until <= current.Until) return;
+                if (from >= current.From && until >= current.Until)
+                {
+                    if (until != current.Until) copiedValues[entry] = (current.From, until, value);
+                    return;
+                }
+                copiedValues[entry] = (from, Math.Max(until, current.Until), value);
+                return;
+            }
+            double end = Math.Min(current.Until, from);
+            if (end > current.From) RememberCopied(source, key, current.From, end, current.Value, from);
+        }
+        copiedValues[entry] = (from, until, value);
+    }
+    void RememberCopied(uint source, string key, double from, double until, int value, double now)
+    {
+        if (!(until > from)) return;
+        if (priorCopiedValues is null) priorCopiedValues = [];
+        else
+            for (int i = priorCopiedValues.Count - 1; i >= 0; i--)
+                if (priorCopiedValues[i].Until <= now - 10) priorCopiedValues.RemoveAt(i);
+        priorCopiedValues.Add((source, key, from, until, value));
+    }
+    public void EndCopiedValues(string key, double now)
+    {
+        if (copiedValues.Count == 0) return;
+        List<(uint Source, string Key)>? remove = null;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key)
+            {
+                double end = Math.Min(current.Until, now);
+                if (end > current.From) RememberCopied(entry.Source, key, current.From, end, current.Value, now);
+                (remove ??= []).Add(entry);
+            }
+        if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+    }
+    public void RetireUnmarkedCopiedValues(string key, double now)
+    {
+        if (copiedValues.Count == 0) return;
+        List<(uint Source, string Key)>? remove = null;
+        foreach (var (entry, current) in copiedValues)
+            if (entry.Key == key && !SourceMarked(entry.Source, key, now))
+            {
+                double end = Math.Min(current.Until, now);
+                if (end > current.From) RememberCopied(entry.Source, key, current.From, end, current.Value, now);
+                (remove ??= []).Add(entry);
+            }
+        if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+    }
+    public void ForgetCopiedValue(uint source, string key, double now)
+    {
+        if (!copiedValues.Remove((source, key), out var current)) return;
+        double end = Math.Min(current.Until, now);
+        if (end > current.From) RememberCopied(source, key, current.From, end, current.Value, now);
+    }
+    /// <summary>Retires expired copies to history and drops history older than ten seconds. The area's roster
+    /// pass advances this for targets no longer offered a spread.</summary>
+    public void PruneCopiedValues(double now)
+    {
+        if (copiedValues.Count > 0)
+        {
+            List<(uint Source, string Key)>? remove = null;
+            foreach (var (entry, current) in copiedValues)
+                if (current.Until <= now)
+                {
+                    RememberCopied(entry.Source, entry.Key, current.From, current.Until, current.Value, now);
+                    (remove ??= []).Add(entry);
+                }
+            if (remove is not null) foreach (var entry in remove) copiedValues.Remove(entry);
+        }
+        if (priorCopiedValues is not null)
+        {
+            for (int i = priorCopiedValues.Count - 1; i >= 0; i--)
+                if (priorCopiedValues[i].Until <= now - 10) priorCopiedValues.RemoveAt(i);
+            if (priorCopiedValues.Count == 0) priorCopiedValues = null;
+        }
+    }
+
+    /// <summary>Whether any source held a nonzero value at the time being paid, without allocating an iterator.</summary>
+    public bool HasSourceValue(string stat, double at)
+    {
+        if (priorValues is null) return HasSourceValues && HasSourceValue(stat);
+        foreach (var (source, key) in sourceValues.Keys)
+            if (key == stat && SourceValueAt(source, stat, at) != 0) return true;
+        foreach (var past in priorValues)
+            if (past.Stat == stat && past.From <= at && at < past.Until && past.Value != 0) return true;
+        return false;
+    }
+
+    /// <summary>Values at an earlier payment, including sources removed in the meantime.</summary>
+    public IEnumerable<(uint Source, int Value)> SourceValues(string stat, double at)
+    {
+        foreach (var (source, key) in sourceValues.Keys)
+        {
+            if (key != stat) continue;
+            int value = SourceValueAt(source, stat, at);
+            if (value != 0) yield return (source, value);
+        }
+        if (priorValues is not null)
+            foreach (var past in priorValues)
+                if (past.Stat == stat && past.From <= at && at < past.Until && past.Value != 0
+                    && !HasSourceValue(past.Source, stat)) yield return (past.Source, past.Value);
+    }
+
+    int SourceValueAt(uint source, string stat, double at)
+    {
+        if (priorValues is not null)
+            foreach (var past in priorValues)
+                if (past.Source == source && past.Stat == stat && at < past.Until) return past.Value;
+        return sourceValues.GetValueOrDefault((source, stat));
+    }
+
     /// <summary>Sets <paramref name="source"/>'s value of <paramref name="stat"/> on it; 0 removes the entry.</summary>
     public void SetSourceValue(uint source, string stat, int value)
     {
         if (value == 0) { if (sourceValues.Count > 0) sourceValues.Remove((source, stat)); }
         else sourceValues[(source, stat)] = value;
     }
+    // Keep old values only when the same source changes a timed modifier between payments.
+    public void SetSourceValue(uint source, string stat, int value, double at)
+    {
+        int previous = sourceValues.GetValueOrDefault((source, stat));
+        if (previous == value) return;
+        double from = double.NegativeInfinity;
+        if (priorValues is not null)
+            for (int i = priorValues.Count - 1; i >= 0; i--)
+            {
+                var past = priorValues[i];
+                if (past.Until <= at - 10) priorValues.RemoveAt(i);
+                else if (past.Source == source && past.Stat == stat) from = Math.Max(from, past.Until);
+            }
+        if (from < at && (previous != 0 || at > 0))
+            (priorValues ??= []).Add((source, stat, from, at, previous));
+        SetSourceValue(source, stat, value);
+    }
+
+    public int StrongestMarkedValue(string key, string stat, double at) => StrongestMarkedValue(key, stat, at, null);
+
+    public int StrongestMarkedValue(string key, string stat, double at, Func<SpawnedMonster, uint, double, double, bool>? held)
+    {
+        int strongest = 0;
+        foreach (var (source, name) in sourceMarks.Keys)
+        {
+            if (name != key || !SourceMarked(source, key, at, held)) continue;
+            strongest = Math.Max(strongest, SourceValueAt(source, stat, at));
+        }
+        return strongest;
+    }
+
     /// <summary>Marks <paramref name="key"/> as <paramref name="source"/>'s until <paramref name="until"/> (the later
     /// of this and an earlier mark).</summary>
-    public void MarkSource(uint source, string key, double until)
+    public void MarkSource(uint source, string key, double until) =>
+        MarkSource(source, key, double.NegativeInfinity, until);
+
+    /// <summary>A timed mark also has a start. Keep disjoint visits separate for damage still owed across a gap.</summary>
+    public void MarkSource(uint source, string key, double from, double until)
     {
-        ref double slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
-        if (existed) { if (until > slot) slot = until; }
-        else if (until > double.NegativeInfinity) slot = until;
-        else sourceMarks.Remove((source, key));
+        if (!(until > from)) return;
+        Ailments.MarkedTarget = this;
+        ref var slot = ref CollectionsMarshal.GetValueRefOrAddDefault(sourceMarks, (source, key), out bool existed);
+        if (!existed) slot = (from, until);
+        else if (from > slot.Until)
+        {
+            if (priorMarks is not null)
+                for (int i = priorMarks.Count - 1; i >= 0; i--)
+                    if (priorMarks[i].Until <= from - 10) priorMarks.RemoveAt(i);
+            if (slot.Until > from - 10) (priorMarks ??= []).Add((source, key, slot.From, slot.Until));
+            slot = (from, until);
+        }
+        else slot = (Math.Min(slot.From, from), Math.Max(slot.Until, until));
     }
+
+    public bool HasSourceMark(uint source, string key) => sourceMarks.ContainsKey((source, key));
+
     /// <summary>Whether <paramref name="source"/>'s mark of <paramref name="key"/> runs at <paramref name="now"/>.</summary>
-    public bool SourceMarked(uint source, string key, double now) =>
-        sourceMarks.TryGetValue((source, key), out double until) && until > now;
+    public bool SourceMarked(uint source, string key, double now) => SourceMarked(source, key, now, null);
+
+    public bool SourceMarked(uint source, string key, double now, Func<SpawnedMonster, uint, double, double, bool>? held)
+    {
+        if (!sourceMarks.TryGetValue((source, key), out var mark)) return false;
+        if (now >= mark.From) return Active(mark.Until);
+        if (priorMarks is not null)
+            foreach (var past in priorMarks)
+                if (past.Source == source && past.Key == key && past.From <= now && Active(past.Until)) return true;
+        return false;
+
+        bool Active(double until) => now < until || held is not null && held(this, source, until, now);
+    }
+
+    public void CollectSourceMarkChanges(double from, double until, ref List<double>? cuts)
+    {
+        if (priorValues is not null)
+            foreach (var past in priorValues)
+                if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+        foreach (var (_, current) in copiedValues)
+        {
+            if (from < current.From && current.From < until) (cuts ??= []).Add(current.From);
+            if (from < current.Until && current.Until < until) (cuts ??= []).Add(current.Until);
+        }
+        if (priorCopiedValues is not null)
+            foreach (var past in priorCopiedValues)
+            {
+                if (from < past.From && past.From < until) (cuts ??= []).Add(past.From);
+                if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+            }
+        foreach (var (_, mark) in sourceMarks)
+        {
+            if (double.IsNegativeInfinity(mark.From)) continue;
+            if (from < mark.From && mark.From < until) (cuts ??= []).Add(mark.From);
+            if (from < mark.Until && mark.Until < until) (cuts ??= []).Add(mark.Until);
+        }
+        if (priorMarks is not null)
+            foreach (var past in priorMarks)
+            {
+                if (from < past.From && past.From < until) (cuts ??= []).Add(past.From);
+                if (from < past.Until && past.Until < until) (cuts ??= []).Add(past.Until);
+            }
+    }
+
     /// <summary>Every source's mark of <paramref name="key"/> on it, expired ones included.</summary>
     public IEnumerable<(uint Source, double Until)> SourceMarks(string key)
     {
-        foreach (var ((source, k), until) in sourceMarks) if (k == key) yield return (source, until);
+        foreach (var ((source, k), mark) in sourceMarks) if (k == key) yield return (source, mark.Until);
     }
     /// <summary>Changes the remaining time of each source's active mark when its clock rate changes.</summary>
     public void RetimeSourceMarks(string key, double now, double oldRate, double newRate)
     {
         foreach (var (source, until) in SourceMarks(key).ToArray())
             if (until > now)
-                sourceMarks[(source, key)] = RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate);
+                sourceMarks[(source, key)] = (sourceMarks[(source, key)].From, RecipientEffectTime.RetimedDeadline(until, now, oldRate, newRate));
     }
+    /// <summary>Ends the current marks of this kind without erasing the interval before removal.</summary>
+    public void EndSourceMarks(string key, double now)
+    {
+        foreach (var (entry, mark) in sourceMarks)
+            if (entry.Key == key && mark.From <= now && now < mark.Until)
+                sourceMarks[entry] = (mark.From, now);
+    }
+
     /// <summary>Removes every source's mark of <paramref name="key"/>, in place: since .NET Core 3.0 a Dictionary can
     /// remove entries while it is enumerated, so no list of them is built first.</summary>
     public void ClearSourceMarks(string key)
     {
         if (sourceMarks.Count == 0) return;
+        if (priorMarks is not null)
+            for (int i = priorMarks.Count - 1; i >= 0; i--)
+                if (priorMarks[i].Key == key) priorMarks.RemoveAt(i);
         foreach (var entry in sourceMarks.Keys)
             if (entry.Key == key) sourceMarks.Remove(entry);
     }
-    /// <summary>Removes every value and mark <paramref name="source"/> keeps on it (the source left the instance).</summary>
-    public void ForgetSource(uint source)
+    /// <summary>Ends the departing source's values and marks, retaining timed history for damage already earned.</summary>
+    public void ForgetSource(uint source) => ForgetSource(source, ActiveArea?.Time ?? double.NegativeInfinity);
+
+    public void ForgetSource(uint source, double now)
     {
-        foreach (var key in sourceValues.Keys.Where(k => k.Source == source).ToList()) sourceValues.Remove(key);
-        foreach (var key in sourceMarks.Keys.Where(k => k.Source == source).ToList()) sourceMarks.Remove(key);
+        Program.GameLogicOrNull?.BeforeMonsterForgetsSource(this, source, now);
+        foreach (var key in sourceValues.Keys)
+            if (key.Source == source) sourceValues.Remove(key);
+        foreach (var entry in copiedValues.Keys)
+            if (entry.Source == source) copiedValues.Remove(entry);
+        foreach (var (key, mark) in sourceMarks)
+        {
+            if (key.Source != source) continue;
+            // Keep the key for earlier visits even if the source leaves on the exact frame of re-entry.
+            if (double.IsFinite(mark.From) && mark.From <= now)
+                sourceMarks[key] = (mark.From, Math.Min(mark.Until, now));
+            else sourceMarks.Remove(key);
+        }
+        if (!double.IsFinite(now))
+        {
+            priorMarks?.RemoveAll(mark => mark.Source == source);
+            priorValues?.RemoveAll(entry => entry.Source == source);
+            priorCopiedValues?.RemoveAll(entry => entry.Source == source);
+        }
         presenceTimers?.Remove(source);
     }
     // Pride's more Physical Damage taken, ramped by the time this monster has stayed in the aura (EnemyDebuffsTick).
@@ -1224,35 +1575,94 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (ReferenceEquals(field, value)) return;
             if (binding is { } current)
             {
+                if (field.HasPath || Ailments.HasExpiryHolds) PathEnding(current.Area.Time, current.Area.Time);
+                StopWatchingPath();
                 field.Placed -= Placed;
                 field.PathChanged -= TrackPath;
                 value.Placed += Placed;
                 value.PathChanged += TrackPath;
-                current.Area.MonsterMotionRevision++;
-                if (value.HasPath) current.Area.Grid.TrackPath(new(current.Id), value);
-                Placed(value.Position(current.Area.Time));
+                field = value;
+                if (value.HasPath) TrackPath();
+                else
+                {
+                    if (Ailments.HasExpiryHolds) WatchPath();
+                    current.Area.MonsterMotionRevision++;
+                }
+                Relocate(value.Position(current.Area.Time), current.Area.Time);
             }
-            field = value;
+            else field = value;
         }
     } = walk;
+
+    // A hold may depend on position before the monster has taken its first step.
+    public void HoldAilmentExpiry(object owner, MonsterElementalAilments.Kind kind, double now, Func<double, bool> current)
+    {
+        Ailments.HoldExpiry(owner, kind, now, current);
+        if (binding is not null) WatchPath();
+    }
+
+    void WatchPath()
+    {
+        if (watchedPath is not null) return;
+        watchedPath = Walk;
+        watchedPath.PathEnding += PathEnding;
+    }
+
+    // Attach on the first tracked path or hold. A transfer can bind the body in its
+    // new area before the old table delivers OnLeftArea.
+    PlayerWalk? watchedPath;
+    void StopWatchingPath()
+    {
+        if (watchedPath is null) return;
+        watchedPath.PathEnding -= PathEnding;
+        watchedPath = null;
+    }
+
+    // While damage settles through the stop time, the last accepted cell has already
+    // been sampled. A second pass at the stop time could include a blocked step.
+    public bool SettlingPath { get; private set; }
+
+    void PathEnding(double at, double acceptedThrough)
+    {
+        if (life == 0 || binding is not { } current) return;
+        Ailments.SettleExpiryHolds(acceptedThrough, includeActive: true);
+        if (!Walk.HasPath) return;
+        current.Area.SampleMonsterPath(this, acceptedThrough);
+        bool previous = SettlingPath;
+        SettlingPath = true;
+        try { Program.GameLogicOrNull?.BeforeMonsterPathChange(this, at); }
+        finally { SettlingPath = previous; }
+    }
 
     void TrackPath()
     {
         if (binding is not { } current) return;
         current.Area.MonsterMotionRevision++;
+        if (Walk.HasPath) WatchPath();
         current.Area.Grid.TrackPath(new(current.Id), Walk);
     }
 
     // A projectile or aura can query the new position before the next movement pass.
-    void Placed((int X, int Y) at)
+    void Placed((int X, int Y) at) => Relocate(at, Walk.ArrivesAt);
+
+    void Relocate((int X, int Y) at, double now)
     {
-        if (binding is { } current && life > 0)
+        if (binding is not { } current) return;
+        current.Area.MonsterMotionRevision++;
+        if (life > 0)
+        {
+            Ailments.SettleEndedHolds(now);
             current.Area.Grid.Relocate(new(current.Id), at, StopRange);
+            current.Area.NotifyMonsterPlaced(this, now);
+        }
     }
     public int AggroRange => aggroRange;
     public int StopRange => stopRange;
     public uint MaxLife { get; set; } = maxLife;
     public uint? MaxLifeWithoutParty { get; set; }
+    /// <summary>Set when its life was converted to Energy Shield as it became hostile; kept over module reloads and
+    /// with the instance (<see cref="SavedMonster.LifeConvertedToShield"/>).</summary>
+    public bool LifeConvertedToShield { get; set; }
     public uint CachedAilmentThreshold, CachedAilmentThresholdBase;
     public double CachedAilmentThresholdScale;
     public int CachedAilmentThresholdLevel;
@@ -1269,6 +1679,7 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
             if (life == value) return;
             if (life == 0 || value == 0) ActiveArea?.MonsterLifeStateChanged(restored: life == 0);
             // EndPass may already have dropped the corpse. Restoration and clearing Dead can occur in either order.
+            if (life == 0) PendingKillRecipients = null;
             if (life == 0 && binding is { } current)
             {
                 current.Area.Grid.Relocate(new(current.Id), Walk.Position(current.Area.Time), StopRange);
@@ -1350,10 +1761,17 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     public double NonAuraHexUntilAtDeath;
     // Shared-instance sync shows these bodies to new viewers and removes each view on consumption or expiry.
     public bool CreatedAsCorpse;
+    /// <summary>Its death has been counted for the souls of Soul Eater carriers, which it gives once.</summary>
+    public bool SoulCounted;
     // The Unhinged hit-kill decision captured at the lethal Life mutation, bound to the client that accepted the hit.
     // Kept on this exact monster instance until the kill publication consumes it.
     public UnhingedHitKillReceipt? UnhingedHitKill;
-    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse);
+    public sealed record UnhingedHitKillReceipt(Player Owner, bool DestroyCorpse)
+    {
+        /// <summary>The corpse is destroyed if the kill turns out to be an ignited enemy's: the killing hit's own ignite
+        /// lands after this decision.</summary>
+        public bool DestroyIfIgnited { get; init; }
+    }
 
     // A warcry's Howl of the Wolf already rerolled this corpse's loot: one reroll per corpse, like another use of it.
     // Owned by the area's frame.
@@ -1362,6 +1780,8 @@ public sealed class SpawnedMonster(string label, PlayerWalk walk, int aggroRange
     // Set by the hit, read by the kill.
     public bool DevourCorpse;
     public int DevourSoulChancePerPower, DevourLife, DevourMana;
+    // Transferred into the kill notification even when the lethal hit must send its own records first.
+    internal IReadOnlyList<Player>? PendingKillRecipients;
     // Soul credit alone is idempotent; this does not alter existing XP, loot, quest or charge policy.
     public bool SoulKillProcessed;
     public double NextLifeThresholdSoulAt = double.NegativeInfinity;
@@ -1689,6 +2109,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
                 || monster.Target is { PlayerLife: > 0, Closed: false, LeavingArea: false } other
                     && !ReferenceEquals(other, this) && ReferenceEquals(other.Frames, Frames))) continue;
             monster.ActionGeneration++;
+            monster.RecipientInvalidations++;
             if (PlayerLife == 0 && !LeavingArea && !Closed) monster.RecipientDeathInvalidations++;
             monster.SwingGeneration = null;
             monster.QueuedActionGeneration = null;
@@ -1711,26 +2132,141 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly HashSet<uint> ProjectileObjects = [];
     readonly Lock projectileObjectsGate = new();
 
-    // Runtime publication and the asynchronous world-output queue both update this ownership set.
+    // Identity travels with the queued create, including objects without a skill-local visual.
+    // A transfer takes ownership before invalidating the session, even if the transfer is cancelled.
+    public sealed class ProjectileRegistration
+    {
+        internal ProjectileRegistration(uint id, byte[]? finalUpdate) => (Id, FinalUpdate) = (id, finalUpdate);
+        internal byte[]? FinalUpdate { get; }
+        public uint Id { get; }
+        long publishedThrough;
+        public long? PublishedThrough => Volatile.Read(ref publishedThrough) is > 0 and var value ? value : null;
+        /// <summary>Whether this registration still names the viewer's current or queued object.</summary>
+        public bool MatchesOutput(Player player) => PublishedThrough is not { } sequence
+            || (player.Connection.WorldOutput.CreationOf(Id) ?? player.Connection.AreaCreateOf(Id)) == sequence;
+
+        sealed record Retirement(GameArea Area, long Generation, string? Log, byte[]? FinalUpdate, Player? Except);
+        Retirement? pending;
+        internal bool Retiring { get { lock (this) return pending is not null; } }
+
+        // Teardown can win after a create has projected but before it commits replay. Keep
+        // that obligation on the registration itself, including effects with no visual.
+        public void Retire(GameArea area, long generation, string? log = null, byte[]? finalUpdate = null) =>
+            TryRetire(area, generation, log, finalUpdate);
+
+        public bool TryRetire(GameArea area, long generation, string? log = null, byte[]? finalUpdate = null, Player? except = null)
+        {
+            finalUpdate ??= FinalUpdate;
+            lock (this)
+            {
+                if (publishedThrough == 0)
+                {
+                    pending ??= new(area, generation, log, finalUpdate, except);
+                    return false;
+                }
+            }
+            return area.Objects.RetireShared(Id, except, generation, log, publishedThrough, finalUpdate);
+        }
+
+        internal byte[]? UnframedRemoval { get; private set; }
+
+        internal void Published(long sequence, Player? soleRecipient = null)
+        {
+            Retirement? removal;
+            lock (this)
+            {
+                if (publishedThrough != 0) return;
+                Volatile.Write(ref publishedThrough, sequence);
+                removal = pending;
+                pending = null;
+            }
+            if (removal is null) return;
+            // A write overtaken before publication reached one wire and never entered replay.
+            if (soleRecipient is null)
+                removal.Area.Objects.RetireShared(Id, removal.Except, removal.Generation, removal.Log,
+                    sequence, removal.FinalUpdate);
+            else if (removal.Except != soleRecipient && (removal.Area.Driven || removal.Area.Owned))
+                removal.Area.Objects.RemoveCopy(Id, soleRecipient, sequence, removal.Log, removal.FinalUpdate);
+            // With no driver, the predictive writer is the last owner of this late
+            // publication. Travel supplies its own write and excludes that viewer.
+            if (removal.Except is null && !removal.Area.Driven && !removal.Area.Owned)
+            {
+                var remove = InstanceProtocol.RemoveObject(Id, uint.MaxValue, 0);
+                UnframedRemoval = removal.FinalUpdate is { } final ? [.. final, .. remove] : remove;
+            }
+        }
+    }
+
+    readonly Dictionary<uint, ProjectileRegistration> projectileRegistrations = [];
+
+    // Legacy callers can reaffirm the same object while it fades. Only an explicit registration
+    // starts a replacement lifetime and invalidates a queued create.
     public void TrackProjectileObject(uint id)
     {
         lock (projectileObjectsGate)
-            if (!LeavingArea && !Closed) ProjectileObjects.Add(id);
+            if (!projectileRegistrations.ContainsKey(id)) RegisterProjectileObject(id);
     }
 
-    public bool UntrackProjectileObject(uint id)
+    /// <summary>Take over an existing area object's expiry without creating another incarnation.</summary>
+    public ProjectileRegistration? AdoptProjectileObject(uint id)
     {
-        lock (projectileObjectsGate) return ProjectileObjects.Remove(id);
+        var sequence = Area.Objects.CreationOf(id);
+        lock (projectileObjectsGate)
+        {
+            if (projectileRegistrations.TryGetValue(id, out var current)) return current;
+            if (sequence is null || RegisterProjectileObject(id) is not { } registration) return null;
+            registration.Published(sequence.Value);
+            return registration;
+        }
     }
 
-    uint[] TakeProjectileObjects()
+    public ProjectileRegistration? RegisterProjectileObject(uint id) => RegisterProjectileObject(id, null);
+
+    /// <summary>The terminal presentation belongs to the create, even if departure takes over its removal.</summary>
+    public ProjectileRegistration? RegisterProjectileObject(uint id, byte[]? finalUpdate)
     {
         lock (projectileObjectsGate)
         {
-            uint[] snapshot = [.. ProjectileObjects];
-            ProjectileObjects.Clear();
-            return snapshot;
+            if (LeavingArea || Closed) return null;
+            ProjectileObjects.Add(id);
+            return projectileRegistrations[id] = new(id, finalUpdate);
         }
+    }
+
+    public ProjectileRegistration? ProjectileRegistrationFor(uint id)
+    {
+        lock (projectileObjectsGate) return projectileRegistrations.GetValueOrDefault(id);
+    }
+
+    public bool UntrackProjectileObject(uint id) => UntrackProjectileObject(id, null);
+
+    public bool UntrackProjectileObject(uint id, ProjectileRegistration? expected)
+    {
+        lock (projectileObjectsGate)
+        {
+            if (expected is not null && !ReferenceEquals(projectileRegistrations.GetValueOrDefault(id), expected))
+                return false;
+            projectileRegistrations.Remove(id);
+            return ProjectileObjects.Remove(id);
+        }
+    }
+
+    public readonly record struct DepartureObject(uint Id, long Cutoff)
+    {
+        // A create already under the send gate can finish after travel takes the registrations.
+        // Only that exact create can extend the departure's cutoff.
+        internal ProjectileRegistration? Registration { get; init; }
+        internal long Through => Registration?.PublishedThrough ?? Cutoff;
+    }
+
+    DepartureObject[] TakeProjectileObjectsLocked()
+    {
+        var through = WorldObject.LatestSequence;
+        DepartureObject[] snapshot = [.. ProjectileObjects.Select(id =>
+            new DepartureObject(id, through) { Registration = projectileRegistrations.GetValueOrDefault(id) })];
+        ProjectileObjects.Clear();
+        projectileRegistrations.Clear();
+        return snapshot;
     }
 
     public bool ProjectileActive(int epoch)
@@ -1740,21 +2276,39 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public bool TryBeginAreaChange(PendingTransfer transfer, out uint[] projectiles)
     {
+        bool started = TryBeginAreaDeparture(transfer, out var captured);
+        projectiles = [.. captured.Select(item => item.Id)];
+        return started;
+    }
+
+    public bool TryBeginAreaDeparture(PendingTransfer transfer, out DepartureObject[] projectiles) =>
+        TryBeginAreaDeparture(transfer, Task.CompletedTask, out projectiles);
+
+    // Publish the barrier with the ticket. A cancellation or acknowledgement can claim
+    // it immediately, even across a rules reload, but must wait before restoring presence.
+    public Task DepartureCompleted { get; private set; } = Task.CompletedTask;
+
+    internal bool TryBeginAreaDeparture(PendingTransfer transfer, Task departure, out DepartureObject[] projectiles)
+    {
         using (Program.GameLogicOrNull?.ProjectileMutation(this))
         {
             projectiles = [];
             if (Closed || PendingTransfer is not null || LeavingArea) return false;
+            DepartureCompleted = departure;
             PendingTransfer = transfer;
             RampageTransferAt = ProjectileRuntimeState is { Active: true } runtime
                 ? runtime.NowTicks / 120000d : Clock.Elapsed.TotalSeconds;
             ResourceEffectsState?.Freeze(RampageTransferAt.Value);
-            LeavingArea = true;
-            Instance.RemovePlayer(Id);
+            lock (projectileObjectsGate)
+            {
+                LeavingArea = true;
+                projectiles = TakeProjectileObjectsLocked();
+            }
+            Instance.Presence.RemovePlayerIfCurrent(this);
             PlayerSkillsCache = null;
             RetireOwnedCombat();
             InvalidateIncomingHits(clear: false);
             ProjectileEpoch++;
-            projectiles = TakeProjectileObjects();
             ProjectileRuntimeState?.Invalidate();
             return true;
         }
@@ -1763,10 +2317,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public void ResumeAfterFailedTransfer()
     {
         ResourceEffectsState?.Resume(Clock.Elapsed.TotalSeconds);
-        LeavingArea = false;
-        // TryBeginAreaChange took the player out of the instance's presence; the move did not happen, so it is still
-        // playing here and must be in it again, or nobody in the instance can see it any more.
-        Instance?.AddPlayer(this);
+        if (Instance is null) LeavingArea = false;
+        else Instance.Presence.Resume(this);
     }
 
     // Successful transfers retire all source-area workers independently of any particular carried mechanic.
@@ -1779,13 +2331,19 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         RetireResourceEffects();
     }
 
+    /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past without runtime flooring.</summary>
+    public double RawClockAt(long timestamp)
+    {
+        double now = Clock.Elapsed.TotalSeconds;
+        return timestamp == 0 || Paused ? now
+            : Math.Max(0, now - System.Diagnostics.Stopwatch.GetElapsedTime(timestamp).TotalSeconds);
+    }
+
     /// <summary>The <see cref="Clock"/> time of a Stopwatch timestamp in the past (a socket read); now when 0 or paused.</summary>
     public double ClockAt(long timestamp)
     {
-        double now = Clock.Elapsed.TotalSeconds;
-        double at = timestamp == 0 || Paused ? now : Math.Max(0, now - System.Diagnostics.Stopwatch.GetElapsedTime(timestamp).TotalSeconds);
         // A buffered input cannot rewrite motion in history already consumed by projectile collision.
-        return Math.Max(at, ProjectileRuntimeState?.NowTicks / 120000d ?? 0);
+        return Math.Max(RawClockAt(timestamp), ProjectileRuntimeState?.NowTicks / 120000d ?? 0);
     }
     // The server's copy of the client-predicted walk (reported in each 0x1ab): the client's own pathfinder and stepping.
     public PlayerWalk Walk => _walk ??= WithMarks(NewPlayerWalk());
@@ -1805,9 +2363,20 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // hostile monsters where the server's estimate has them now (MonsterVarieties ObjectSize − 1).
     public const int NpcBlockerSize = 4, StashBlockerSize = 2, MapDeviceBlockerSize = 3;
     readonly Dictionary<uint, ClientPathfinder.Blocker> _blockers = [];
+    readonly List<uint> blockerIds = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _blockerList = [];
     readonly HashSet<uint> nonPlayerBlockers = [];
     volatile IReadOnlyList<ClientPathfinder.Blocker> _playerStationaryBlockers = [];
+    // Blockers that stand only while their condition holds, and those a phasing walk passes.
+    // Conditions are evaluated outside lock (_blockers) and cached in hiddenBlockers to avoid lock inversion.
+    readonly Dictionary<uint, Func<bool>> blockerConditions = [];
+    readonly HashSet<uint> hiddenBlockers = [];
+    long blockerRefreshGeneration;
+    long blockerRefreshApplied;
+    int blockerRefreshOwnerThreadId;
+    bool blockerRefreshDirty;
+    readonly HashSet<uint> phasedBlockers = [];
+    volatile IReadOnlyList<ClientPathfinder.Blocker> _phasingBlockers = [];
     // Cached player blocker snapshot (Blockers): reused while stationary, monster and peer bodies stay on the same cells.
     // Never mutated after publication so concurrent readers stay race-free.
     readonly Lock _playerBlockersGate = new();
@@ -1817,16 +2386,16 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
 
     public IReadOnlyList<ClientPathfinder.Blocker> BlockersAt(double now)
     {
+        if (IsPhasing) return _phasingBlockers;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
         if (Instance?.World.AreaBodies is { } area) return area(Id);
         var fixedOnes = _playerStationaryBlockers;
-        if (IsPhasing) return fixedOnes;   // phasing (Quartz Flask, Rampage threshold): monsters do not block
         lock (_playerBlockersGate)
         {
             var list = sparePlayerBlockers ?? new List<ClientPathfinder.Blocker>();
             sparePlayerBlockers = null;
             list.Clear();
             for (int i = 0; i < fixedOnes.Count; i++) list.Add(fixedOnes[i]);
-            if (Area.DormantMonsters.Count == 0)
+            if (Area.DormantRoster.Count == 0)
             {
                 foreach (var (id, m) in Area.Monsters)
                     if (!LivingCollision.PlayerPassesThrough(m) && MonsterBody(id, m, now) is { } body) list.Add(body);
@@ -1875,6 +2444,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>Stationary blockers that also block player walkers (excludes player-allied totems, which carry
     /// Positioned +0x1e0 bit 15 so players walk through them while hostile monsters stay blocked).</summary>
     public IReadOnlyList<ClientPathfinder.Blocker> PlayerStationaryBlockers => _playerStationaryBlockers;
+    /// <summary>The stationary blockers that also stop a player's phasing walk.</summary>
+    public IReadOnlyList<ClientPathfinder.Blocker> PhasingBlockers => _phasingBlockers;
 
     public (int X, int Y)? StationaryPosition(uint id)
     {
@@ -1884,7 +2455,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public int StationaryInteractionSize(uint id)
     {
         lock (_blockers) return _blockers.TryGetValue(id, out var b)
-            ? Math.Max(b.Size, (int)Math.Ceiling(b.CollisionRadius ?? 0)) : 0;
+            ? Math.Max(Math.Max(0, b.Size), b.Hull?.StampedExtent ?? (int)Math.Ceiling(b.CollisionRadius ?? 0)) : 0;
     }
 
     readonly HashSet<uint> actorOrChestBlockers = [];
@@ -1894,13 +2465,28 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     {
         get
         {
-            lock (_blockers) return sceneryBlockers ??= actorOrChestBlockers.Count == 0 ? _blockerList
-                : new GameServer.Core.World.BlockerSet(_blockers.Where(b => !actorOrChestBlockers.Contains(b.Key)).Select(b => b.Value));
+            lock (_blockers)
+            {
+                if (sceneryBlockers is not null) return sceneryBlockers;
+                if (actorOrChestBlockers.Count == 0) return sceneryBlockers = _blockerList;
+                var set = new GameServer.Core.World.BlockerSet();
+                for (int i = 0; i < blockerIds.Count; i++)
+                {
+                    uint id = blockerIds[i];
+                    if (!actorOrChestBlockers.Contains(id) && IsStandingLocked(id)) set.Add(_blockers[id]);
+                }
+                return sceneryBlockers = set;
+            }
         }
     }
 
     public void SetBlocker(uint id, int x, int y, int size, double? collisionRadius = null) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, null, blocksPlayer: true);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest: null, blocksPlayer: null,
+            updateCondition: false, blocks: null, phased: null, hull: null);
+
+    public void SetBlocker(uint id, int x, int y, int size, double? collisionRadius, GameServer.Core.World.HullMask? hull) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest: null, blocksPlayer: null,
+            updateCondition: false, blocks: null, phased: null, hull: hull);
 
     public void SetRingBlocker(uint id, int x, int y, double ringRadius)
     {
@@ -1908,6 +2494,10 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         {
             actorOrChestBlockers.Remove(id);
             nonPlayerBlockers.Remove(id);
+            blockerConditions.Remove(id);
+            hiddenBlockers.Remove(id);
+            phasedBlockers.Remove(id);
+            if (!_blockers.ContainsKey(id)) AddBlockerIdLocked(id);
             _blockers[id] = new(x, y, 0) { RingRadius = ringRadius };
             RefreshBlockerListsLocked();
         }
@@ -1915,31 +2505,190 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     }
 
     public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius = null) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: null, phased: false, hull: null);
 
     public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius, bool blocksPlayer) =>
-        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer);
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer,
+            updateCondition: true, blocks: null, phased: false, hull: null);
 
-    void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool blocksPlayer)
+    /// <summary>A blocker that stands only while <paramref name="blocks"/> holds (read again by <see cref="RefreshBlockers"/>)
+    /// and, with <paramref name="phased"/>, stops no phasing walk.</summary>
+    public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius,
+        Func<bool>? blocks, bool phased) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: blocks, phased: phased, hull: null);
+
+    /// <summary>A blocker with an exact client-parity static <paramref name="hull"/> mask, optional standing condition,
+    /// and optional phasing pass-through.</summary>
+    public void SetObjectBlocker(uint id, int x, int y, int size, bool actorOrChest, double? collisionRadius,
+        Func<bool>? blocks, bool phased, GameServer.Core.World.HullMask? hull) =>
+        UpdateBlocker(id, x, y, size, collisionRadius, actorOrChest, blocksPlayer: true,
+            updateCondition: true, blocks: blocks, phased: phased, hull: hull);
+
+    void AddBlockerIdLocked(uint id)
     {
+        int idx = blockerIds.BinarySearch(id);
+        if (idx < 0) blockerIds.Insert(~idx, id);
+    }
+
+    void RemoveBlockerIdLocked(uint id)
+    {
+        int idx = blockerIds.BinarySearch(id);
+        if (idx >= 0) blockerIds.RemoveAt(idx);
+    }
+
+    /// <summary>What the blockers' conditions read has changed.</summary>
+    public void RefreshBlockers()
+    {
+        int tid = Environment.CurrentManagedThreadId;
+        long targetGen;
         lock (_blockers)
         {
+            targetGen = ++blockerRefreshGeneration;
+            blockerRefreshDirty = true;
+            if (blockerRefreshOwnerThreadId == tid) return;
+            while (blockerRefreshOwnerThreadId != 0)
+            {
+                Monitor.Wait(_blockers);
+                if (blockerRefreshApplied >= targetGen) return;
+            }
+            if (blockerRefreshApplied >= targetGen) return;
+            blockerRefreshOwnerThreadId = tid;
+        }
+        bool changed = false;
+        bool faulted = true;
+        try
+        {
+            while (true)
+            {
+                KeyValuePair<uint, Func<bool>>[] snapshot;
+                long passGen;
+                lock (_blockers)
+                {
+                    if (!blockerRefreshDirty) break;
+                    blockerRefreshDirty = false;
+                    passGen = blockerRefreshGeneration;
+                    if (blockerConditions.Count == 0)
+                    {
+                        blockerRefreshApplied = passGen;
+                        break;
+                    }
+                    snapshot = [.. blockerConditions];
+                }
+                // Evaluate outside lock (_blockers) so predicates reading other locks (e.g. Waypoints) never invert locks.
+                var results = new (uint Id, Func<bool> Pred, bool Standing)[snapshot.Length];
+                bool completed = false;
+                try
+                {
+                    for (int i = 0; i < snapshot.Length; i++)
+                        results[i] = (snapshot[i].Key, snapshot[i].Value, snapshot[i].Value());
+                    completed = true;
+                }
+                finally
+                {
+                    if (!completed)
+                        lock (_blockers) blockerRefreshDirty = true;
+                }
+                bool passChanged = false;
+                lock (_blockers)
+                {
+                    foreach (var (id, pred, standing) in results)
+                    {
+                        if (!blockerConditions.TryGetValue(id, out var cur) || !ReferenceEquals(cur, pred)) continue;
+                        passChanged |= standing ? hiddenBlockers.Remove(id) : hiddenBlockers.Add(id);
+                    }
+                    if (passChanged) RefreshBlockerListsLocked();
+                    blockerRefreshApplied = passGen;
+                }
+                changed |= passChanged;
+            }
+            faulted = false;
+        }
+        finally
+        {
+            lock (_blockers)
+            {
+                blockerRefreshOwnerThreadId = 0;
+                Monitor.PulseAll(_blockers);
+            }
+            if (changed)
+            {
+                if (!faulted)
+                    BlockersChanged?.Invoke();
+                else
+                {
+                    try { BlockersChanged?.Invoke(); }
+                    catch (Exception ex) { Console.WriteLine($"[gateway] BlockersChanged listener error after refresh fault: {ex.Message}"); }
+                }
+            }
+        }
+    }
+
+    void UpdateBlocker(uint id, int x, int y, int size, double? collisionRadius, bool? actorOrChest, bool? blocksPlayer,
+        bool updateCondition, Func<bool>? blocks, bool? phased, GameServer.Core.World.HullMask? hull)
+    {
+        long preGen = 0;
+        if (updateCondition && blocks is not null)
+            lock (_blockers) preGen = blockerRefreshGeneration;
+        bool initialStanding = !updateCondition || blocks is null || blocks();
+        bool notify, needsRefresh = false;
+        lock (_blockers)
+        {
+            bool existed = _blockers.ContainsKey(id);
+            bool wasStanding = existed && IsStandingLocked(id);
+            if (!existed) AddBlockerIdLocked(id);
+            if (updateCondition)
+            {
+                if (blocks is null)
+                {
+                    blockerConditions.Remove(id);
+                    hiddenBlockers.Remove(id);
+                }
+                else
+                {
+                    blockerConditions[id] = blocks;
+                    if (initialStanding) hiddenBlockers.Remove(id);
+                    else hiddenBlockers.Add(id);
+                    needsRefresh = blockerRefreshGeneration != preGen;
+                }
+            }
+            if (phased == true) phasedBlockers.Add(id);
+            else if (phased == false) phasedBlockers.Remove(id);
             if (actorOrChest == true) actorOrChestBlockers.Add(id);
             else if (actorOrChest == false) actorOrChestBlockers.Remove(id);
-            if (blocksPlayer) nonPlayerBlockers.Remove(id);
-            else nonPlayerBlockers.Add(id);
-            _blockers[id] = new(x, y, size) { CollisionRadius = collisionRadius };
+            if (blocksPlayer == true) nonPlayerBlockers.Remove(id);
+            else if (blocksPlayer == false) nonPlayerBlockers.Add(id);
+            _blockers[id] = new(x, y, size) { CollisionRadius = collisionRadius, Hull = hull };
+            bool nowStanding = IsStandingLocked(id);
+            notify = !nonPlayerBlockers.Contains(id) && (wasStanding || nowStanding);
             RefreshBlockerListsLocked();
         }
-        if (blocksPlayer) BlockersChanged?.Invoke();
+        if (notify) BlockersChanged?.Invoke();
+        if (needsRefresh) RefreshBlockers();
     }
+
+    bool IsStandingLocked(uint id) => hiddenBlockers.Count == 0 || !hiddenBlockers.Contains(id);
 
     void RefreshBlockerListsLocked()
     {
-        _blockerList = new GameServer.Core.World.BlockerSet(_blockers.Values);
-        _playerStationaryBlockers = nonPlayerBlockers.Count == 0
-            ? _blockerList
-            : new GameServer.Core.World.BlockerSet(_blockers.Where(b => !nonPlayerBlockers.Contains(b.Key)).Select(b => b.Value));
+        var all = new GameServer.Core.World.BlockerSet();
+        var forPlayers = nonPlayerBlockers.Count == 0 ? all : new GameServer.Core.World.BlockerSet();
+        var forPhasing = phasedBlockers.Count == 0 ? forPlayers : new GameServer.Core.World.BlockerSet();
+        for (int i = 0; i < blockerIds.Count; i++)
+        {
+            uint id = blockerIds[i];
+            if (!IsStandingLocked(id)) continue;
+            var b = _blockers[id];
+            all.Add(b);
+            if (!ReferenceEquals(forPlayers, all) && !nonPlayerBlockers.Contains(id))
+                forPlayers.Add(b);
+            if (!ReferenceEquals(forPhasing, forPlayers) && !nonPlayerBlockers.Contains(id) && !phasedBlockers.Contains(id))
+                forPhasing.Add(b);
+        }
+        _blockerList = all;
+        _playerStationaryBlockers = forPlayers;
+        _phasingBlockers = forPhasing;
         sceneryBlockers = null;
     }
 
@@ -1951,8 +2700,12 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
         lock (_blockers)
         {
             if (!_blockers.Remove(id)) return;
+            RemoveBlockerIdLocked(id);
             actorOrChestBlockers.Remove(id);
             nonPlayerBlockers.Remove(id);
+            blockerConditions.Remove(id);
+            hiddenBlockers.Remove(id);
+            phasedBlockers.Remove(id);
             RefreshBlockerListsLocked();
         }
     }
@@ -2021,6 +2774,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // 0x0408, the form it has always had.
     public ushort MonsterOrderFlags => Connection.LockstepClient ? (ushort)0 : (ushort)0x0408;
     // Room server objects a quest keeps in the area until its flag is set (The Twilight Strand's force wall), by id.
+    // Lock the dictionary for all accesses. Release it before calling UpdateBarrier or publishing.
     public readonly Dictionary<uint, (string Flag, IReadOnlySet<(int X, int Y)> Cells)> QuestRoomObjects = [];
     // A Trial of Ascendancy's objects in this area (LabyrinthTrials), by id, and the cells its closed doors and risen
     // spike traps close, by id.
@@ -2036,27 +2790,82 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // QuestRoomObjects' and DoorBarriers' cells.
     public volatile IReadOnlySet<(int X, int Y)> Barrier = new HashSet<(int X, int Y)>();
 
-    sealed class DoorLayers(IEnumerable<(int X, int Y)> walk, IReadOnlySet<(int X, int Y)> sight)
-        : HashSet<(int X, int Y)>(walk)
+    sealed class DoorLayers(int capacity, IReadOnlySet<(int X, int Y)> sight)
+        : HashSet<(int X, int Y)>(capacity)
     {
         public IReadOnlySet<(int X, int Y)> Sight { get; } = sight;
     }
 
     public IReadOnlySet<(int X, int Y)> SightBarrier => Barrier switch { DoorLayers layers => layers.Sight, var walk => walk };
 
+    // DoorBarriers guards both layers. Callers can batch edits before one UpdateBarrier.
+    public void SetDoorBarrier(uint id, IReadOnlySet<(int X, int Y)> walk, IReadOnlySet<(int X, int Y)>? sight = null)
+    {
+        lock (DoorBarriers)
+        {
+            DoorBarriers[id] = walk;
+            if (sight is null) SightDoorBarriers.Remove(id);
+            else SightDoorBarriers[id] = sight;
+        }
+    }
+
+    public bool RemoveDoorBarrier(uint id, IReadOnlySet<(int X, int Y)>? expected = null)
+    {
+        lock (DoorBarriers)
+        {
+            if (expected is not null && !ReferenceEquals(DoorBarriers.GetValueOrDefault(id), expected)) return false;
+            return DoorBarriers.Remove(id) | SightDoorBarriers.Remove(id);
+        }
+    }
+
+    public bool TryAddDoorBarrier(uint id, IReadOnlySet<(int X, int Y)> walk)
+    {
+        lock (DoorBarriers) return DoorBarriers.TryAdd(id, walk);
+    }
+
+    public IReadOnlySet<(int X, int Y)>? DoorBarrier(uint id)
+    {
+        lock (DoorBarriers) return DoorBarriers.GetValueOrDefault(id);
+    }
+
     public void UpdateBarrier()
     {
-        var quest = QuestRoomObjects.Values.SelectMany(o => o.Cells);
-        var walk = quest.Concat(DoorBarriers.Values.SelectMany(c => c));
+        // Door writers can already hold DoorBarriers. Serialize the rebuild through publication.
+        lock (DoorBarriers)
+        lock (QuestRoomObjects)
+            RebuildBarrier();
+    }
+
+    void RebuildBarrier()
+    {
+        int questCount = 0;
+        foreach (var o in QuestRoomObjects.Values) questCount += o.Cells.Count;
+        int walkTotal = questCount;
+        foreach (var c in DoorBarriers.Values) walkTotal += c.Count;
         if (SightDoorBarriers.Count == 0)
         {
-            Barrier = walk.ToHashSet();
+            var walk = new HashSet<(int X, int Y)>(walkTotal);
+            foreach (var o in QuestRoomObjects.Values) walk.UnionWith(o.Cells);
+            foreach (var c in DoorBarriers.Values) walk.UnionWith(c);
+            Barrier = walk;
             return;
         }
-        var sight = quest.ToHashSet();
+        int sightTotal = questCount;
         foreach (var (id, cells) in DoorBarriers)
+            sightTotal += SightDoorBarriers.TryGetValue(id, out var custom) ? custom.Count : cells.Count;
+        var sight = new HashSet<(int X, int Y)>(sightTotal);
+        var layers = new DoorLayers(walkTotal, sight);
+        foreach (var o in QuestRoomObjects.Values)
+        {
+            layers.UnionWith(o.Cells);
+            sight.UnionWith(o.Cells);
+        }
+        foreach (var (id, cells) in DoorBarriers)
+        {
+            layers.UnionWith(cells);
             sight.UnionWith(SightDoorBarriers.TryGetValue(id, out var custom) ? custom : cells);
-        Barrier = new DoorLayers(walk, sight);
+        }
+        Barrier = layers;
     }
     // The player's attacks: the next time one may start (Clock seconds). The client repeats 0x24 while the button is held.
     public double NextAttackAt;
@@ -2119,9 +2928,14 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly Dictionary<int, double> SkillReadyAt = [];
     // Ordinary stored uses retain recharge debt and base-time progress through recovery-rate/capacity changes.
     public readonly Dictionary<int, SingleUseCooldownState> SingleUseCooldowns = [];
-    // The skill ids the client has on this connection's player (SendPlayer, SendSkills): the 0x40 skill list only adds,
-    // so the ones that leave are removed by id.
+    // Membership at the last gameplay refresh (SendPlayer, SendSkills). Each refresh replaces the set.
     public HashSet<ushort> ClientSkillIds = [];
+    // A server-driven player's observer can be ahead of gameplay (stat-only additions) or behind (dropped
+    // lists). Keep its IDs across module reloads until explicit removals reach it. Null means ClientSkillIds.
+    public HashSet<ushort>? PublishedSkillIds;
+    public bool SkillListPending { get => Volatile.Read(ref field); set => Volatile.Write(ref field, value); }
+    // The bar has its own send gate and may be dropped after the Actor list was observed.
+    public bool SkillBarPending { get => Volatile.Read(ref field); set => Volatile.Write(ref field, value); }
     // The PlayerSkills build reused for a few frames: Headhunter, Rage, Fortification and charge stat changes call it
     // many times a second, and rebuilding the whole list each time inside the send gate stalled input handlers
     // (2026-11-05). A short lifetime keeps the client's skill records close while coalescing the builds.
@@ -2176,6 +2990,9 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public readonly List<BladefallTrarthusState> LingeringBladeSources = [];
     /// <summary>The hands' part of the player model last sent (Program.HandsKey): null until the area's first model.</summary>
     public string? ModelHands;
+    /// <summary>Equipment, or the stats of an unloaded module, changed during departure. Survives a rules reload until
+    /// the area resumes.</summary>
+    public int PendingEquipmentRefresh;
     /// <summary>The flasks recovering life and mana (C→S 0x70), applied by the player tick.</summary>
     public Flasks.Effects FlaskEffects => flaskEffects ??= new() { AnyChanged = () => MarkStatsDirty(StatInput.FlaskEffects) };
     Flasks.Effects? flaskEffects;
@@ -2227,8 +3044,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     /// <summary>When the Elemental Overload indicator's window ends (last crit + 8 s); the player tick removes the buff
     /// then, as the client does not expire this invisible buff itself.</summary>
     public double ElementalOverloadBuffUntil;
-    /// <summary>The lowest of the buff instances NextBuff never hands out: the rules keep these for buffs that always
-    /// use the same instance on their object (MonsterElementalAilments.Instance is the top three).</summary>
+    /// <summary>The lowest of the buff instances NextBuff never hands out: kept free for buffs that always use the
+    /// same instance on their object (the top three are MonsterElementalAilments.Instance's marks, on no wire).</summary>
     public const ushort FixedBuffInstances = ushort.MaxValue - 7;
     public uint PlayerMaxLife => Pools.Life;
     /// <summary>The shared Life reservation owner's latest usable cap. Full maximum Life is unchanged.</summary>
@@ -2329,6 +3146,8 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public HashSet<(int Row, byte Level)> MonsterTypes => Area.MonsterTypes;
     // The open sell window (Sell Items): what the player offered and what the NPC offers back.
     public NpcSale? Sale;
+    // Successive windows reuse the same two inventory ids, even across a module reload.
+    public SemaphoreSlim SaleWindowGate { get; } = new(1, 1);
     // The shop tab opened last (Purchase Items), with what is left in it.
     public OpenShop? Shop;
     // The town's Stash object (0 = none here), and the stash tabs whose inventory this connection has sent (0xc0 + 0xc8).
@@ -2363,8 +3182,13 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public HashSet<int> AutomaticNpcTalkRows =>
         System.Threading.LazyInitializer.EnsureInitialized(ref automaticNpcTalkRows);
     public volatile uint TalkingTo;
-    // Whether the open dialogue shows an NPCTalk row's talk (0x84 with its index) rather than the option list.
+    // Under Npcs. A full teardown invalidates pending closes, even if the player talks to the same NPC again.
+    public uint NpcDialogueRevision;
+    // A replacement panel can supersede a follow-up screen while the client still needs the close.
+    public uint NpcClosedRevision;
+    // A page reserves the dialogue until delivery. Only a delivered page can be advanced by Continue.
     public volatile bool InNpcTalk;
+    public byte[]? PendingNpcPage;
     public uint TutorialSceneId, TutorialChestId;
     public int TutorialChestOpening;   // 1 once this connection opened the support gem chest (OpenTutorialChestCore)
     // a1q4 in The Mud Flats (GlyphQuest): the captured layout, the nests by object id (guarded by itself), the wall and the waterfall.
@@ -2462,7 +3286,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double LastChannelUpdateAt;
     /// <summary>Whether the next lockstep frame owes a moving channel a cursor update.</summary>
     public bool LockstepChannelAimPending;
-    /// <summary>The cursor and frame time last applied to the current moving channel.</summary>
+    /// <summary>The cursor last applied to the current channel, and when: for a moving one, the 100 ms mark it was due at.</summary>
     public ((int X, int Y) Aim, double At)? LastLockstepChannelAim;
     /// <summary>The last cursor sent to a lockstep moving channel with 0x01ad (dedupe for responsive retargets).</summary>
     public (int X, int Y)? LastLockstepChannelSentAim;
@@ -2486,7 +3310,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     // A shared dormant body enters this client's collision view with its admitted create, not merely with the
     // instance's roster entry. Connections without an instance retain their local body contract.
     // In ascending id. Both rosters are sorted by id, so they are merged, not sorted again.
-    IEnumerable<KeyValuePair<uint, SpawnedMonster>> CollisionMonsters => Merged(Area.Monsters, Area.DormantMonsters);
+    IEnumerable<KeyValuePair<uint, SpawnedMonster>> CollisionMonsters => Merged(Area.Monsters, Area.DormantRoster);
     /// <summary>The monsters that stand in paths, the dormant ones too (the area's movement reads them). In the area's frame.</summary>
     public IEnumerable<KeyValuePair<uint, SpawnedMonster>> CollisionMonstersView => CollisionMonsters;
 
@@ -2535,6 +3359,7 @@ public sealed partial class Player(AreaLayout layout, uint ticket, uint seed) : 
     public double LockstepActionStartedAt;
     public double LockstepActionScheduledAt;
     public double LockstepActionBackswingUntil;
+    public bool LockstepActionBackswingSnapped;
     public GameServer.Core.World.LockstepCastWindow? LockstepCastWindow;
     /// <summary>Where a totem placement's hold ends, 0 for any other hold: until then the client's own Move is not refused.</summary>
     public double LockstepTotemHoldUntil;

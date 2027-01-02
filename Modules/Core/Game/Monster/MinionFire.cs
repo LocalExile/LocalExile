@@ -14,6 +14,10 @@ public static partial class Game
         public readonly HashSet<uint> EnemyBuffed = [];
         public readonly HashSet<uint> ActiveBurningEnemies = [];
         public readonly List<uint> StaleEnemyBuffed = [];
+        public readonly HashSet<uint> ClaimedByField = [];
+        public readonly List<(uint Id, SpawnedMonster Target, (int X, int Y) At, GolemState.Golem Minion,
+            double Dps)> OwnedTargets = [];
+        public readonly List<uint> StaleCarry = [];
     }
 
     sealed class InfernalLegionSelfBurn { public double Carry; }
@@ -168,17 +172,33 @@ public static partial class Game
         foreach (var owner in player.Instance?.PlayersExcept(player.Id) ?? [])
             if (!owner.Closed && owner.Instance == player.Instance) AddFields(owner);
         fields.Sort((a, b) => a.Dps == b.Dps ? a.Owner.CompareTo(b.Owner) : b.Dps.CompareTo(a.Dps));
-        foreach (var (id, target) in player.Area.Monsters.ToArray())
+        var claimed = state.ClaimedByField;
+        claimed.Clear();
+        var ownedTargets = state.OwnedTargets;
+        ownedTargets.Clear();
+        int maxRadius = AreaMaxMonsterRadius(player.Area);
+        for (int fi = 0; fi < fields.Count; fi++)
         {
-            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep) continue;
-            var at = target.Walk.Position(now);
-            var field = fields.FirstOrDefault(f => Dist(f.At, at) <= f.Radius + LivingCollision.Size(target));
-            if (field.Dps <= 0 || field.Owner != player.Id) continue;
+            var f = fields[fi];
+            foreach (var (id, target) in player.Area.MonstersNear(f.At, f.Radius + maxRadius, now))
+            {
+                if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable
+                    || target.Asleep) continue;
+                if (Dist(f.At, target.Walk.Position(now)) > f.Radius + LivingCollision.Size(target)) continue;
+                if (claimed.Add(id) && f.Owner == player.Id)
+                    ownedTargets.Add((id, target, f.At, f.Minion, f.Dps));
+            }
+        }
+        ownedTargets.Sort(static (a, b) => a.Id.CompareTo(b.Id));
+        for (int ti = 0; ti < ownedTargets.Count; ti++)
+        {
+            var (id, target, fieldAt, fieldMinion, fieldDps) = ownedTargets[ti];
+            if (target.Dead || target.Life == 0 || player.Area.Monsters.GetValueOrDefault(id) != target) continue;
             state.Burning.Add(target);
             activeBurningEnemies.Add(id);
             state.EnemyBuffed.Add(id);
             player.Area.Buffs.Keep(id, new(1403, player.Id));
-            double total = field.Dps * elapsed * MonsterDotTakenOver(target, DamageType.Fire, now - elapsed, now, now);
+            double total = fieldDps * elapsed * MonsterDotTakenOver(target, DamageType.Fire, now - elapsed, now, now);
             if (state.Carry.TryGetValue(id, out var carry) && ReferenceEquals(carry.Target, target)) total += carry.Remainder;
             int damage = (int)Math.Min(int.MaxValue, Math.Floor(total));
             state.Carry[id] = (target, total - Math.Floor(total));
@@ -196,15 +216,15 @@ public static partial class Game
                 CleanupDeadMonsterLocked(player.Area, id, target);
                 CollectVaalSoulAtDeathLocked(player, target);
                 OwnedKillLocked(target, 0);
-                TriggerElementalRelicLocked(player, target, hit: false, killed: true, field.At);
+                TriggerElementalRelicLocked(player, target, hit: false, killed: true, fieldAt);
             }
             else if (target.Life == 1) OwnedKillLocked(target, 1);
             ReportMonsterDotLocked(player, id, target, DamageType.Fire, damage, lifeBefore, shieldBefore, now);
             if (stageStarts) CommitBossStage(player, id, target, now);
             CommitAcceptedHitLocked(player, id, target, new(target.Life, false), damage, now,
-                "Infernal Legion", playerKill: false, damageOverTime: true, killerId: field.Minion.Id);
+                "Infernal Legion", playerKill: false, damageOverTime: true, killerId: fieldMinion.Id);
             if (target.Life == 0)
-                ResolveCursedMinionKillLocked(player, id, target, field.Minion.Monster, field.Minion.Own, now);
+                ResolveCursedMinionKillLocked(player, id, target, fieldMinion.Monster, fieldMinion.Own, now);
         }
         var staleEnemyBuffed = state.StaleEnemyBuffed;
         staleEnemyBuffed.Clear();
@@ -216,8 +236,12 @@ public static partial class Game
             state.EnemyBuffed.Remove(staleId);
             player.Area.Buffs.Clear(staleId, 1403, player.Id);
         }
-        foreach (var (id, carry) in state.Carry.ToArray())
-            if (carry.Target.Dead || player.Area.Monsters.GetValueOrDefault(id) != carry.Target) state.Carry.Remove(id);
+        var staleCarry = state.StaleCarry;
+        staleCarry.Clear();
+        foreach (var (id, carry) in state.Carry)
+            if (carry.Target.Dead || player.Area.Monsters.GetValueOrDefault(id) != carry.Target) staleCarry.Add(id);
+        for (int i = 0; i < staleCarry.Count; i++)
+            state.Carry.Remove(staleCarry[i]);
     }
 
     internal static bool MinionInstabilityLocked(Player player, GolemState.Golem minion, double now)
@@ -286,9 +310,9 @@ public static partial class Game
         if (affliction is not null) ExplodeAfflictionLocked(player, minion, affliction.ExplosionPct, at, now);
         if (TakeExplosionArt(player, now))
             QueueExplosionEffect(player, at, MinionInstabilityAo, "Minion Instability explosion");
-        foreach (var (id, target) in player.Area.Monsters.ToArray())
+        foreach (var (id, target) in SnapshotMonstersNear(player.Area, at, radius, now))
         {
-            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.Asleep
+            if (!target.Hostile || target.Dead || target.Life == 0 || target.Invulnerable || target.NonTargetable || target.Asleep
                 || Dist(target.Walk.Position(now), at) > radius + LivingCollision.Size(target)) continue;
             var added = PoachersAddedPhysical(target, now);
             int physical = added.IsZero ? 0 : added.Scale(MinionAreaDamageFactor(monster, DamageType.Physical, minion.Own) * loyalFewMore).Roll(rng);
@@ -317,15 +341,21 @@ public static partial class Game
             int damage = MonsterTakesMitigated(target, mitigated, spell: false, now);
             var impale = MinionExplosionImpaleContact(minion, target, contact, now, rng);
             if (damage <= 0 || !CommitMinionFireDamage(player, id, target, damage, at, now, "Minion Instability", minion, cull,
-                impale: impale, critical: critical, breakdown: mitigated)) continue;
+                impale: impale, critical: critical, breakdown: mitigated, onAccepted: Ignite)) continue;
             FeedingFrenzyOnHitLocked(player, minion, now);
-            if (target.Life == 0 || target.Dead) continue;
-            WitherOnHitLocked(target, stat => monster.Effects[stat], now, rng, minion.Id);
-            if (ignite.Max > 0
-                && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby), critical, now, default, out _,
-                    playerIgnite: false, ailmentOwned: false) is { } ignitePackets)
-                foreach (var packet in ignitePackets)
-                    player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
+            if (target.Life > 0 && !target.Dead)
+                WitherOnHitLocked(target, stat => monster.Effects[stat], now, rng, minion.Id);
+
+            // A killing hit ignites the corpse too, unless it shattered.
+            void Ignite()
+            {
+                if (ignite.Max > 0
+                    && IgniteOnHitLocked(player, id, target, ignite.ScaleDamage(nearby) with { KillCreditOnly = true },
+                        critical, now, default, out _,
+                        playerIgnite: false, ailmentOwned: false, spreadsOnKill: false) is { } ignitePackets)
+                    foreach (var packet in ignitePackets)
+                        player.Minions.OutputQueue.Add(new(packet, "Minion Instability ignite", id, target));
+            }
         }
         return true;
     }
@@ -371,7 +401,7 @@ public static partial class Game
 
     static bool CommitMinionFireDamage(Player player, uint id, SpawnedMonster target, int damage,
         (int X, int Y) at, double now, string effect, GolemState.Golem minion, Cull cull = default,
-        ImpaleContact? impale = null, DamagePacket? breakdown = null, bool critical = false)
+        ImpaleContact? impale = null, DamagePacket? breakdown = null, bool critical = false, Action? onAccepted = null)
     {
         if (MinionIgniteKillRule(PlayerStatValues(player), target, now).CannotKill)
             cull = cull with { CannotKill = true };
@@ -383,6 +413,11 @@ public static partial class Game
             CommitBossStage(player, id, target, now);
             hit = hit with { StageStarts = false };
         }
+        else if (hit.Life == 0)
+            ShatterKilledLocked(player, id, target, Act9To10Encounters.EmptyStats, minion.Own, now, AreaRng(player),
+                owned: false, sourceEffect: -1, chillsCauseShattering: false);
+        // Before the kill is committed: a kill credited to the player (Gravebind) reads the corpse's ailments there.
+        onAccepted?.Invoke();
         CommitMinionHitLocked(player, id, target, hit, damage, now, effect, source: minion.Monster, skill: minion.Own, fighter: minion, secondary: true);
         return true;
     }

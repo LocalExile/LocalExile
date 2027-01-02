@@ -48,6 +48,8 @@ public sealed class AreaFrames
         public GameServer.Core.Protocol.Login.ConnectionCiphers Ciphers = null!;
         public double First = double.NaN;
         public double LastEnded = double.NaN;
+        // The creates its client was missing are in the area's delta (Program.Joining).
+        public bool Joined;
         public bool Framed => !double.IsNaN(First);
         // The message batch its handler is on: one at a time, in the order sent.
         public Task Handling = Task.CompletedTask;
@@ -68,15 +70,22 @@ public sealed class AreaFrames
         {
             lock (owner.gate)
             {
-                if (owner.running)
+                if (owner.running || owner.stopping || owner.restartPending)
                 {
-                    posted.Enqueue((callback, state));
-                    Interlocked.Exchange(ref waiting, null)?.TrySetResult();
+                    EnqueueLocked(callback, state);
                     return;
                 }
             }
-            // No driver runs this area anymore: run off-frame so posted continuations never strand or wake on a later session.
-            ThreadPool.QueueUserWorkItem(static work => work.Callback(work.State), (Callback: callback, State: state), preferLocal: false);
+            // No driver runs this area anymore: run off-frame so posted continuations never strand,
+            // while gating against a newly started driver.
+            ThreadPool.QueueUserWorkItem(static work => work.Owner.RunOffFrameFallback(work.Callback, work.State),
+                (Owner: owner, Callback: callback, State: state), preferLocal: false);
+        }
+
+        internal void EnqueueLocked(SendOrPostCallback callback, object? state)
+        {
+            posted.Enqueue((callback, state));
+            Interlocked.Exchange(ref waiting, null)?.TrySetResult();
         }
 
         /// <summary>Completes when something is posted (at once if something waits already).</summary>
@@ -90,6 +99,9 @@ public sealed class AreaFrames
         public override void Send(SendOrPostCallback callback, object? state)
         {
             if (Current == this) { callback(state); return; }
+            if (owner.IsCurrentOffFrame())
+                throw new InvalidOperationException(
+                    "Cannot synchronously Send to AreaFrames from its own off-frame fallback callback.");
             using var done = new ManualResetEventSlim();
             Post(_ => { try { callback(state); } finally { done.Set(); } }, null);
             done.Wait();
@@ -100,10 +112,12 @@ public sealed class AreaFrames
     }
 
     readonly FrameContext context;
+    readonly Action? onIdle;
 
-    public AreaFrames(Func<Stopwatch> clock)
+    public AreaFrames(Func<Stopwatch> clock, Action? onIdle = null)
     {
         this.clock = clock;
+        this.onIdle = onIdle;
         context = new(this);
     }
 
@@ -118,13 +132,28 @@ public sealed class AreaFrames
         public double TotalMs => StepMs + SettleMs + WriteMs + InputMs;
     }
 
+    sealed class FrameYield(long targetFrame, TaskCompletionSource<bool> signal)
+    {
+        public readonly long TargetFrame = targetFrame;
+        public readonly TaskCompletionSource<bool> Signal = signal;
+        public CancellationTokenRegistration Cancel;
+    }
+
     readonly Lock gate = new();
     readonly List<Waiter> waiting = [];
+    readonly List<FrameYield> frameYields = [];
     readonly List<Member> members = [];
+    int membersVersion;
+    Member[] cachedSnapshot = [];
+    int cachedSnapshotVersion = -1;
+    Player[] cachedPlayers = [];
+    int cachedPlayersVersion = -1;
+    bool cachedPlayersHasExcluded;
     readonly int[] active = new int[Roles];
     readonly double[] roleMs = new double[Roles];
     readonly FrameBudget[] ring = new FrameBudget[BudgetFrames];
     List<FrameBudget>? keptBudgets;
+    Task<bool>[] writesScratch = [];
     int activeTotal, unsettled, joined;
     long order, ringCount, stepStarted, contentionAtStep;
     double stepMs, settleMs, writeMs, inputMs;
@@ -132,12 +161,38 @@ public sealed class AreaFrames
     string unsettledRoles = "";
     Task driver = Task.CompletedTask;
     volatile bool running;
+    bool stopping;
+    bool restartPending;
+    sealed class OffFrameScope(AreaFrames owner, OffFrameScope? previous)
+    {
+        public readonly AreaFrames Owner = owner;
+        public readonly OffFrameScope? Previous = previous;
+    }
+    int offFrameRunning;
+    Queue<Action<GameArea>>? offFramePending;
+    static readonly SendOrPostCallback RunAreaWork = static state =>
+    {
+        var (area, work) = ((GameArea, Action<GameArea>))state!;
+        work(area);
+    };
     long driverGeneration;
+    [ThreadStatic] static OffFrameScope? offFrameScope;
+
+    bool IsCurrentOffFrame()
+    {
+        for (var s = offFrameScope; s is not null; s = s.Previous)
+            if (ReferenceEquals(s.Owner, this)) return true;
+        return false;
+    }
 
     /// <summary>Frames stepped so far.</summary>
     public long Frame { get; private set; }
     /// <summary>The time on the area's Clock of the last step's boundary, NaN before the first.</summary>
     public double Time { get; private set; } = double.NaN;
+    // The boundary of the last frame end that took the area's delta: its writes run before Time reaches it.
+    double taken = double.NegativeInfinity;
+    // The boundary before the one the driver resynced to after a stall: Time and taken still say where it stalled.
+    double resumed = double.NegativeInfinity;
     /// <summary>Whether a driver steps the frames (the area has members).</summary>
     public bool Running => running;
 
@@ -231,7 +286,45 @@ public sealed class AreaFrames
     /// <summary>The area's players, in the order they joined: its members still in it.</summary>
     public Player[] Players()
     {
-        lock (gate) return [.. members.Where(m => m.Framed).Select(m => m.Player).Where(c => !c.Closed && !c.LeavingArea && !c.Connection.WorldOutput.Closed)];
+        lock (gate)
+        {
+            if (cachedPlayersVersion == membersVersion && !cachedPlayersHasExcluded)
+            {
+                bool valid = true;
+                for (int i = 0; i < cachedPlayers.Length; i++)
+                {
+                    var c = cachedPlayers[i];
+                    if (c.Closed || c.LeavingArea || c.Connection.WorldOutput.Closed) { valid = false; break; }
+                }
+                if (valid) return cachedPlayers.Length == 0 ? [] : (Player[])cachedPlayers.Clone();
+            }
+            int framedCount = 0;
+            for (int i = 0; i < members.Count; i++)
+                if (members[i].Framed) framedCount++;
+            if (framedCount == 0)
+            {
+                cachedPlayers = [];
+                cachedPlayersVersion = membersVersion;
+                cachedPlayersHasExcluded = false;
+                return [];
+            }
+            List<Player>? list = null;
+            bool excluded = false;
+            for (int i = 0; i < members.Count; i++)
+            {
+                var m = members[i];
+                if (!m.Framed) continue;
+                var c = m.Player;
+                if (!c.Closed && !c.LeavingArea && !c.Connection.WorldOutput.Closed)
+                    (list ??= new(framedCount)).Add(c);
+                else
+                    excluded = true;
+            }
+            cachedPlayers = list is null ? [] : [.. list];
+            cachedPlayersVersion = membersVersion;
+            cachedPlayersHasExcluded = excluded;
+            return cachedPlayers.Length == 0 ? [] : (Player[])cachedPlayers.Clone();
+        }
     }
 
     /// <summary>The area's view: its first member (in join order) still in it, whose loops step what the area steps once
@@ -272,6 +365,7 @@ public sealed class AreaFrames
             {
                 if (Area is null) Area = new GameArea(player.Seed); else Area.Seed = player.Seed;
                 Area.League = Program.LeagueFor(player);
+                Area.SeedPlayerEntities(player);
                 Rng = new AreaSeededRandom(player.Seed);
                 areaReady.TrySetResult(started = Area);
                 seeded = true;
@@ -293,6 +387,7 @@ public sealed class AreaFrames
         lock (gate)
         {
             members.Add(new(player, inbox, reading, joined++));
+            membersVersion++;
             StartDriver();
         }
     }
@@ -301,8 +396,12 @@ public sealed class AreaFrames
     public void Detach(Player player)
     {
         lock (gate)
+        {
+            bool changed = false;
             foreach (var m in members)
-                if (ReferenceEquals(m.Player, player)) { m.Detached = true; m.OnFirstFrame = null; }
+                if (ReferenceEquals(m.Player, player)) { m.Detached = true; m.OnFirstFrame = null; changed = true; }
+            if (changed) membersVersion++;
+        }
     }
 
     /// <summary>The connection's message batch running now, if any.</summary>
@@ -316,11 +415,158 @@ public sealed class AreaFrames
     {
         SchedulePendingRules();
         if (running) return;
+        if (stopping || offFrameRunning > 0)
+        {
+            restartPending = true;
+            ForwardAreaOffFramePendingLocked();
+            return;
+        }
+        LaunchDriverLocked();
+    }
+
+    // Under gate.
+    void LaunchDriverLocked()
+    {
+        restartPending = false;
         running = true;
         long generation = ++driverGeneration;
         if (Area is { } area) area.Driven = true;
         if (ExecutionContext.IsFlowSuppressed()) driver = Task.Run(() => Drive(generation));
         else using (ExecutionContext.SuppressFlow()) driver = Task.Run(() => Drive(generation));
+    }
+
+    // Under gate. Preserves FIFO order into context before any caller observes restartPending == true.
+    void ForwardAreaOffFramePendingLocked()
+    {
+        if (offFramePending is null || offFramePending.Count == 0 || Area is not { } area) return;
+        while (offFramePending.TryDequeue(out var work))
+            context.EnqueueLocked(RunAreaWork, (area, work));
+    }
+
+    void FinishOffFrame(OffFrameScope? previous)
+    {
+        bool becameIdle = false;
+        try
+        {
+            while (true)
+            {
+                GameArea? nextArea = null;
+                Action<GameArea>? nextWork = null;
+                lock (gate)
+                {
+                    if (offFrameRunning > 1)
+                    {
+                        offFrameRunning--;
+                        return;
+                    }
+                    if (Area is { } area)
+                        while (offFramePending is { Count: > 0 })
+                        {
+                            var work = offFramePending.Dequeue();
+                            if (running || stopping || restartPending)
+                                context.EnqueueLocked(RunAreaWork, (area, work));
+                            else if (area.Driven)
+                                area.Defer(work);
+                            else
+                            {
+                                nextArea = area;
+                                nextWork = work;
+                                break;
+                            }
+                        }
+                    if (nextWork is null)
+                    {
+                        offFrameRunning--;
+                        if (offFrameRunning == 0 && !running && !stopping)
+                        {
+                            if (restartPending) LaunchDriverLocked();
+                            else if (members.Count == 0 && offFramePending is not { Count: > 0 }) becameIdle = true;
+                        }
+                        break;
+                    }
+                }
+                try
+                {
+                    nextWork(nextArea!);
+                }
+                catch (Exception ex)
+                {
+                    Console.WriteLine($"[frames] off-frame work failed: {ServerLog.Describe(ex)}");
+                }
+            }
+        }
+        finally
+        {
+            offFrameScope = previous;
+        }
+        if (becameIdle) onIdle?.Invoke();
+    }
+
+    void RunOffFrameFallback(SendOrPostCallback callback, object? state)
+    {
+        lock (gate)
+        {
+            if (running || stopping || restartPending)
+            {
+                context.EnqueueLocked(callback, state);
+                return;
+            }
+            offFrameRunning++;
+        }
+        var previous = offFrameScope;
+        offFrameScope = new(this, previous);
+        try
+        {
+            callback(state);
+        }
+        finally
+        {
+            FinishOffFrame(previous);
+        }
+    }
+
+    /// <summary>Runs <paramref name="work"/> immediately if the current thread owns <paramref name="area"/>'s frame
+    /// or this driver is idle. When this driver is running, stopping, or restarting, <paramref name="work"/> enqueues
+    /// onto <see cref="context"/> so <see cref="Pump"/> or <see cref="Stop"/> runs it on-frame before
+    /// <see cref="GameArea.Driven"/> clears. Concurrent idle off-frame calls queue into <see cref="offFramePending"/>
+    /// and drain serially before <see cref="offFrameRunning"/> drops to zero. Throws <see cref="ArgumentException"/>
+    /// if <paramref name="area"/> does not belong to this <see cref="AreaFrames"/>.</summary>
+    public void RunOrDefer(GameArea area, Action<GameArea> work)
+    {
+        ArgumentNullException.ThrowIfNull(area);
+        ArgumentNullException.ThrowIfNull(work);
+        if (area.Owned && ReferenceEquals(area, Area)) { work(area); return; }
+        lock (gate)
+        {
+            if (!ReferenceEquals(area, Area))
+                throw new ArgumentException("Area does not belong to this AreaFrames.", nameof(area));
+            if (running || stopping || restartPending)
+            {
+                context.EnqueueLocked(RunAreaWork, (area, work));
+                return;
+            }
+            if (area.Driven)
+            {
+                area.Defer(work);
+                return;
+            }
+            if (offFrameRunning > 0 && !IsCurrentOffFrame())
+            {
+                (offFramePending ??= new()).Enqueue(work);
+                return;
+            }
+            offFrameRunning++;
+        }
+        var previous = offFrameScope;
+        offFrameScope = new(this, previous);
+        try
+        {
+            work(area);
+        }
+        finally
+        {
+            FinishOffFrame(previous);
+        }
     }
 
     /// <summary>The connection's frames start (S→C 0x21 already sent FrameMs; no redundant 0x2b8 on join): from the next
@@ -339,6 +585,7 @@ public sealed class AreaFrames
                 if (member is null) members.Add(member = new(player, null, null, joined++));
                 if (member.Framed) return;
                 (member.Remote, member.Stream, member.Ciphers, member.First) = (remote, stream, ciphers, first);
+                membersVersion++;
                 StartDriver();
             }
         }
@@ -388,7 +635,12 @@ public sealed class AreaFrames
     public Task<T> Run<T>(Func<Task<T>> work)
     {
         lock (gate)
-            if (running) return Start(context, work);
+        {
+            if (restartPending && IsCurrentOffFrame())
+                throw new InvalidOperationException(
+                    "Cannot re-enter AreaFrames.Run from an off-frame fallback callback while restart is pending.");
+            if (running || stopping || restartPending) return Start(context, work);
+        }
         return Task.Run(work);
     }
     public Task Run(Action work) => Run(() => { work(); return Task.CompletedTask; });
@@ -516,6 +768,67 @@ public sealed class AreaFrames
         return waiter.Task;
     }
 
+    /// <summary>Waits until <see cref="Frame"/> advances past its current value. Returns <c>true</c> when the next
+    /// frame
+    /// begins, or <c>false</c> if no driver is running, the driver stops or prunes empty, or <paramref name="ct"/>
+    /// cancels.</summary>
+    public Task<bool> WaitNextFrameAsync(CancellationToken ct = default)
+    {
+        if (ct.IsCancellationRequested) return Task.FromResult(false);
+        FrameYield yield;
+        lock (gate)
+        {
+            if (!Running) return Task.FromResult(false);
+            yield = new(Frame + 1, new(TaskCreationOptions.RunContinuationsAsynchronously));
+            frameYields.Add(yield);
+        }
+        if (ct.CanBeCanceled)
+        {
+            var reg = ct.Register(static o =>
+            {
+                var (frames, y) = ((AreaFrames, FrameYield))o!;
+                bool removed;
+                CancellationTokenRegistration toDispose = default;
+                lock (frames.gate)
+                {
+                    removed = frames.frameYields.Remove(y);
+                    if (removed) { toDispose = y.Cancel; y.Cancel = default; }
+                }
+                toDispose.Dispose();
+                if (removed) y.Signal.TrySetResult(false);
+            }, (this, yield));
+            bool completed;
+            lock (gate)
+            {
+                completed = !frameYields.Contains(yield);
+                if (!completed) yield.Cancel = reg;
+            }
+            if (completed) reg.Dispose();
+        }
+        return yield.Signal.Task;
+    }
+
+    // Under gate.
+    List<FrameYield>? DrainFrameYieldsLocked()
+    {
+        if (frameYields.Count == 0) return null;
+        var drained = new List<FrameYield>(frameYields);
+        frameYields.Clear();
+        return drained;
+    }
+
+    void ResolveFrameYields(List<FrameYield>? yields, bool result)
+    {
+        if (yields is null) return;
+        foreach (var y in yields)
+        {
+            CancellationTokenRegistration toDispose;
+            lock (gate) { toDispose = y.Cancel; y.Cancel = default; }
+            toDispose.Dispose();
+            y.Signal.TrySetResult(result);
+        }
+    }
+
     // A role's loop that waits again has finished its step.
     void Settled(PlayerUpdateRole role)
     {
@@ -542,6 +855,7 @@ public sealed class AreaFrames
         List<Member> dueMembers = [];
         List<Player> duePlayers = [];
         List<Member> pausedMembers = [];
+        List<Waiter> dueScratch = [];
         try
         {
             while (Prune() > 0)
@@ -579,15 +893,18 @@ public sealed class AreaFrames
                         pausedStep = Stopwatch.GetTimestamp();
                         // Keep AreaFrames.Time pinned to the last frame boundary while paused so walkers never step
                         // a fractional mid-frame interval while no lockstep frame ended.
-                        var dueNow = BeginStep(double.IsNaN(Time) ? watch.Elapsed.TotalSeconds : Time);
-                        OnFrame(() => Step(dueNow));
-                        Pump();
-                        lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+                        try
+                        {
+                            var dueNow = BeginStep(double.IsNaN(Time) ? watch.Elapsed.TotalSeconds : Time, dueScratch);
+                            OnFrame(() => Step(dueNow));
+                            Pump();
+                            lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+                        }
+                        finally { dueScratch.Clear(); }
                     }
                     continue;
                 }
-                // Wait until the next frame boundary: truncate to whole ms for OS sleep, then only yield-spin on a
-                // sub-ms early wake (<= 1 ms) so we neither burn spin CPU nor sleep an extra 1 ms tick.
+                // Wait until the next frame boundary with a clean OS sleep (no sub-ms Thread.Yield busy spin).
                 if (!watch.IsRunning)
                 {
                     // The Clock stands with no unclosed member paused, e.g. a pauser closed in the read loop (Exit to Log
@@ -597,17 +914,18 @@ public sealed class AreaFrames
                     continue;
                 }
                 double wait = next - watch.Elapsed.TotalSeconds;
-                if (wait >= 0.001) await Task.Delay((int)(wait * 1000));
-                while (running && watch.IsRunning)
+                if (wait > 0)
                 {
-                    double remaining = next - watch.Elapsed.TotalSeconds;
-                    if (remaining <= 0 || remaining > 0.001) break;
-                    Thread.Yield();
+                    await Task.Delay(Math.Max(1, (int)Math.Ceiling(wait * 1000)));
+                    continue;
                 }
                 double now = watch.Elapsed.TotalSeconds;
-                if (now < next) continue;
                 // Massive stall (> 1 s, e.g. process suspend / debugger pause): resync onto the frame grid instead of spiraling catch-up.
-                if (now - next > frame * 30) next = Math.Floor(now / frame) * frame;
+                if (now - next > frame * 30)
+                {
+                    next = Math.Floor(now / frame) * frame;
+                    lock (gate) resumed = next - frame;
+                }
                 // A frame missed by a late timer goes out now; cap catch-up burst per wake so we never starve IO/pause checks.
                 const int MaxCatchUpFrames = 2;
                 for (int caughtUp = 0; next <= now && caughtUp < MaxCatchUpFrames; next += frame, caughtUp++)
@@ -632,13 +950,14 @@ public sealed class AreaFrames
                     dueMembers.Clear();
                     duePlayers.Clear();
                     foreach (var m in snap)
-                        if (m.Framed && boundary >= m.First + frame - 1e-9)
+                        if (Due(m, boundary, frame))
                         {
                             dueMembers.Add(m);
                             duePlayers.Add(m.Player);
                             if (double.IsNaN(m.LastEnded))
                             {
                                 if (Program.Joining is { } joining) OnFrame(() => joining(m.Player));
+                                lock (gate) m.Joined = true;
                                 double firstStart = m.Player.Connection.LockstepFrame?.Start ?? (boundary - frame);
                                 OnFrame(() => m.Player.ApplyMovementSpeedAt(firstStart));
                             }
@@ -685,32 +1004,29 @@ public sealed class AreaFrames
                                 components.Buffs.Publish();
                                 components.Stats.Publish();
                                 components.Life.Publish();
-                                delta = components.Delta.Take(duePlayers);
+                                delta = components.Delta.TakeForFrame(duePlayers, Program.GameLogicOrNull);
+                                lock (gate) taken = boundary;
                                 monsterCreates = CollectMonsterCreates(components, delta, duePlayers);
                             });
                         if (dueMembers.Count == 1)
                         {
                             var m = dueMembers[0];
-                            if (delta.Count > 0 && Program.GameLogicOrNull is { } logic)
-                                OnFrame(() => logic.WritingWorldDelta(m.Player, delta));
                             if (await Pumping(Guard(m, () => Program.EndWorldFrame(m.Player, (boundary, boundary + frame), delta, monsterCreates))))
                                 CompleteFrameEnd(m, boundary);
                         }
                         else
                         {
-                            if (delta.Count > 0 && Program.GameLogicOrNull is { } logic)
-                                OnFrame(() =>
-                                {
-                                    for (int i = 0; i < dueMembers.Count; i++)
-                                        logic.WritingWorldDelta(dueMembers[i].Player, delta);
-                                });
-                            var writes = new Task<bool>[dueMembers.Count];
+                            if (writesScratch.Length != dueMembers.Count)
+                                writesScratch = new Task<bool>[dueMembers.Count];
+                            var writes = writesScratch;
                             for (int i = 0; i < dueMembers.Count; i++)
                             {
                                 var m = dueMembers[i];
                                 writes[i] = Guard(m, () => Program.EndWorldFrame(m.Player, (boundary, boundary + frame), delta, monsterCreates));
                             }
-                            var results = await Pumping(Task.WhenAll(writes));
+                            bool[] results;
+                            try { results = await Pumping(Task.WhenAll(writes)); }
+                            finally { Array.Clear(writes); }
                             for (int i = 0; i < dueMembers.Count; i++)
                                 if (results[i]) CompleteFrameEnd(dueMembers[i], boundary);
                         }
@@ -719,18 +1035,22 @@ public sealed class AreaFrames
                     }
                     long t3 = Stopwatch.GetTimestamp();
                     // The frame's time first: the area's systems and the loops then see the same Now.
-                    var due = BeginStep(boundary);
-                    await Pumping(StepArea(boundary));
-                    long t4 = Stopwatch.GetTimestamp();
-                    OnFrame(() => Step(due));
-                    Pump();
-                    lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
-                    // A frame whose steps took 100 ms or more, by stage: what the client waited for.
-                    if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= 100)
-                        Console.WriteLine($"[frames] slow frame {Frame}: settle {Ms(t0, t1):0} ms, input {Ms(t1, t2):0} ms" +
-                            $", frame ends {Ms(t2, t3):0} ms, area {Ms(t3, t4):0} ms (its step {Area?.LastStepMs:0}: {Area?.LastStepParts}), loops {Ms(t4, Stopwatch.GetTimestamp()):0} ms" +
-                            $" ({due.Count} due: {string.Join(" ", due.GroupBy(w => w.Role).Select(g => $"{g.Key}x{g.Count()}"))})" +
-                            (Area is { Systems.All.Count: > 0 } slow ? "; slowest systems: " + string.Join(", ", slow.Systems.Slowest(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : ""));
+                    try
+                    {
+                        var due = BeginStep(boundary, dueScratch);
+                        await Pumping(StepArea(boundary));
+                        long t4 = Stopwatch.GetTimestamp();
+                        OnFrame(() => Step(due));
+                        Pump();
+                        lock (gate) stepMs = Stopwatch.GetElapsedTime(stepStarted).TotalMilliseconds;
+                        // A frame whose steps took 100 ms or more, by stage: what the client waited for.
+                        if (Stopwatch.GetElapsedTime(t0).TotalMilliseconds >= 100)
+                            Console.WriteLine($"[frames] slow frame {Frame}: settle {Ms(t0, t1):0} ms, input {Ms(t1, t2):0} ms" +
+                                $", frame ends {Ms(t2, t3):0} ms, area {Ms(t3, t4):0} ms (its step {Area?.LastStepMs:0}: {Area?.LastStepParts}), loops {Ms(t4, Stopwatch.GetTimestamp()):0} ms" +
+                                $" ({due.Count} due: {string.Join(" ", due.GroupBy(w => w.Role).Select(g => $"{g.Key}x{g.Count()}"))})" +
+                                (Area is { Systems.All.Count: > 0 } slow ? "; slowest systems: " + string.Join(", ", slow.Systems.Slowest(3).Select(s => $"{s.Name} {s.LastMs:0} ms")) : ""));
+                    }
+                    finally { dueScratch.Clear(); }
                 }
                 if (next <= now && !IsPaused()) await Task.Yield();
             }
@@ -765,28 +1085,36 @@ public sealed class AreaFrames
 
     async Task EndPausedFrames(List<Member> pausedMembers)
     {
-        List<Member>? lockstep = null;
+        if (pausedMembers.Count == 0) return;
+        if (pausedMembers.Count == 1)
+        {
+            var single = pausedMembers[0];
+            var (singleDelta, singleMonsters) = TakePausedDelta([single.Player]);
+            await Pumping(Guard(single, async () =>
+            {
+                if (single.Player.Connection.LockstepClient)
+                    await Program.EndPausedFrame(single.Player, singleDelta, singleMonsters);
+                else
+                    await Program.SendPausedDelta(single.Player, singleDelta, singleMonsters);
+                return true;
+            }));
+            return;
+        }
+        var pausedPlayers = new Player[pausedMembers.Count];
+        for (int i = 0; i < pausedMembers.Count; i++) pausedPlayers[i] = pausedMembers[i].Player;
+        var (delta, monsterCreates) = TakePausedDelta(pausedPlayers);
+        var writes = new Task<bool>[pausedMembers.Count];
         for (int i = 0; i < pausedMembers.Count; i++)
         {
             var m = pausedMembers[i];
-            if (m.Player.Connection.LockstepClient) (lockstep ??= []).Add(m);
-        }
-        if (lockstep is null) return;
-        if (lockstep.Count == 1)
-        {
-            var single = lockstep[0];
-            var (singleDelta, singleMonsters) = TakePausedDelta([single.Player]);
-            await Pumping(Guard(single, async () => { await Program.EndPausedFrame(single.Player, singleDelta, singleMonsters); return true; }));
-            return;
-        }
-        var lockstepPlayers = new Player[lockstep.Count];
-        for (int i = 0; i < lockstep.Count; i++) lockstepPlayers[i] = lockstep[i].Player;
-        var (delta, monsterCreates) = TakePausedDelta(lockstepPlayers);
-        var writes = new Task<bool>[lockstep.Count];
-        for (int i = 0; i < lockstep.Count; i++)
-        {
-            var m = lockstep[i];
-            writes[i] = Guard(m, async () => { await Program.EndPausedFrame(m.Player, delta, monsterCreates); return true; });
+            writes[i] = Guard(m, async () =>
+            {
+                if (m.Player.Connection.LockstepClient)
+                    await Program.EndPausedFrame(m.Player, delta, monsterCreates);
+                else
+                    await Program.SendPausedDelta(m.Player, delta, monsterCreates);
+                return true;
+            });
         }
         await Pumping(Task.WhenAll(writes));
     }
@@ -812,7 +1140,7 @@ public sealed class AreaFrames
     }
 
     // Classifies non-shared-ID monster creates synchronously on the area frame so EndWorldFrame/EndPausedFrame never
-    // read unsynchronized Area.Monsters/Area.DormantMonsters off-frame while Pumping runs continuations.
+    // read unsynchronized Area.Monsters/Area.DormantRoster off-frame while Pumping runs continuations.
     static HashSet<uint>? CollectMonsterCreates(GameArea area, IReadOnlyList<AreaDelta.Record> delta, IReadOnlyList<Player>? players)
     {
         HashSet<uint>? monsters = null;
@@ -820,7 +1148,7 @@ public sealed class AreaFrames
         {
             var record = delta[i];
             if (record.Kind == AreaDelta.Kind.Create && (record.Entity & 0xF8000000) != 0x08000000
-                && (area.Monsters.ContainsKey(record.Entity) || area.DormantMonsters.ContainsKey(record.Entity)))
+                && (area.Monsters.ContainsKey(record.Entity) || area.DormantRoster.ContainsKey(record.Entity)))
                 (monsters ??= []).Add(record.Entity);
         }
         if (players is not null)
@@ -833,7 +1161,7 @@ public sealed class AreaFrames
                 {
                     uint id = pending[i];
                     if ((id & 0xF8000000) != 0x08000000
-                        && (area.Monsters.ContainsKey(id) || area.DormantMonsters.ContainsKey(id)))
+                        && (area.Monsters.ContainsKey(id) || area.DormantRoster.ContainsKey(id)))
                         (monsters ??= []).Add(id);
                 }
         }
@@ -863,7 +1191,17 @@ public sealed class AreaFrames
 
     Member[] Snapshot()
     {
-        lock (gate) return [.. members];
+        lock (gate) return SnapshotLocked();
+    }
+
+    Member[] SnapshotLocked()
+    {
+        if (cachedSnapshotVersion != membersVersion)
+        {
+            cachedSnapshot = members.Count == 0 ? [] : [.. members];
+            cachedSnapshotVersion = membersVersion;
+        }
+        return cachedSnapshot;
     }
 
     // Leaves the closed members; with none left the driver ends (running off under the same lock, so a Join starts a new one).
@@ -876,21 +1214,35 @@ public sealed class AreaFrames
         int count;
         lock (gate)
         {
-            if (members.Count > 0 && !members.Exists(Departed)) return members.Count;
+            bool anyDeparted = false;
+            for (int i = 0; i < members.Count; i++)
+                if (Departed(members[i])) { anyDeparted = true; break; }
+            if (members.Count > 0 && !anyDeparted) return members.Count;
             gone = [.. members.Where(Departed)];
             foreach (var m in gone)
             {
                 members.Remove(m);
                 players.Remove(new EntityId(m.Player.Id));
             }
+            if (gone.Length > 0)
+            {
+                membersVersion++;
+                cachedSnapshot = [];
+                cachedSnapshotVersion = -1;
+                cachedPlayers = [];
+                cachedPlayersVersion = -1;
+                cachedPlayersHasExcluded = false;
+            }
             if (gone.Length == 0)
             {
+                List<FrameYield>? emptyYields = null;
                 if (members.Count == 0)
                 {
                     Area?.Delta.DiscardPending();
-                    running = false;
-                    if (Area is { } area) area.Driven = false;
+                    emptyYields = DrainFrameYieldsLocked();
                 }
+                if (emptyYields is not null)
+                    _ = Task.Run(() => ResolveFrameYields(emptyYields, false));
                 return members.Count;
             }
         }
@@ -899,24 +1251,23 @@ public sealed class AreaFrames
             {
                 foreach (var m in gone)
                 {
-                    var id = new EntityId(m.Player.Id);
-                    owned.Timers.DropOwner(id);
-                    owned.Zones.DropOwner(id);
-                    owned.Entities.Remove(id);
+                    // The successor may already own the entity. Private subscriptions
+                    // always leave with this connection.
+                    owned.RetireEntity(m.Player)?.Invoke();
                     owned.Delta.RemoveViewer(m.Player);
                     owned.Objects.RemoveRecipient(m.Player);
                     owned.Life.RemovePlayer(m.Player);
                 }
             });
+        List<FrameYield>? prunedYields = null;
         lock (gate)
         {
             if (members.Count == 0)
             {
-                // Nobody remains to receive pending frame deltas; discard them before releasing the driver so a returning
-                // player (e.g. hideout re-entry) starts from Join's authoritative snapshot instead of stale departure records.
+                // Nobody remains to receive pending frame deltas; discard them before Stop drains and releases
+                // the driver so a returning player starts from Join's authoritative snapshot.
                 Area?.Delta.DiscardPending();
-                running = false;
-                if (Area is { } area) area.Driven = false;
+                prunedYields = DrainFrameYieldsLocked();
             }
             else if (gone.Any(m => m.Framed) && members.All(m => !m.Framed))
             {
@@ -925,12 +1276,49 @@ public sealed class AreaFrames
             }
             count = members.Count;
         }
+        ResolveFrameYields(prunedYields, false);
         return count;
     }
 
     internal void AddFramedMemberForTest(Player player, double firstFrame = 0)
     {
-        lock (gate) members.Add(new Member(player, null, null, members.Count) { First = firstFrame });
+        lock (gate)
+        {
+            members.Add(new Member(player, null, null, members.Count) { First = firstFrame });
+            membersVersion++;
+        }
+    }
+
+    // Whether the frame end at the boundary is the member's: from the one a frame length after it joined.
+    static bool Due(Member m, double boundary, double frame) => m.Framed && boundary >= m.First + frame - 1e-9;
+
+    /// <summary>Whether a record about <paramref name="entity"/> ordered before the creates (an action) and put into the
+    /// area's delta now is written to this player's connection: the frame end that takes it is due for the player and its
+    /// output is open. That is the next end that takes the delta, or the one after while the entity's create waits for
+    /// the next. A pause does not count: it stops the whole area's Clock, and the record waits or goes in a paused
+    /// frame. A member yet to have its first frame reads it only when that frame is an earlier one: the creates its
+    /// client is missing go in its first frame, and the client applies them after the record. It reads the area's
+    /// delta, so call it in the area owner's frame.</summary>
+    public bool Writes(Player player, uint entity)
+    {
+        double frame = Program.FrameMs / 1000d;
+        int ends = Area?.Delta.Holds(entity, player) == true ? 2 : 1;
+        lock (gate)
+        {
+            Member? member = null;
+            for (int i = 0; i < members.Count && member is null; i++)
+                if (ReferenceEquals(members[i].Player, player)) member = members[i];
+            if (member is null || member.Detached || Program.OutputEnded(player)) return false;
+            // The delta waits while no member is due, so the end that takes it is not before the first one due to
+            // anybody. Time is NaN until the driver's first step.
+            double first = double.PositiveInfinity;
+            foreach (var m in members)
+                if (m.Framed && !m.Detached) first = Math.Min(first, m.First);
+            double last = Math.Max(double.IsNaN(Time) ? taken : Math.Max(Time, taken), resumed);
+            double takes = Math.Max(last, first) + ends * frame;
+            // Not joined: with one end to go there is no earlier one for its first frame.
+            return member.Joined ? Due(member, takes, frame) : ends == 2 && Due(member, takes - frame, frame);
+        }
     }
 
     internal bool IsPaused()
@@ -969,37 +1357,91 @@ public sealed class AreaFrames
         }
     }
 
-    /// <summary>The driver ends: every waiting loop resumes now, any posted work drains off-frame, and next waits are plain
-    /// delays until a member joins again.</summary>
+    /// <summary>The driver ends: every waiting loop resumes now, any posted work drains on-frame before Driven clears,
+    /// and next waits are plain delays until a member joins again.</summary>
     void Stop(long generation)
     {
         Waiter[] all;
-        List<(SendOrPostCallback Callback, object? State)>? drained = null;
+        List<FrameYield>? yields;
         lock (gate)
         {
             if (driverGeneration != generation) return;
+            stopping = true;
             running = false;
-            if (Area is { } area) area.Driven = false;
             all = [.. waiting];
             waiting.Clear();
+            yields = DrainFrameYieldsLocked();
             Array.Clear(active);
             activeTotal = 0;
-            while (context.TryTake(out var work)) (drained ??= []).Add(work);
         }
-        foreach (var w in all) { w.Cancel.Dispose(); w.TrySetResult(); }
-        if (drained is not null)
-            foreach (var work in drained)
+        bool becameIdle = false;
+        try
+        {
+            foreach (var w in all) { w.Cancel.Dispose(); w.TrySetResult(); }
+            ResolveFrameYields(yields, false);
+            while (true)
             {
-                try { work.Callback(work.State); }
-                catch (Exception ex) { Console.WriteLine($"[frames] frame work failed: {ServerLog.Describe(ex)}"); }
+                OnFrame(() =>
+                {
+                    while (context.TryTake(out var work))
+                    {
+                        try { work.Callback(work.State); }
+                        catch (Exception ex)
+                        {
+                            Console.WriteLine($"[frames] frame work failed: {ServerLog.Describe(ex)}");
+                        }
+                    }
+                });
+                lock (gate)
+                {
+                    if (!context.IsEmpty) continue;
+                    if (driverGeneration == generation)
+                    {
+                        stopping = false;
+                        if (restartPending || members.Count > 0)
+                        {
+                            if (offFrameRunning == 0) LaunchDriverLocked();
+                            else restartPending = true;
+                        }
+                        else
+                        {
+                            if (Area is { } area) area.Driven = false;
+                            becameIdle = offFrameRunning == 0 && offFramePending is not { Count: > 0 };
+                        }
+                    }
+                    break;
+                }
             }
+        }
+        finally
+        {
+            lock (gate)
+            {
+                if (stopping && driverGeneration == generation)
+                {
+                    stopping = false;
+                    if (restartPending || members.Count > 0)
+                    {
+                        if (offFrameRunning == 0) LaunchDriverLocked();
+                        else restartPending = true;
+                    }
+                    else
+                    {
+                        if (Area is { } area) area.Driven = false;
+                        becameIdle = offFrameRunning == 0 && offFramePending is not { Count: > 0 };
+                    }
+                }
+            }
+        }
+        if (becameIdle) onIdle?.Invoke();
     }
 
     /// <summary>Begins the frame at <paramref name="time"/> (its number and Now) and takes the waits due in it, in role
     /// order, then member order; <see cref="Step"/> completes them, after the area's world stepped.</summary>
-    List<Waiter> BeginStep(double time)
+    List<Waiter> BeginStep(double time, List<Waiter> due)
     {
-        List<Waiter> due = [];
+        due.Clear();
+        List<FrameYield>? dueYields = null;
         lock (gate)
         {
             if (!Running) return due;
@@ -1011,17 +1453,25 @@ public sealed class AreaFrames
             stepMs = settleMs = 0;
             // The loops the last step ran that have not waited again (still awaiting something else).
             unsettled = activeTotal;
-            unsettledRoles = string.Join(" ", Enumerable.Range(0, Roles).Where(r => active[r] > 0).Select(r => (PlayerUpdateRole)r));
+            unsettledRoles = activeTotal == 0 ? ""
+                : string.Join(" ", Enumerable.Range(0, Roles).Where(r => active[r] > 0).Select(r => (PlayerUpdateRole)r));
             Array.Clear(active);
             activeTotal = 0;
             for (int i = waiting.Count - 1; i >= 0; i--)
                 if (waiting[i].Due <= Frame) { due.Add(waiting[i]); waiting.RemoveAt(i); }
+            for (int i = frameYields.Count - 1; i >= 0; i--)
+                if (frameYields[i].TargetFrame <= Frame)
+                {
+                    (dueYields ??= []).Add(frameYields[i]);
+                    frameYields.RemoveAt(i);
+                }
             due.Sort(static (a, b) => a.Role != b.Role ? a.Role.CompareTo(b.Role)
                 : a.Member != b.Member ? a.Member.CompareTo(b.Member) : a.Order.CompareTo(b.Order));
             // A monster action's wait ends in the action itself, which need not wait again: it is not waited for.
             foreach (var w in due)
                 if (w.Role != PlayerUpdateRole.MonsterAction) { active[(int)w.Role]++; activeTotal++; }
         }
+        ResolveFrameYields(dueYields, true);
         return due;
     }
 
@@ -1053,15 +1503,18 @@ public sealed class AreaFrames
             if (!Running || Area is null) return;
             area = Area;
             changes = PlayerChanges();
-            now = [.. members];
+            now = SnapshotLocked();
         }
         try
         {
-            foreach (var (id, joined) in changes)
-                if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
-            // The area's own frame count: the driver's keeps counting while paused, and the area's timers must not run
-            // the paused frames' ticks at once on the resume.
-            OnFrame(() => area.Step(area.Frame + 1, time));
+            OnFrame(() =>
+            {
+                // Removing a member runs owner cancellation callbacks synchronously.
+                foreach (var (id, joined) in changes)
+                    if (joined) area.Entities.Add(id, EntityKind.Player); else area.Entities.Remove(id);
+                // Paused driver frames do not advance the area's timers.
+                area.Step(area.Frame + 1, time);
+            });
         }
         catch (Exception ex) { Console.WriteLine($"[area] frame {Frame} failed: {ServerLog.Describe(ex)}"); }
         foreach (var m in now)
@@ -1158,6 +1611,54 @@ public sealed class AreaFrames
     public bool BudgetRecordedThrough(long frame)
     {
         lock (gate) return keptBudgets is { Count: > 0 } kept && kept[^1].Frame >= frame;
+    }
+
+    /// <summary>Releases transient frame-budget and member-snapshot caches while the area has no active
+    /// connections.</summary>
+    internal void TrimIdle(InstanceWorld? world = null, Func<bool>? canTrim = null)
+    {
+        lock (gate)
+        {
+            if (running || stopping || restartPending || offFrameRunning > 0
+                || offFramePending is { Count: > 0 } || members.Count > 0) return;
+            if (canTrim is not null && !canTrim()) return;
+            cachedSnapshot = [];
+            cachedSnapshotVersion = -1;
+            cachedPlayers = [];
+            cachedPlayersVersion = -1;
+            cachedPlayersHasExcluded = false;
+            keptBudgets = null;
+            Array.Clear(ring);
+            ringCount = 0;
+            if (world is not null) world.AreaBodies = null;
+            Area?.TrimIdle();
+        }
+    }
+
+    /// <summary>Releases all transient caches and heavy area state once the owning instance has been closed.</summary>
+    internal void ReleaseOnClose(Action? onAreaClose = null)
+    {
+        GameArea? areaToClose;
+        lock (gate)
+        {
+            cachedSnapshot = [];
+            cachedSnapshotVersion = -1;
+            cachedPlayers = [];
+            cachedPlayersVersion = -1;
+            cachedPlayersHasExcluded = false;
+            keptBudgets = null;
+            Array.Clear(ring);
+            ringCount = 0;
+            areaToClose = Area;
+        }
+        if (areaToClose is not null)
+            RunOrDefer(areaToClose, a =>
+            {
+                onAreaClose?.Invoke();
+                a.ReleaseOnClose();
+            });
+        else
+            onAreaClose?.Invoke();
     }
 
     /// <summary>The frame budgets kept since <see cref="BeginBudgetRecording"/>, oldest first.</summary>

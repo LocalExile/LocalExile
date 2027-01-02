@@ -84,7 +84,7 @@ weight:
 | Veiled Chaos/Exalted | Betrayal safehouses/Catarina | game knowledge; verify |
 | Eldritch Chaos/Exalted/Annulment | Searing Exarch/Eater of Worlds | game knowledge; verify |
 | Fracturing Orb, Ancient Orb | core drop since 3.28 | 3.28 patch notes |
-| Cartographer's Chisel | map currency; map drop rules | 3.25 patch notes |
+| Cartographer's Chisel | retired from drops and rewards; existing stacks remain usable | `retire_cartographers_chisel.sql` |
 | Orb of Unmaking | Atlas currency | client `DropLevel` 70 |
 
 ## 4. What is modelled today

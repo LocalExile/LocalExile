@@ -102,11 +102,22 @@ public static partial class Game
                     hit(new(volley, centre, radius, Math.Max(0, 1 + (double)pattern.StageMore * volley / 100),
                         pattern.CriticalIncrease(volley)));
                     if (pattern.BladeEvery <= 0 || (volley + 1) % pattern.BladeEvery != 0 || pattern.BladeLifetime <= 0
-                        || !Player.Layout.WalkableFor(centre.X, centre.Y, 0)) return;
+                        || !Player.Layout.WalkableFor(centre.X, centre.Y, 0) || Player.Barrier.Contains(centre)) return;
                     var blades = companion
                         ? (companionBladefallBlades ??= new(0, 0, skill) { Ended = true })
                         : (placedBladefallBlades ??= new(0, 0, skill) { Ended = true });
-                    LeaveProjectileBlade(blades, centre, angle, 1, pattern.BladeLimit, due + ProjectileRuntime.Time(pattern.BladeLifetime));
+                    // The volley hits at its centre, but the blade can land anywhere in its footprint.
+                    var landing = centre;
+                    var random = AreaRng(Player);
+                    for (int attempt = 0; attempt < 8; attempt++)
+                    {
+                        var candidate = ScatterPlacedPoint(centre, radius, random, uniform: true);
+                        if (Dist(centre, candidate) > radius || !Player.Layout.WalkableFor(candidate.X, candidate.Y, 0)
+                            || Player.Barrier.Contains(candidate)) continue;
+                        landing = candidate;
+                        break;
+                    }
+                    LeaveProjectileBlade(blades, landing, angle, 1, pattern.BladeLimit, due + ProjectileRuntime.Time(pattern.BladeLifetime));
                 });
             }
             return start + ProjectileRuntime.Time(BladefallVolleyInterval * pattern.Count);

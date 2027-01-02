@@ -136,8 +136,7 @@ public static class HarbingerCatalog
     // LeagueAvatarStrongAtlas grants harbinger_currency_shard_stack_size_+% = 100 (double stack size per drop).
     public const int KingStackSizePct = 100;
 
-    // Active 3.29 currency shards (all 11 whose full-stack orb is usable in 3.29, CurrencyUseType = 2).
-    // Excluded in 3.29: Horizon, Harbinger's and Engineer's shards (full orbs disabled in client) and Scroll Fragment.
+    // The currency shards still in 3.29. Out since 3.28: Ancient, Binding, Engineer's, Harbinger's and Horizon Shards.
     // Weights are estimated against world.db drop_currency_weights / community rarity tiers (see currency-drops.md).
     public static readonly IReadOnlyList<ShardEntry> Shards =
     [
@@ -145,10 +144,8 @@ public static class HarbingerCatalog
         new("Metadata/Items/Currency/CurrencyRerollMagicShard", 260, 2, 6),             // Alteration Shard (DropLvl 1)
         new("Metadata/Items/Currency/CurrencyUpgradeToRareShard", 140, 2, 5),           // Alchemy Shard (DropLvl 1)
         new("Metadata/Items/Currency/CurrencyRerollRareShard", 120, 1, 4),              // Chaos Shard (DropLvl 8)
-        new("Metadata/Items/Currency/CurrencyUpgradeToRareAndSetSocketsShard", 110, 1, 4), // Binding Shard (DropLvl 25)
         new("Metadata/Items/Currency/CurrencyUpgradeMagicToRareShard", 75, 1, 3),       // Regal Shard (DropLvl 12)
         new("Metadata/Items/Currency/CurrencyRemoveModShard", 32, 1, 3),                // Annulment Shard (DropLvl 35)
-        new("Metadata/Items/Currency/CurrencyRerollUniqueShard", 28, 1, 2),             // Ancient Shard (DropLvl 35)
         new("Metadata/Items/Currency/CurrencyAddModToRareShard", 18, 1, 2),             // Exalted Shard (DropLvl 35)
         new("Metadata/Items/Currency/CurrencyFractureRareShard", 3.5, 1, 2),            // Fracturing Shard (DropLvl 35)
         new("Metadata/Items/Currency/CurrencyDuplicateShard", 0.15, 1, 1),              // Mirror Shard (DropLvl 35)
@@ -156,8 +153,8 @@ public static class HarbingerCatalog
 
     static IReadOnlyList<Entry> Data = [];
     static HashSet<string> ManagedVarieties = new(StringComparer.Ordinal);
-    static readonly ConcurrentDictionary<(HarbingerKind Kind, int Level), WaveProfile> WaveProfiles = new();
-    static readonly ConcurrentDictionary<string, VarietyKit> VarietyKits = new(StringComparer.Ordinal);
+    static readonly ConcurrentDictionary<(HarbingerKind Kind, int Level, long CooldownVersion), WaveProfile> WaveProfiles = new();
+    static readonly ConcurrentDictionary<(string Id, long CooldownVersion), VarietyKit> VarietyKits = new();
 
     public static void LoadGameData()
     {
@@ -212,7 +209,7 @@ public static class HarbingerCatalog
     /// <summary>Wave summoning cadence, monster count, rarity limits, life-loss permyriad and <c>skill_repeat_count</c>
     /// read from <c>HarbingerSummonMonsters</c> / <c>2</c> / <c>Atlas</c> in <c>client.db</c>.</summary>
     public static WaveProfile Profile(HarbingerKind kind, int level) =>
-        WaveProfiles.GetOrAdd((kind, Math.Clamp(level, 1, 100)), static key => LoadWaveProfile(key.Kind, key.Level));
+        WaveProfiles.GetOrAdd((kind, Math.Clamp(level, 1, 100), SkillCatalog.CooldownHookRevision), static key => LoadWaveProfile(key.Kind, key.Level));
 
     static WaveProfile LoadWaveProfile(HarbingerKind kind, int level)
     {
@@ -281,7 +278,29 @@ public static class HarbingerCatalog
     /// <summary>Decodes the real <c>GrantedEffectsKeys</c> skills and <c>ModsKeys</c> implicit auras of a Harbinger,
     /// King helper or Empowered Obelisk variety from <c>client.db</c>.</summary>
     public static VarietyKit KitFor(string varietyId) =>
-        VarietyKits.GetOrAdd(varietyId, LoadVarietyKit);
+        VarietyKits.GetOrAdd((varietyId, SkillCatalog.CooldownHookRevision), static key => LoadVarietyKit(key.Id));
+
+    /// <summary>The trigger cascade row granted immediately after a child skill in the variety's GrantedEffects, or 0
+    /// when the next row is not one. client.db has no column naming a cascade's triggered child -- the child carries
+    /// <c>cast_on_trigger_cascade_event</c> and the actor pairs them at cast time -- but MonsterVarieties lists each
+    /// pair side by side: an Avatar row that grants one of (6707 AttachedAvatarSkyBeam, 8549 TriggerCascadeMinionFive),
+    /// (3356 HarbingerUpheaval, 8551 TriggerCascadeMinionEight2) or (8699 AttachedVaalChargedBlast2,
+    /// 8554 TriggerCascadeMinionVaalFlameblast2) lists the two adjacently; other Avatar rows (Avatar1, Avatar15,
+    /// Avatar18) grant no cascade. Avatar13 and Avatar23 have two such pairs, AvatarBossAtlas,
+    /// AvatarBossAtlasSupporter_ and AvatarSummonedBoss three. Taking only the next row keeps the second pair's
+    /// cascade off the first pair's child.</summary>
+    public static int CascadeRow(string varietyId, int childRow)
+    {
+        var variety = Game.Monsters.Find(varietyId);
+        if (variety?.GrantedEffects is not { Count: > 0 } effects) return 0;
+        for (int i = 0; i + 1 < effects.Count; i++)
+        {
+            if (effects[i] != childRow) continue;
+            return Program.Skills.EffectId(effects[i + 1]) is { } id
+                && id.StartsWith("TriggerCascade", StringComparison.Ordinal) ? effects[i + 1] : 0;
+        }
+        return 0;
+    }
 
     static VarietyKit LoadVarietyKit(string varietyId)
     {
@@ -388,7 +407,7 @@ public static class HarbingerCatalog
 
     // loot_constants handles, index-parallel to Shards (keys harbinger.shard.<name>.weight / min_stack / max_stack).
     static readonly string[] ShardNames =
-        ["transmutation", "alteration", "alchemy", "chaos", "binding", "regal", "annulment", "ancient", "exalted", "fracturing", "mirror"];
+        ["transmutation", "alteration", "alchemy", "chaos", "regal", "annulment", "exalted", "fracturing", "mirror"];
     static readonly LootConstant[] ShardWeight = [.. ShardNames.Select((n, i) => new LootConstant($"harbinger.shard.{n}.weight", Shards[i].Weight))];
     static readonly LootConstant[] ShardMin = [.. ShardNames.Select((n, i) => new LootConstant($"harbinger.shard.{n}.min_stack", Shards[i].MinStack))];
     static readonly LootConstant[] ShardMax = [.. ShardNames.Select((n, i) => new LootConstant($"harbinger.shard.{n}.max_stack", Shards[i].MaxStack))];

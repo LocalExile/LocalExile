@@ -54,6 +54,11 @@ public sealed class BestiaryModule : IModule
     {
         if (player.Closed || player.LeavingArea || player.PendingTransfer is not null
             || player.PlayerLife == 0 || player.Character.HardcoreDeathRecorded) return;
+        if (GameEvents.IsMenagerieDisabled(player))
+        {
+            await PlayerOf(player).Tell("The Menagerie is not available in this league.");
+            return;
+        }
         if (!Unlocked(player))
         {
             await PlayerOf(player).Tell("You must complete Einhar's quests to unlock the Menagerie.");
@@ -77,6 +82,7 @@ public sealed class BestiaryModule : IModule
     public void Load(IModuleContext module)
     {
         LoadData();
+        BestiaryAltar.Prepare();
         string id = module.Manifest.Id;
         module.Lifetime.Own(new Cleanup(encounter.Clear));
         module.Lifetime.Own(new Cleanup(BestiaryAltar.Clear));
@@ -104,6 +110,7 @@ public sealed class BestiaryModule : IModule
         GameEvents.PlayerEntered.Add(id, encounter.Entered);
         // Leaving clears the tracker and Hunters' Cunning before a transfer can be refused.
         GameEvents.TransferFailed.Add(id, encounter.Entered);
+        GameEvents.TransferFailed.Add(id, BestiaryAltar.ReconcileSynced);
         GameEvents.AreaTick.Add(id, GameEvents.Always((player, seconds) => encounter.Has(player) ? encounter.Advance(player, seconds) : Task.CompletedTask));
         GameEvents.PlayerLeaving.Add(id, (player, _) => encounter.Leaving(player));
         GameEvents.Kill.Add(id, encounter.Killed);
@@ -132,6 +139,7 @@ public sealed class BestiaryModule : IModule
         GameEvents.AreaTick.Add(id, GameEvents.InArea(BestiaryCove.AreaId, BestiaryCove.Refresh));
         GameEvents.Kill.Add(id, BestiaryAltar.Killed);
         GameEvents.PlayerLeaving.Add(id, (player, _) => BestiaryAltar.Leaving(player));
+        GameEvents.TransferResolved.Add(id, BestiaryAltar.TransferResolved);
         GameEvents.CurrencyUse.Add(id, BestiaryAltar.UseImprint);
         // The altar's item slot (row 31) only while its window is open, one item, nothing during a ritual.
         GameEvents.InventoryPick.Add(id, (player, pick) => Task.FromResult(BestiaryAltar.RefusedPick(module, player, pick)));

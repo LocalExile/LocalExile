@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using GameServer.Core;
 using GameServer.Core.Protocol.Instance;
 
@@ -77,23 +78,68 @@ public static class ClusterJewelStats
     const string NotableIdPrefix = "affliction_notable_";
     const string NotablePrefix = "local_" + NotableIdPrefix;
     const string KeystonePrefix = "local_jewel_expansion_keystone_";
-    static Dictionary<uint, string> NotableIds = [];
+    sealed record SpecialSkillSnapshot(
+        FrozenDictionary<uint, string> NotableIds,
+        FrozenDictionary<uint, string> KeystoneIds,
+        FrozenDictionary<uint, (string Id, bool IsKeystone)> SpecialSkillIds)
+    {
+        public static readonly SpecialSkillSnapshot Empty = new(
+            FrozenDictionary<uint, string>.Empty,
+            FrozenDictionary<uint, string>.Empty,
+            FrozenDictionary<uint, (string Id, bool IsKeystone)>.Empty);
+    }
+
+    static SpecialSkillSnapshot SpecialSkillsSnapshot = SpecialSkillSnapshot.Empty;
+    static long _specialSkillsRevision;
+
+    /// <summary>Changes whenever <see cref="LoadClusterJewelStatsData"/> refreshes the special-skill snapshot.</summary>
+    public static long SpecialSkillsRevision => Volatile.Read(ref _specialSkillsRevision);
 
     public static void LoadClusterJewelStatsData()
     {
         static string Key(string id) => string.Concat(id.Where(char.IsAsciiLetterOrDigit));
+
+        var specials = new Dictionary<uint, (string Id, bool IsKeystone)>();
+        var result = new Dictionary<uint, string>();
+        var keystones = new Dictionary<uint, string>();
+
+        if (ClientTables.Has("PassiveTreeExpansionSpecialSkills") && ClientTables.Has("PassiveSkills"))
+        {
+            var passives = ClientTables.Table("PassiveSkills");
+            foreach (var row in ClientTables.Table("PassiveTreeExpansionSpecialSkills"))
+            {
+                if (passives.Row(row.Int("PassiveSkillsKey")) is not { } passive) continue;
+                string? id = passive.Text("Id");
+                int statRow = row.Int("StatsKey");
+                if (string.IsNullOrEmpty(id) || statRow < 0) continue;
+                uint statId = (uint)statRow + 1;
+                bool isKeystone = passive.BoolOrNull("IsKeystone") == true;
+                specials[statId] = (id, isKeystone);
+                if (isKeystone)
+                {
+                    keystones[statId] = id;
+                    result.Remove(statId);
+                }
+                else
+                {
+                    result[statId] = id;
+                    keystones.Remove(statId);
+                }
+            }
+        }
 
         var ids = ClientTables.Table("PassiveSkills").Select(row => row.Text("Id")).OfType<string>()
             .Where(id => id.StartsWith(NotableIdPrefix, StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         // Item stat IDs omit punctuation that the corresponding passive rows sometimes retain.
         var aliases = ids.GroupBy(Key, StringComparer.Ordinal).Where(rows => rows.Count() == 1)
             .ToDictionary(rows => rows.Key, rows => rows.Single(), StringComparer.Ordinal);
-        var result = new Dictionary<uint, string>();
         var names = Program.Stats.Names;
         for (int row = 0; row < names.Count; row++)
         {
             string stat = names[row];
             if (!stat.StartsWith(NotablePrefix, StringComparison.Ordinal)) continue;
+            uint statId = (uint)row + 1;
+            if (result.ContainsKey(statId) || keystones.ContainsKey(statId) || specials.ContainsKey(statId)) continue;
             string suffix = stat[NotablePrefix.Length..] switch
             {
                 "arcane_focus" => "arcane_adept",
@@ -103,20 +149,71 @@ public static class ClusterJewelStats
                 var id => id,
             };
             string candidate = NotableIdPrefix + suffix;
-            uint statId = (uint)row + 1;
-            if (ids.Contains(candidate)) result[statId] = candidate;
-            else if (aliases.TryGetValue(Key(candidate), out string? alias)) result[statId] = alias;
+            if (ids.Contains(candidate))
+            {
+                result[statId] = candidate;
+                specials.TryAdd(statId, (candidate, false));
+            }
+            else if (aliases.TryGetValue(Key(candidate), out string? alias))
+            {
+                result[statId] = alias;
+                specials.TryAdd(statId, (alias, false));
+            }
         }
-        NotableIds = result;
+        Volatile.Write(ref SpecialSkillsSnapshot, new SpecialSkillSnapshot(
+            result.ToFrozenDictionary(),
+            keystones.ToFrozenDictionary(),
+            specials.ToFrozenDictionary()));
+        Interlocked.Increment(ref _specialSkillsRevision);
+    }
+
+    public static bool IsNotableStat(uint stat)
+    {
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
+        if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry)) return !entry.IsKeystone;
+        return snapshot.NotableIds.ContainsKey(stat)
+            || Program.Stats.Name(stat).StartsWith(NotablePrefix, StringComparison.Ordinal);
+    }
+
+    public static bool IsKeystoneStat(uint stat)
+    {
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
+        if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry)) return entry.IsKeystone;
+        return snapshot.KeystoneIds.ContainsKey(stat)
+            || Program.Stats.Name(stat).StartsWith(KeystonePrefix, StringComparison.Ordinal);
+    }
+
+    public static string? SpecialSkillId(uint stat)
+    {
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
+        return snapshot.SpecialSkillIds.TryGetValue(stat, out var entry) ? entry.Id
+            : snapshot.NotableIds.TryGetValue(stat, out string? notableId) ? notableId
+            : snapshot.KeystoneIds.GetValueOrDefault(stat);
     }
 
     // The item's local stat and the PassiveSkills ID sometimes use different names.
-    public static PassiveTree.Node? Keystone(Item jewel, PassiveTree? tree = null)
+    public static PassiveTree.Node? Keystone(Item jewel, PassiveTree? tree = null) =>
+        Keystone(jewel, tree, itemCatalog: null);
+
+    public static PassiveTree.Node? Keystone(Item jewel, PassiveTree? tree, ItemCatalog? itemCatalog)
     {
-        foreach (var (stat, value) in Entries(jewel))
+        var resolved = tree ?? Program.Passives;
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
+        foreach (var (stat, value) in Entries(jewel, itemCatalog))
         {
+            if (value == 0) continue;
+            if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry))
+            {
+                if (!entry.IsKeystone) continue;
+                if (resolved.FindById(entry.Id) is { IsKeystone: true } specialNode)
+                    return specialNode;
+                continue;
+            }
+            if (snapshot.KeystoneIds.TryGetValue(stat, out string? mappedId)
+                && resolved.FindById(mappedId) is { IsKeystone: true } mappedNode)
+                return mappedNode;
             string name = Program.Stats.Name(stat);
-            if (value == 0 || !name.StartsWith(KeystonePrefix, StringComparison.Ordinal)) continue;
+            if (!name.StartsWith(KeystonePrefix, StringComparison.Ordinal)) continue;
             string suffix = name[KeystonePrefix.Length..] switch
             {
                 "hollow_palm_technique" => "dragon_style",
@@ -124,17 +221,22 @@ public static class ClusterJewelStats
                 "veterans_awareness" => "veteran's_awareness",
                 var id => id,
             };
-            if ((tree ?? Program.Passives).FindById("affliction_keystone_" + suffix) is { IsKeystone: true } node) return node;
+            if (resolved.FindById("affliction_keystone_" + suffix) is { IsKeystone: true } node) return node;
         }
         return null;
     }
 
     /// <summary>The item's mods as (stat id, value) pairs, every section, in item order.</summary>
-    public static List<(uint Stat, int Value)> Entries(Item jewel)
+    public static List<(uint Stat, int Value)> Entries(Item jewel) => Entries(jewel, itemCatalog: null);
+
+    /// <summary>The item's mods as (stat id, value) pairs, every section, in item order, using
+    /// <paramref name="itemCatalog"/> when supplied.</summary>
+    public static List<(uint Stat, int Value)> Entries(Item jewel, ItemCatalog? itemCatalog)
     {
+        var mods = (itemCatalog ?? Program.Items).Mods;
         var entries = new List<(uint Stat, int Value)>();
         foreach (var mod in jewel.Mods)
-            if (Program.Items.Mods.ByHash(mod.Hash) is { } row)
+            if (mods.ByHash(mod.Hash) is { } row)
                 for (int i = 0; i < row.Stats.Count && i < mod.Values.Count; i++)
                     entries.Add((row.Stats[i].Id, mod.Values[i]));
         return entries;
@@ -151,6 +253,7 @@ public static class ClusterJewelStats
         int known = 0;
         foreach (var item in jewels)
         {
+            if (Program.Passives.IsAtlasJewelSlot(item.X)) continue;
             if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout) continue;
             int inside = 0;
             foreach (ushort id in player.Character.ClusterPassives)
@@ -179,6 +282,7 @@ public static class ClusterJewelStats
         int left = player.Character.ClusterPassives.Count - known;
         foreach (var item in jewels)
         {
+            if (Program.Passives.IsAtlasJewelSlot(item.X)) continue;
             if (ClusterJewelLayout.For(item.X, item.Item) is not null) continue;
             int taken = Math.Min(left, Game.ClusterNodeBudget(item.Item));
             int sockets = Game.ClusterSocketCount(item.Item);
@@ -186,8 +290,8 @@ public static class ClusterJewelStats
             if (taken > 0 && taken >= passives)
             {
                 var entries = Entries(item.Item);
-                int notables = entries.Count(e => Program.Stats.Name(e.Stat).StartsWith(NotablePrefix, StringComparison.Ordinal));
-                int keystones = entries.Count(e => Program.Stats.Name(e.Stat).StartsWith(KeystonePrefix, StringComparison.Ordinal));
+                int notables = entries.Count(e => e.Value != 0 && IsNotableStat(e.Stat));
+                int keystones = entries.Count(e => e.Value != 0 && IsKeystoneStat(e.Stat));
                 if (keystones > 0 && Keystone(item.Item, Game.PassivesFor(player)) is { } keystone)
                     foreach (var stat in keystone.Stats) yield return stat;
                 int smalls = Math.Max(0, passives - notables - keystones);
@@ -256,9 +360,32 @@ public static class ClusterJewelStats
 
     /// <summary>The jewel's notables in the client's placement order: ascending Stats.dat row of their notable stat
     /// (Path of Building's notableSortOrder). The layout's notable positions take them in this order.</summary>
-    public static List<uint> Notables(Item jewel) =>
-        [.. Entries(jewel).Select(e => e.Stat)
-            .Where(s => Program.Stats.Name(s).StartsWith(NotablePrefix, StringComparison.Ordinal)).Order()];
+    public static List<uint> Notables(Item jewel) => Notables(jewel, itemCatalog: null);
+
+    /// <summary>The jewel's notables in ascending Stats.dat row order, using
+    /// <paramref name="itemCatalog"/> when supplied.</summary>
+    public static List<uint> Notables(Item jewel, ItemCatalog? itemCatalog) =>
+        [.. Entries(jewel, itemCatalog).Where(e => e.Value != 0 && IsNotableStat(e.Stat)).Select(e => e.Stat).Order()];
+
+    /// <summary>The jewel's keystones in ascending Stats.dat row order.</summary>
+    public static List<uint> KeystoneStats(Item jewel) => KeystoneStats(jewel, itemCatalog: null);
+
+    /// <summary>The jewel's keystones in ascending Stats.dat row order, using
+    /// <paramref name="itemCatalog"/> when supplied.</summary>
+    public static List<uint> KeystoneStats(Item jewel, ItemCatalog? itemCatalog) =>
+        [.. Entries(jewel, itemCatalog).Where(e => e.Value != 0 && IsKeystoneStat(e.Stat)).Select(e => e.Stat).Order()];
+
+    /// <summary>All special skills (notables and keystones) on the jewel in ascending Stats.dat row order.</summary>
+    public static List<(uint Stat, bool IsKeystone)> SpecialSkills(Item jewel) => SpecialSkills(jewel, itemCatalog: null);
+
+    /// <summary>All special skills (notables and keystones) on the jewel in ascending Stats.dat row order, using
+    /// <paramref name="itemCatalog"/> when supplied.</summary>
+    public static List<(uint Stat, bool IsKeystone)> SpecialSkills(Item jewel, ItemCatalog? itemCatalog) =>
+        [.. Entries(jewel, itemCatalog)
+            .Where(e => e.Value != 0 && (IsNotableStat(e.Stat) || IsKeystoneStat(e.Stat)))
+            .Select(e => e.Stat)
+            .Order()
+            .Select(s => (s, IsKeystoneStat(s)))];
 
     /// <summary>The stats of the notable at that position in the jewel's mods.</summary>
     static IEnumerable<(uint Key, int Value)> Notable(Item jewel, int order)
@@ -270,7 +397,12 @@ public static class ClusterJewelStats
     static PassiveTree.Node? NotableNode(Item jewel, int order)
     {
         var notables = Notables(jewel);
-        return order < notables.Count && NotableIds.TryGetValue(notables[order], out string? id)
+        if (order >= notables.Count) return null;
+        var snapshot = Volatile.Read(ref SpecialSkillsSnapshot);
+        uint stat = notables[order];
+        if (snapshot.SpecialSkillIds.TryGetValue(stat, out var entry))
+            return entry.IsKeystone ? null : Program.Passives.FindById(entry.Id);
+        return snapshot.NotableIds.TryGetValue(stat, out string? id)
             ? Program.Passives.FindById(id) : null;
     }
 
@@ -284,6 +416,7 @@ public static class ClusterJewelStats
         for (int i = 0; i < jewels.Count; i++)
         {
             var item = jewels[i];
+            if (Program.Passives.IsAtlasJewelSlot(item.X)) continue;
             if (ClusterJewelLayout.For(item.X, item.Item) is not { } layout) continue;
             int inside = 0;
             foreach (ushort id in player.Character.ClusterPassives)
@@ -311,6 +444,7 @@ public static class ClusterJewelStats
             for (int i = 0; i < jewels.Count && left > 0; i++)
             {
                 var item = jewels[i];
+                if (Program.Passives.IsAtlasJewelSlot(item.X)) continue;
                 if (ClusterJewelLayout.For(item.X, item.Item) is not null) continue;
                 int taken = Math.Min(left, Game.ClusterNodeBudget(item.Item));
                 int sockets = Game.ClusterSocketCount(item.Item);

@@ -46,6 +46,39 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
     public Character? FindCharacter(string name) => Characters($"SELECT {CharacterColumns} FROM account_characters WHERE name = $v", name).FirstOrDefault();
     public Character? GetCharacter(Guid id) => Characters($"SELECT {CharacterColumns} FROM account_characters WHERE id = $v", id.ToString()).FirstOrDefault();
 
+    public bool AccountNameTaken(string name) => NameTaken("accounts", name, null);
+    public bool CharacterNameTaken(string name, Guid? except = null) => NameTaken("account_characters", name, except);
+
+    // NOCASE folds only ASCII A-Z. No other letter folds to one of those, so an ASCII name needs only the index; any
+    // other is compared with every name.
+    bool NameTaken(string table, string name, Guid? except) => db.Read(() =>
+    {
+        string sql = $"SELECT name FROM {table} WHERE id <> $except";
+        using var c = System.Text.Ascii.IsValid(name)
+            ? db.Command(sql + " AND name = $name", ("$except", except?.ToString() ?? ""), ("$name", name))
+            : db.Command(sql, ("$except", except?.ToString() ?? ""));
+        using var r = c.ExecuteReader();
+        while (r.Read())
+            if (name.Equals(r.GetString(0), StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    });
+
+    /// <summary>Whether <paramref name="name"/> also matches, in any case, a stored character (or account) spelled
+    /// differently from <paramref name="meant"/>.</summary>
+    public bool MatchesAnother(string name, string meant, bool orAccount) => db.Read(() =>
+    {
+        string Names(string where) => $"SELECT name FROM account_characters WHERE {where}"
+            + (orAccount ? $" UNION ALL SELECT name FROM accounts WHERE {where}" : "");
+        // The exact name comes first, from the index; every name is read only when it is not there.
+        using var c = db.Command($"{Names("name = $name")} UNION ALL {Names("length(name) = length($name)")}",
+            ("$name", name));
+        using var r = c.ExecuteReader();
+        while (r.Read())
+            if (name.Equals(r.GetString(0), StringComparison.OrdinalIgnoreCase)
+                && !SaveNameComparer.Instance.Equals(r.GetString(0), meant)) return true;
+        return false;
+    });
+
     /// <summary>Every account, by name (the dev protocol's "accounts").</summary>
     public IReadOnlyList<Account> Accounts() => db.Read(() =>
     {
@@ -90,20 +123,22 @@ public sealed class SqliteAccountStore(SaveDatabase db) : IAccountStore
 
     static string Text(DateTimeOffset date) => date.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
 
+    public T Atomically<T>(Func<T> work) => db.Atomically(work);
+
     public void AddAccount(Account a) => Upsert(a);
     public void UpdateAccount(Account a) => Upsert(a, onlyIfThere: true);
     public void AddCharacter(Character c) => Upsert(c);
     public void UpdateCharacter(Character c) => Upsert(c, onlyIfThere: true);
 
     /// <summary>Renames the character and its live save row together in one transaction. Returns false and rolls back
-    /// on missing character, live save name collision or database constraint failure.</summary>
+    /// on missing character, taken name, live save name collision or database constraint failure.</summary>
     public bool RenameCharacter(Guid id, string newName)
     {
         try
         {
             return db.Atomically(() =>
             {
-                if (GetCharacter(id) is not { } character) return false;
+                if (GetCharacter(id) is not { } character || CharacterNameTaken(newName, id)) return false;
                 using var c = db.Command("UPDATE account_characters SET name = $new WHERE id = $id",
                     ("$new", newName), ("$id", id.ToString()));
                 if (c.ExecuteNonQuery() == 0) return false;
