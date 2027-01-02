@@ -179,17 +179,19 @@ static class HeistCrew
 
     public static float Lockdown(Player p, HeistContractPlan plan) => Countdown(id => Bonus(p, plan, id));
 
+    // Estimated from poewiki ("Heist": "The default time before lockdown is 22
+    // seconds"); HeistConstants holds XP and pricing only. Most contract modifiers
+    // add 4 to 7% through heist_contract_lockdown_timer_+%; six at about 6% reach about 30 s.
+    internal const float BaseLockdownSeconds = 22;
+
     internal static float Countdown(Func<uint, int> get)
     {
         if (get(Stat.HeistLockdownIsInstant) != 0) return 0;
-        // Calibrated with a single Karst hire (no timer perk). HeistConstants
-        // supplies XP and pricing, but has no base countdown field.
-        const float baseSeconds = 25;
         // Both flat stats use milliseconds. The equipment variants additionally
         // halve their stored value (milliseconds_to_seconds_halved).
         float flat = get(Stat.HeistContractLockdownTimerPlus) / 1000f + get(Stat.HeistContractLockdownTimerPlusHalved) / 2000f;
         float pct = get(Stat.HeistContractLockdownTimerPlusPct) + get(Stat.HeistContractLockdownTimerPlusPctHalved) / 2f;
-        return Math.Clamp((baseSeconds + flat) * (100 + pct) / 100f, 0, 300);
+        return Math.Clamp((BaseLockdownSeconds + flat) * (100 + pct) / 100f, 0, 300);
     }
 
     // Matches the client's hover preview (0x140c95ee0): HeistChests.Weight is the
