@@ -1314,11 +1314,58 @@ public sealed partial class AccountStash
             ? PlayerInventories.EffectiveMaxStack(item, shape)
             : Math.Max((int)shape.MaxStack, 1);
 
+    /// <summary>Pre-resolved cursor stack limit for the single item expected to be displaced by
+    /// <c>Place(..., enforceCursorLimit: true, displacedLimit)</c> when <see cref="GameEvents.ItemStackLimit"/> is
+    /// active on a grid tab.</summary>
+    public readonly record struct DisplacedStackLimit(byte TabType, uint TypeHash, bool HasSocketedGem, bool HasStack,
+        int Limit);
+
+    /// <summary>Peeks the single item that <c>Place</c> would displace at (<paramref name="x"/>, <paramref name="y"/>)
+    /// in <paramref name="tab"/> and, when <see cref="GameEvents.ItemStackLimit"/> is active on a grid tab, resolves
+    /// its cursor stack limit outside the stash lock and any transaction.</summary>
+    public DisplacedStackLimit? ResolveDisplacedStackLimit(int tab, int x, int y, Item held,
+        Func<Item, PlayerInventories.Shape?> shapeOf)
+    {
+        if (!GameEvents.ItemStackLimit.Any) return null;
+        byte tabType;
+        Item targetItem;
+        PlayerInventories.Shape targetShape;
+        lock (_lock)
+        {
+            if (tab < 0 || tab >= _tabs.Count) return null;
+            var t = _tabs[tab];
+            if (!StashRules.IsGrid(t.Saved.Type)) return null;
+            if (shapeOf(held) is not { } heldShape) return null;
+            if (CellIn(t, held, x, y, out _) is not var (cx, cy)) return null;
+            if (cx < 0 || cy < 0 || cx + heldShape.Width > t.Grid.W || cy + heldShape.Height > t.Grid.H) return null;
+            var inTheWay = InTheWay(t, cx, cy, heldShape, shapeOf);
+            if (inTheWay.Count != 1 || inTheWay[0].Item.StackSize <= 1) return null;
+            targetItem = inTheWay[0].Item;
+            if (shapeOf(targetItem) is not { } ts) return null;
+            int catalogue = Math.Max((int)ts.MaxStack, 1);
+            if (catalogue <= 1 || PlayerInventories.HasSocketedGem(targetItem)
+                || !targetItem.Components.Contains("Stack")) return null;
+            tabType = t.Saved.Type;
+            targetShape = ts;
+        }
+        int limit = PlayerInventories.EffectiveMaxStack(targetItem, targetShape);
+        return new(tabType, targetItem.TypeHash, HasSocketedGem: false, HasStack: true, limit);
+    }
+
     /// <summary>The item put into a tab at (x, y) (in a slotted tab, its own slot), and the one item it was dropped on
     /// (taken out, for the cursor), or null with the reason: the tab doesn't hold it, outside the grid or more than one
     /// item in the way.</summary>
     public (InventoryItem Placed, InventoryItem? Displaced)? Place(int tab, int x, int y, InventoryItem held,
-        Func<Item, PlayerInventories.Shape?> shapeOf, out string why)
+        Func<Item, PlayerInventories.Shape?> shapeOf, out string why) =>
+        Place(tab, x, y, held, shapeOf, out why, enforceCursorLimit: false);
+
+    /// <summary>As <see cref="Place(int, int, int, InventoryItem, Func{Item, PlayerInventories.Shape?}, out string)"/>;
+    /// when <paramref name="enforceCursorLimit"/> is true, refuses to displace a single stack larger than the cursor
+    /// can hold (using <paramref name="displacedLimit"/> when <see cref="GameEvents.ItemStackLimit"/> is active on a
+    /// grid tab, or the catalogue max otherwise).</summary>
+    public (InventoryItem Placed, InventoryItem? Displaced)? Place(int tab, int x, int y, InventoryItem held,
+        Func<Item, PlayerInventories.Shape?> shapeOf, out string why, bool enforceCursorLimit,
+        DisplacedStackLimit? displacedLimit = null)
     {
         (InventoryItem, InventoryItem?) result;
         lock (_lock)
@@ -1332,6 +1379,32 @@ public sealed partial class AccountStash
             if (x < 0 || y < 0 || (!_rules.Slotted(t.Saved.Type) && (x + shape.Width > t.Grid.W || y + shape.Height > t.Grid.H))) { why = "outside the grid"; return null; }
             var inTheWay = InTheWay(t, x, y, shape, shapeOf);
             if (inTheWay.Count > 1) { why = $"{inTheWay.Count} items in the way"; return null; }
+            if (enforceCursorLimit && inTheWay.Count == 1 && inTheWay[0].Item.StackSize > 1
+                && shapeOf(inTheWay[0].Item) is { } targetShape)
+            {
+                var targetItem = inTheWay[0].Item;
+                int catalogue = Math.Max((int)targetShape.MaxStack, 1);
+                if (StashRules.IsGrid(t.Saved.Type) && GameEvents.ItemStackLimit.Any && catalogue > 1
+                    && !PlayerInventories.HasSocketedGem(targetItem) && targetItem.Components.Contains("Stack"))
+                {
+                    if (displacedLimit is not { } dl || dl.TabType != t.Saved.Type
+                        || dl.TypeHash != targetItem.TypeHash || dl.HasSocketedGem || !dl.HasStack)
+                    {
+                        why = "the item or stash changed";
+                        return null;
+                    }
+                    if (targetItem.StackSize > dl.Limit)
+                    {
+                        why = "that stack is larger than the cursor can hold";
+                        return null;
+                    }
+                }
+                else if (targetItem.StackSize > catalogue)
+                {
+                    why = "that stack is larger than the cursor can hold";
+                    return null;
+                }
+            }
             InventoryItem? displaced = null;
             if (inTheWay.Count == 1)
             {
@@ -1360,30 +1433,35 @@ public sealed partial class AccountStash
         public string? TabName { get; init; }
     }
 
+    (byte Type, string Name)? TabHeader(int tab)
+    {
+        lock (_lock) return tab >= 0 && tab < _tabs.Count ? (_tabs[tab].Saved.Type, _tabs[tab].Saved.Name) : null;
+    }
+
     // Subscribers apply only to normal grid stash tabs; slotted/special tabs keep catalogue limits.
     // Check GameEvents.StashTabStackLimit.Any first so unhooked servers skip socket/component scans.
     // Match PlayerInventories.EffectiveMaxStack invariants: non-stackable, socketed, and FullStack items never exceed
     // catalogue limits so Completed(...) cannot silently discard excess shards or cards.
-    StackLimits ResolveStackLimits(int tab, byte tabType, Item item, PlayerInventories.Shape shape)
+    StackLimits ResolveStackLimits(int tab, byte tabType, string tabName, Item item, PlayerInventories.Shape shape)
     {
         int gridLimit = 0;
-        string? tabName = null;
+        string? capturedName = null;
         if (StashRules.IsGrid(tabType))
         {
             gridLimit = PlayerInventories.EffectiveMaxStack(item, shape);
             if (GameEvents.StashTabStackLimit.Any)
             {
-                tabName = TabName(tab);
                 int catalogue = Math.Max((int)shape.MaxStack, 1);
                 if (catalogue > 1 && !PlayerInventories.HasSocketedGem(item) && item.Components.Contains("Stack"))
                 {
+                    capturedName = tabName;
                     int overrideLimit = GameEvents.WithStashTabStackLimit(
                         this, tab, item, (ushort)Math.Clamp(gridLimit, 1, ushort.MaxValue));
                     gridLimit = shape.FullStack is not null ? Math.Min(overrideLimit, catalogue) : overrideLimit;
                 }
             }
         }
-        return new(tabType, gridLimit, _rules.MaxStack(tabType, item.TypeHash)) { TabName = tabName };
+        return new(tabType, gridLimit, _rules.MaxStack(tabType, item.TypeHash)) { TabName = capturedName };
     }
 
     /// <summary>Resolves stack-limit subscribers and the tab's slot limit outside any transaction or stash lock. Pass the
@@ -1392,8 +1470,8 @@ public sealed partial class AccountStash
     /// revalidates the tab type inside the lock.</summary>
     public StackLimits? ResolveStackLimits(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf)
     {
-        if (TabType(tab) is not byte tabType || shapeOf(item) is not { } shape) return null;
-        return ResolveStackLimits(tab, tabType, item, shape);
+        if (TabHeader(tab) is not var (tabType, tabName) || shapeOf(item) is not { } shape) return null;
+        return ResolveStackLimits(tab, tabType, tabName, item, shape);
     }
 
     /// <summary>
@@ -1405,24 +1483,35 @@ public sealed partial class AccountStash
     public (InventoryItem Stack, int Moved)? Merge(int tab, int x, int y, InventoryItem held, Func<Item, PlayerInventories.Shape?> shapeOf,
         int most = int.MaxValue)
     {
-        if (TabType(tab) is not byte tabType || shapeOf(held.Item) is not { } shape) return null;
-        return Merge(tab, x, y, held, shapeOf, most, ResolveStackLimits(tab, tabType, held.Item, shape));
+        if (TabHeader(tab) is not var (tabType, tabName) || shapeOf(held.Item) is not { } shape) return null;
+        return Merge(tab, x, y, held, shapeOf, most, ResolveStackLimits(tab, tabType, tabName, held.Item, shape));
     }
 
     /// <summary>As <see cref="Merge(int, int, int, InventoryItem, Func{Item, PlayerInventories.Shape?}, int)"/> with stack
     /// limits resolved before any transaction or the stash lock.</summary>
     public (InventoryItem Stack, int Moved)? Merge(int tab, int x, int y, InventoryItem held, Func<Item, PlayerInventories.Shape?> shapeOf,
-        int most, StackLimits resolved)
+        int most, StackLimits resolved) =>
+        Merge(tab, x, y, held, shapeOf, most, resolved, out _);
+
+    /// <summary>As the 7-argument <c>Merge</c> overload, setting <paramref name="tabChanged"/> when the tab disappeared
+    /// or its type/name changed since <paramref name="resolved"/> was captured.</summary>
+    public (InventoryItem Stack, int Moved)? Merge(int tab, int x, int y, InventoryItem held,
+        Func<Item, PlayerInventories.Shape?> shapeOf, int most, StackLimits resolved, out bool tabChanged)
     {
+        tabChanged = false;
         if (shapeOf(held.Item) is not { } shape) return null;
         (InventoryItem, int) result;
         lock (_lock)
         {
-            if (tab < 0 || tab >= _tabs.Count) return null;
+            if (tab < 0 || tab >= _tabs.Count) { tabChanged = true; return null; }
             var t = _tabs[tab];
-            if (t.Saved.Type != resolved.TabType) return null;
-            if (resolved.TabName is not null && !string.Equals(t.Saved.Name, resolved.TabName, StringComparison.Ordinal))
+            if (t.Saved.Type != resolved.TabType) { tabChanged = true; return null; }
+            if (resolved.TabName is not null
+                && !string.Equals(t.Saved.Name, resolved.TabName, StringComparison.Ordinal))
+            {
+                tabChanged = true;
                 return null;
+            }
             if (CellIn(t, held.Item, x, y, out _) is not var (cx, cy)) return null;
             int max = MaxStack(t, held.Item, shape, cx, cy, resolved.GridLimit, resolved.SlottedMax);
             if (max <= 1 || held.Item.MercenaryContract is not null || held.Item.ContentData is { Count: > 0 }) return null;
@@ -1467,10 +1556,11 @@ public sealed partial class AccountStash
     /// </summary>
     public Stacking? AddStacked(int tab, Item item, Func<Item, PlayerInventories.Shape?> shapeOf, out string why)
     {
-        if (TabType(tab) is not byte prefetchType) { why = "no such tab"; return null; }
+        if (TabHeader(tab) is not var (prefetchType, prefetchName)) { why = "no such tab"; return null; }
         if (shapeOf(item) is not { } shape) { why = "unknown item type"; return null; }
         // Resolve stack-limit subscribers before taking the stash lock: one may read the character's inventory.
-        return AddStacked(tab, item, shapeOf, out why, ResolveStackLimits(tab, prefetchType, item, shape));
+        return AddStacked(tab, item, shapeOf, out why,
+            ResolveStackLimits(tab, prefetchType, prefetchName, item, shape));
     }
 
     /// <summary>As <see cref="AddStacked(int, Item, Func{Item, PlayerInventories.Shape?}, out string)"/> with stack limits
@@ -1487,7 +1577,8 @@ public sealed partial class AccountStash
             if (tab < 0 || tab >= _tabs.Count) { why = "no such tab"; return null; }
             var t = _tabs[tab];
             if (t.Saved.Type != resolved.TabType) { why = "the tab changed"; return null; }
-            if (resolved.TabName is not null && !string.Equals(t.Saved.Name, resolved.TabName, StringComparison.Ordinal))
+            if (resolved.TabName is not null
+                && !string.Equals(t.Saved.Name, resolved.TabName, StringComparison.Ordinal))
             {
                 why = "the tab changed";
                 return null;
