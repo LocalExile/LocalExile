@@ -694,6 +694,7 @@ Part of [Status](../Status.md); what to build next in this area is in
   On the Act 6 rooftop, Shavronne channels over Brutus, supports him with a beam, lightning and tomes, then
   leaves her shield to cast volleys, pulses and marked teleports before possessing him. Brutus uses his
   empowered aura, melee, wall hooks, three tracking slam waves and a locked levitation landing.
+  The avatars of Ralakesh only chase players inside the Fortress Encampment.
   Greust waits for both beasts and intro bandit waves, transitions via ChangeToStance1, and targets the Ralakesh actor.
   Below 75% life, his five-second Blessing reduces damage taken by 75% and enables a 12-spear barrage.
   Gruthkul selects orb waves (6774-6777) and states by life band, casts orb daemons, and clears BearCracks on death.

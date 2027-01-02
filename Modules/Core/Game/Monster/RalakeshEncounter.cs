@@ -422,7 +422,13 @@ internal sealed class RalakeshEncounter : IEncounter
             SyncSavedPhases(runner.Instance, boss, PhaseKey, avatar == Greust ? [] : PhaseThresholds);
             if (avatar == Greust) StepBlessing(runner, boss, now);
             var pos = boss.Walk.Position(now);
-            var target = NearestLivingTarget(runner, pos, now, maxRange: 130, awakeId: bossId);
+            // Both sides of the gate share town_entrance.arm. The arena floor is within 95 cells
+            // of the Ralakesh scene marker, and the nearest walkable ground outside is 131 cells away.
+            var target = MonsterPerception.NearestLiving(runner, runner.Frames.Players(), pos, now, 130,
+                p => Game.MonsterShown(p, bossId) && !Game.MonsterAsleep(p, bossId)
+                    && (ralakeshPlacement is not { } marker
+                        || Distance(p.Walk.Position(now), (marker.X, marker.Y)) <= 110));
+            if (target is null) boss.Target = null;
             // Restored fights can already be underway, including saves from before the opening wave.
             if (!initialized && avatar == Greust && boss.Life == boss.MaxLife
                 && boss.LifePhases!.Completed == 0 && !IsStarted(runner.Instance, PhaseKey)
@@ -433,6 +439,8 @@ internal sealed class RalakeshEncounter : IEncounter
             {
                 if (!initialized)
                 {
+                    // Wait for an arena target before starting a fresh fight and binding skills.
+                    if (target is null && boss.Life == boss.MaxLife && boss.LifePhases!.Completed == 0) return;
                     initialized = true;
                     boss.Aggro = true;
                     MarkStarted(runner.Instance, PhaseKey);
