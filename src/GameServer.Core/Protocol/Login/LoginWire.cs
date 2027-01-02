@@ -10,7 +10,7 @@ namespace GameServer.Core.Protocol.Login;
 /// </summary>
 public sealed class LoginWriter
 {
-    private readonly List<byte> _b = [];
+    private readonly List<byte> _b = new(64);
 
     public int Length => _b.Count;
     public byte[] ToArray() => [.. _b];

@@ -1294,10 +1294,14 @@ public partial class Program
                 int totalLength = at;
                 if (trailingPong is { } p)
                 {
-                    byte[] pong = InstanceProtocol.Pong(p.ServerDelayMs, p.Inbox.NextAckIndex(p.TickCount), p.Hnc.NextIdleU32());
-                    Written(remote, ciphers, pong, null, null);
-                    Buffer.BlockCopy(pong, 0, rented, totalLength, pong.Length);
-                    totalLength += pong.Length;
+                    var pongSpan = rented.AsSpan(totalLength, PongPacketLength);
+                    InstanceProtocol.WritePong(pongSpan, p.ServerDelayMs,
+                        p.Inbox.NextAckIndex(p.TickCount), p.Hnc.NextIdleU32());
+                    if (ServerTrace.Packets || Outgoing is not null)
+                        Written(remote, ciphers, pongSpan.ToArray(), null, null);
+                    else
+                        HistoryFor(ciphers).Sent(pongSpan);
+                    totalLength += PongPacketLength;
                 }
                 ciphers.Send.Process(rented.AsSpan(0, totalLength));
                 long writeAt = Stopwatch.GetTimestamp();

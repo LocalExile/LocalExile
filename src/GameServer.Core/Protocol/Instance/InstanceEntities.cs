@@ -371,8 +371,24 @@ public static class InstanceEntities
     /// S→C 0x2bc (world group, read 0x141fe6dd0): world header, then blob16 = u8 component index (in the object's
     /// component order, 04 §3) + that component's vtable+0xa0 reader data (world handler 0x14218ddf0).
     /// </summary>
-    public static byte[] ComponentUpdate(uint entityId, byte componentIndex, byte[] data) =>
-        new LoginWriter().U16(ComponentUpdateId).U32(entityId).U32(0).U16(0).Blob([componentIndex, .. data]).ToArray();
+    public static byte[] ComponentUpdate(uint entityId, byte componentIndex, byte[] data)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        return ComponentUpdate(entityId, componentIndex, data.AsSpan());
+    }
+
+    public static byte[] ComponentUpdate(uint entityId, byte componentIndex, ReadOnlySpan<byte> data)
+    {
+        ushort blobLen = checked((ushort)(1 + data.Length));
+        var buf = new byte[15 + data.Length];
+        BinaryPrimitives.WriteUInt16BigEndian(buf.AsSpan(0, 2), ComponentUpdateId);
+        BinaryPrimitives.WriteUInt32BigEndian(buf.AsSpan(2, 4), entityId);
+        // bytes 6..12 are u32(0) + u16(0), already zero-initialized
+        BinaryPrimitives.WriteUInt16BigEndian(buf.AsSpan(12, 2), blobLen);
+        buf[14] = componentIndex;
+        data.CopyTo(buf.AsSpan(15));
+        return buf;
+    }
 
     /// <summary>S→C 0x02bc MinimapIcon update (slot 20 0x141e75c60): flags 0x06 (has_hidden_override | is_hidden)
     /// hides the icon in place and prevents Minimap::OnEntityRemoved (0x142193210) from detaching and pinning sticky
@@ -592,20 +608,40 @@ public static class InstanceEntities
         IReadOnlyList<VaalSoulSeed>? soulSeeds = null, IReadOnlyList<VaalSoulUpdate>? soulUpdates = null,
         bool canDetonateMines = false)
     {
-        var w = new BlobWriter().U8(canDetonateMines ? (byte)0xa0 : (byte)0x20).U8(0)
-            .U8(checked((byte)skills.Count)).U8(checked((byte)removed.Count));
-        foreach (var s in skills) PlayerObject.WriteSkillRecord(w, s);
-        foreach (var id in removed) w.U16(id);
-        WriteSoulChanges(w, soulSeeds, soulUpdates);
-        return ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.ToArray());
+        var w = BlobWriter.Rent();
+        try
+        {
+            w.U8(canDetonateMines ? (byte)0xa0 : (byte)0x20).U8(0)
+                .U8(checked((byte)skills.Count)).U8(checked((byte)removed.Count));
+            for (int i = 0; i < skills.Count; i++) PlayerObject.WriteSkillRecord(w, skills[i]);
+            for (int i = 0; i < removed.Count; i++) w.U16(removed[i]);
+            WriteSoulChanges(w, soulSeeds, soulUpdates);
+            return ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.WrittenSpan);
+        }
+        finally { BlobWriter.Return(w); }
     }
 
-    static void WriteSoulChanges(BlobWriter w, IReadOnlyList<VaalSoulSeed>? soulSeeds, IReadOnlyList<VaalSoulUpdate>? soulUpdates)
+    static void WriteSoulChanges(BlobWriter w, IReadOnlyList<VaalSoulSeed>? soulSeeds,
+        IReadOnlyList<VaalSoulUpdate>? soulUpdates)
     {
         w.U8(checked((byte)(soulSeeds?.Count ?? 0)));
-        foreach (var s in soulSeeds ?? []) w.U32(s.ActiveSkillsRow).U32(s.Capacity);
+        if (soulSeeds is not null)
+        {
+            for (int i = 0; i < soulSeeds.Count; i++)
+            {
+                var s = soulSeeds[i];
+                w.U32(s.ActiveSkillsRow).U32(s.Capacity);
+            }
+        }
         w.U8(checked((byte)(soulUpdates?.Count ?? 0)));
-        foreach (var s in soulUpdates ?? []) w.U32(s.ActiveSkillsRow).U32(s.Current).U32(s.NewCapacity);
+        if (soulUpdates is not null)
+        {
+            for (int i = 0; i < soulUpdates.Count; i++)
+            {
+                var s = soulUpdates[i];
+                w.U32(s.ActiveSkillsRow).U32(s.Current).U32(s.NewCapacity);
+            }
+        }
     }
 
     /// <summary>Encodes <see cref="PlayerSkillsChange"/> as one or more Actor 0x20 packets so each <see cref="ComponentUpdate"/>
@@ -618,88 +654,109 @@ public static class InstanceEntities
         // Single-pass fast path: encode once directly when counts fit in u8 and total blob fits in maxBlobBytes.
         if (skills.Count <= 255 && removed.Count <= 255)
         {
-            var single = new BlobWriter().U8(flag0).U8(0).U8((byte)skills.Count).U8((byte)removed.Count);
-            foreach (var s in skills) PlayerObject.WriteSkillRecord(single, s);
-            foreach (var id in removed) single.U16(id);
-            WriteSoulChanges(single, soulSeeds, soulUpdates);
-            if (1 + single.Length <= maxBlobBytes)
-                return [ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, single.ToArray())];
+            var single = BlobWriter.Rent();
+            try
+            {
+                single.U8(flag0).U8(0).U8((byte)skills.Count).U8((byte)removed.Count);
+                for (int i = 0; i < skills.Count; i++) PlayerObject.WriteSkillRecord(single, skills[i]);
+                for (int i = 0; i < removed.Count; i++) single.U16(removed[i]);
+                WriteSoulChanges(single, soulSeeds, soulUpdates);
+                if (1 + single.Length <= maxBlobBytes)
+                    return [ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, single.WrittenSpan)];
+            }
+            finally { BlobWriter.Return(single); }
         }
 
         var skillBytes = new byte[skills.Count][];
-        for (int i = 0; i < skills.Count; i++)
+        var probe = BlobWriter.Rent();
+        try
         {
-            var probe = new BlobWriter();
-            PlayerObject.WriteSkillRecord(probe, skills[i]);
-            skillBytes[i] = probe.ToArray();
+            for (int i = 0; i < skills.Count; i++)
+            {
+                probe.Clear();
+                PlayerObject.WriteSkillRecord(probe, skills[i]);
+                skillBytes[i] = probe.ToArray();
+            }
         }
+        finally { BlobWriter.Return(probe); }
         int soulsBytes = 1 + 8 * (soulSeeds?.Count ?? 0) + 1 + 12 * (soulUpdates?.Count ?? 0);
         int fullTailBytes = 2 * removed.Count + soulsBytes;
 
         var packets = new List<byte[]>();
-        bool tailAttached = false;
-        int start = 0;
-        while (start < skills.Count)
+        var w = BlobWriter.Rent();
+        try
         {
-            int count = 0;
-            int bodySkills = 0;
-            while (start + count < skills.Count && count < 255)
+            bool tailAttached = false;
+            int start = 0;
+            while (start < skills.Count)
             {
-                int nextLen = skillBytes[start + count].Length;
-                bool wouldEnd = start + count + 1 == skills.Count;
-                int needed = 1 + 4 + bodySkills + nextLen + (wouldEnd && removed.Count <= 255 ? fullTailBytes : 2);
-                if (count > 0 && needed > maxBlobBytes) break;
-                bodySkills += nextLen;
-                count++;
-            }
-            bool lastSkills = start + count == skills.Count;
-            bool attachTail = lastSkills && removed.Count <= 255 && 1 + 4 + bodySkills + fullTailBytes <= maxBlobBytes;
-            var w = new BlobWriter().U8(flag0).U8(0).U8((byte)count).U8(attachTail ? (byte)removed.Count : (byte)0);
-            for (int i = 0; i < count; i++) w.Bytes(skillBytes[start + i]);
-            if (attachTail)
-            {
-                foreach (var id in removed) w.U16(id);
-                WriteSoulChanges(w, soulSeeds, soulUpdates);
-                tailAttached = true;
-            }
-            else
-            {
-                w.U8(0).U8(0);
-            }
-            packets.Add(ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.ToArray()));
-            start += count;
-        }
-        if (!tailAttached)
-        {
-            bool soulsAttached = false;
-            int maxRemovedPerBatch = Math.Max(1, Math.Min(255, (maxBlobBytes - 1 - 4 - 2) / 2));
-            int remStart = 0;
-            while (remStart < removed.Count)
-            {
-                int remCount = Math.Min(maxRemovedPerBatch, removed.Count - remStart);
-                bool attachSouls = remStart + remCount == removed.Count
-                    && 1 + 4 + 2 * remCount + soulsBytes <= maxBlobBytes;
-                var w = new BlobWriter().U8(flag0).U8(0).U8(0).U8((byte)remCount);
-                for (int i = 0; i < remCount; i++) w.U16(removed[remStart + i]);
-                if (attachSouls)
+                int count = 0;
+                int bodySkills = 0;
+                while (start + count < skills.Count && count < 255)
                 {
+                    int nextLen = skillBytes[start + count].Length;
+                    bool wouldEnd = start + count + 1 == skills.Count;
+                    int needed = 1 + 4 + bodySkills + nextLen
+                        + (wouldEnd && removed.Count <= 255 ? fullTailBytes : 2);
+                    if (count > 0 && needed > maxBlobBytes) break;
+                    bodySkills += nextLen;
+                    count++;
+                }
+                bool lastSkills = start + count == skills.Count;
+                bool attachTail = lastSkills && removed.Count <= 255
+                    && 1 + 4 + bodySkills + fullTailBytes <= maxBlobBytes;
+                w.Clear();
+                w.U8(flag0).U8(0).U8((byte)count).U8(attachTail ? (byte)removed.Count : (byte)0);
+                for (int i = 0; i < count; i++) w.Bytes(skillBytes[start + i]);
+                if (attachTail)
+                {
+                    for (int i = 0; i < removed.Count; i++) w.U16(removed[i]);
                     WriteSoulChanges(w, soulSeeds, soulUpdates);
-                    soulsAttached = true;
+                    tailAttached = true;
                 }
                 else
                 {
                     w.U8(0).U8(0);
                 }
-                packets.Add(ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.ToArray()));
-                remStart += remCount;
+                packets.Add(ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.WrittenSpan));
+                start += count;
             }
-            if (!soulsAttached && (packets.Count == 0 || soulSeeds is { Count: > 0 } || soulUpdates is { Count: > 0 }))
+            if (!tailAttached)
             {
-                var w = new BlobWriter().U8(flag0).U8(0).U8(0).U8(0);
-                WriteSoulChanges(w, soulSeeds, soulUpdates);
-                packets.Add(ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.ToArray()));
+                bool soulsAttached = false;
+                int maxRemovedPerBatch = Math.Max(1, Math.Min(255, (maxBlobBytes - 1 - 4 - 2) / 2));
+                int remStart = 0;
+                while (remStart < removed.Count)
+                {
+                    int remCount = Math.Min(maxRemovedPerBatch, removed.Count - remStart);
+                    bool attachSouls = remStart + remCount == removed.Count
+                        && 1 + 4 + 2 * remCount + soulsBytes <= maxBlobBytes;
+                    w.Clear();
+                    w.U8(flag0).U8(0).U8(0).U8((byte)remCount);
+                    for (int i = 0; i < remCount; i++) w.U16(removed[remStart + i]);
+                    if (attachSouls)
+                    {
+                        WriteSoulChanges(w, soulSeeds, soulUpdates);
+                        soulsAttached = true;
+                    }
+                    else
+                    {
+                        w.U8(0).U8(0);
+                    }
+                    packets.Add(ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.WrittenSpan));
+                    remStart += remCount;
+                }
+                if (!soulsAttached
+                    && (packets.Count == 0 || soulSeeds is { Count: > 0 } || soulUpdates is { Count: > 0 }))
+                {
+                    w.Clear();
+                    w.U8(flag0).U8(0).U8(0).U8(0);
+                    WriteSoulChanges(w, soulSeeds, soulUpdates);
+                    packets.Add(ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.WrittenSpan));
+                }
             }
         }
+        finally { BlobWriter.Return(w); }
         return [.. packets];
     }
 
@@ -715,10 +772,19 @@ public static class InstanceEntities
     public static byte[] PlayerMinionsChange(uint playerId, IReadOnlyList<MinionOwnershipChange> changes,
         bool canDetonateMines = false)
     {
-        var w = new BlobWriter().U16(canDetonateMines ? (ushort)0x180 : (ushort)0x100)
-            .U16(checked((ushort)changes.Count));
-        foreach (var change in changes) w.U32(change.Id).U16(change.Source).U16(change.Type);
-        return ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.ToArray());
+        var w = BlobWriter.Rent();
+        try
+        {
+            w.U16(canDetonateMines ? (ushort)0x180 : (ushort)0x100)
+                .U16(checked((ushort)changes.Count));
+            for (int i = 0; i < changes.Count; i++)
+            {
+                var change = changes[i];
+                w.U32(change.Id).U16(change.Source).U16(change.Type);
+            }
+            return ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.WrittenSpan);
+        }
+        finally { BlobWriter.Return(w); }
     }
 
     /// <summary>Actor 0x40's cooldown trailer (0x14219e694..0x14219e948), without replacing any skill.
@@ -728,23 +794,30 @@ public static class InstanceEntities
     public static byte[] PlayerSingleUseCooldowns(uint playerId, IReadOnlyList<SingleUseCooldownUpdate> cooldowns,
         IReadOnlyList<VaalSoulBudget>? souls = null, bool canDetonateMines = false)
     {
-        var w = new BlobWriter().U8(canDetonateMines ? (byte)0xc0 : (byte)0x40).U8(0).U8(0);
-        PlayerObject.WriteSoulBudgets(w, souls);
-        w.U32((uint)cooldowns.Count);
-        foreach (var c in cooldowns)
+        var w = BlobWriter.Rent();
+        try
         {
-            if (!float.IsFinite(c.RemainingBaseSeconds) || c.RemainingBaseSeconds < 0
-                || !float.IsFinite(c.TotalBaseSeconds) || c.TotalBaseSeconds <= 0
-                || !float.IsFinite(c.RecoveryRate) || c.RecoveryRate < 0)
-                throw new ArgumentOutOfRangeException(nameof(cooldowns));
-            int count = c.RemainingBaseSeconds > 0 ? c.SpentUses : 0;
-            if (count < 0 || count > 255 || c.RemainingBaseSeconds > 0 && count == 0) throw new ArgumentOutOfRangeException(nameof(cooldowns));
-            w.U16(c.SkillId).U32((uint)count);
-            for (int i = 0; i < count; i++)
-                w.F32(i == 0 ? c.RemainingBaseSeconds : c.TotalBaseSeconds)
-                    .F32(c.TotalBaseSeconds).F32(c.RecoveryRate).U32(0xffffffff);
+            w.U8(canDetonateMines ? (byte)0xc0 : (byte)0x40).U8(0).U8(0);
+            PlayerObject.WriteSoulBudgets(w, souls);
+            w.U32((uint)cooldowns.Count);
+            for (int j = 0; j < cooldowns.Count; j++)
+            {
+                var c = cooldowns[j];
+                if (!float.IsFinite(c.RemainingBaseSeconds) || c.RemainingBaseSeconds < 0
+                    || !float.IsFinite(c.TotalBaseSeconds) || c.TotalBaseSeconds <= 0
+                    || !float.IsFinite(c.RecoveryRate) || c.RecoveryRate < 0)
+                    throw new ArgumentOutOfRangeException(nameof(cooldowns));
+                int count = c.RemainingBaseSeconds > 0 ? c.SpentUses : 0;
+                if (count < 0 || count > 255 || c.RemainingBaseSeconds > 0 && count == 0)
+                    throw new ArgumentOutOfRangeException(nameof(cooldowns));
+                w.U16(c.SkillId).U32((uint)count);
+                for (int i = 0; i < count; i++)
+                    w.F32(i == 0 ? c.RemainingBaseSeconds : c.TotalBaseSeconds)
+                        .F32(c.TotalBaseSeconds).F32(c.RecoveryRate).U32(0xffffffff);
+            }
+            return ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.WrittenSpan);
         }
-        return ComponentUpdate(playerId, PlayerObject.ActorComponentIndex, w.ToArray());
+        finally { BlobWriter.Return(w); }
     }
 
     /// <summary>
@@ -2222,8 +2295,35 @@ public enum MonsterRarity : byte { Normal = 0, Magic = 1, Rare = 2, Unique = 3 }
 /// <summary>Little-endian writer for 0x2bb component blobs.</summary>
 public sealed class BlobWriter
 {
-    private readonly List<byte> _b = [];
+    [ThreadStatic] private static BlobWriter? _scratch;
+    private const int MaxRetainedCapacity = 65536;
+    private readonly List<byte> _b;
+
+    public BlobWriter() => _b = [];
+    private BlobWriter(int initialCapacity) => _b = new List<byte>(initialCapacity);
+
+    internal static BlobWriter Rent()
+    {
+        var w = _scratch;
+        if (w is not null)
+        {
+            _scratch = null;
+            w._b.Clear();
+            return w;
+        }
+        return new BlobWriter(4096);
+    }
+
+    internal static void Return(BlobWriter w)
+    {
+        w._b.Clear();
+        if (w._b.Capacity <= MaxRetainedCapacity && _scratch is null)
+            _scratch = w;
+    }
+
     public int Length => _b.Count;
+    internal ReadOnlySpan<byte> WrittenSpan => CollectionsMarshal.AsSpan(_b);
+    internal void Clear() => _b.Clear();
     internal void SetByte(int index, byte value) => _b[index] = value;
     internal void Truncate(int length) => _b.RemoveRange(length, _b.Count - length);
     public byte[] ToArray() => [.. _b];
