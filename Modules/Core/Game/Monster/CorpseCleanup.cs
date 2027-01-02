@@ -25,12 +25,13 @@ public static partial class Game
     public static IDisposable AddCorpseCleanupGuard(CorpseCleanupGuard guard)
     {
         ArgumentNullException.ThrowIfNull(guard);
+        var entry = (CorpseCleanupGuard)guard.Clone();
         lock (CorpseCleanupGuardGate)
-            corpseCleanupGuards = corpseCleanupGuards.Add(guard);
+            corpseCleanupGuards = corpseCleanupGuards.Add(entry);
         return new CorpseCleanupGuardToken(() =>
         {
             lock (CorpseCleanupGuardGate)
-                corpseCleanupGuards = corpseCleanupGuards.Remove(guard, ReferenceEqualityComparer.Instance);
+                corpseCleanupGuards = corpseCleanupGuards.Remove(entry, ReferenceEqualityComparer.Instance);
         });
     }
 
@@ -332,14 +333,19 @@ public static partial class Game
         InstanceState instance,
         GameArea area,
         IReadOnlyList<uint> ids,
-        string label)
+        string label,
+        bool sendRemaining = false)
     {
         if (ids.Count == 0) return;
-        bool[] sent = await Task.WhenAll(ids.Select(id => TrySinkAreaCorpse(preferred, instance, id)));
+        var tasks = new Task<bool>[ids.Count];
+        for (int i = 0; i < ids.Count; i++)
+            tasks[i] = TrySinkAreaCorpse(preferred, instance, ids[i]);
+        bool[] sent = await Task.WhenAll(tasks);
         List<uint>? left = null;
         for (int i = 0; i < ids.Count; i++)
             if (!sent[i]) (left ??= []).Add(ids[i]);
         if (left is not null) RemoveAreaCorpseIdsDeferred(area, left, preferred, label);
+        if (sendRemaining) await SendRemainingMonsters(preferred);
     }
 
     static async Task<bool> TrySinkAreaCorpse(Player preferred, InstanceState instance, uint id)

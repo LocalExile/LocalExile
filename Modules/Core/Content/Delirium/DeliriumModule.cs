@@ -366,7 +366,7 @@ public sealed partial class DeliriumModule : IModule
             foreach (uint id in shown)
                 await SendWorldRemoval(player, id, $"0x02bd remove world item 0x{id:x} (Simulacrum wave {run.Wave} begins)");
             await RemoveAreaObjectsBatched(player, player.Instance, player.Area, strays,
-                $"Simulacrum wave {run.Wave} begins");
+                $"Simulacrum wave {run.Wave} begins", sendRemaining: true);
             await PublishTiles(player, run, force: true);
             await PublishStarter(player, run, recreate: false);
             if (SimulacrumEnvironmentRow(run) is { } envRow)
